@@ -63,10 +63,16 @@ impl Scope {
     ];
 
     /// What the person on a device of the pool gets, whatever Settings says of other clients:
-    /// reading, navigating and the destructive calls, which the device asks its person about
-    /// before it makes them, so the window doesn't ask again. The rest stays off until a
-    /// device's screen needs it.
-    pub const DEVICE: [Scope; 3] = [Scope::Read, Scope::Navigate, Scope::Destructive];
+    /// reading, navigating, the settings, which a phone's Settings picks the Mac's colour
+    /// themes with, and the destructive calls, which the device asks its person about before it
+    /// makes them, so the window doesn't ask again. The rest stays off until a device's screen
+    /// needs it.
+    pub const DEVICE: [Scope; 4] = [
+        Scope::Read,
+        Scope::Navigate,
+        Scope::Settings,
+        Scope::Destructive,
+    ];
 
     /// The wire identifier, as serialized.
     pub fn id(self) -> &'static str {

@@ -15,10 +15,10 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use koyo_app_api::Look;
 use koyo_app_api::ops::project::{ProjectList, ProjectListOutput, SpaceInfo};
 use koyo_app_api::ops::settings::{
-    AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsValues, Tabs,
+    AddressBar, Appearance, BranchPrefix, Devtools, DevtoolsDock, LoosePages, SettingsGet,
+    SettingsValues, Tabs,
 };
 use koyo_app_api::ops::shared::{
     Axis, Edge, Head, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, ProjectKey, WorktreeInfo,
@@ -31,7 +31,7 @@ use koyo_workspace_control::{Key, WorktreeId};
 use serde_json::{Value, json};
 
 use crate::host::Failed;
-use crate::look::LOOK;
+use crate::look::Themes;
 
 
 /// The title of the chat at work in the first tab, which a close stops.
@@ -54,8 +54,8 @@ struct Panes {
     kept: Vec<(u64, Vec<TabInfo>)>,
     /// The projects and the spaces the Mac lists, once it's told them.
     sidebar: Option<ProjectListOutput>,
-    /// The theme the Mac draws in, its own until it's told another.
-    look: Look,
+    /// The themes the Mac draws in, its own until it's told others.
+    themes: Themes,
 }
 
 impl MacApp {
@@ -84,6 +84,8 @@ impl MacApp {
                         return;
                     };
                     app.push::<TabList>();
+                    app.push::<SettingsGet>();
+                    app.push::<FollowLook>();
                 }
             })?;
         Ok(MacApp {
@@ -125,13 +127,15 @@ impl MacApp {
         self.app.push::<ProjectList>();
     }
 
-    /// Draws in `look` from now on, as the person at the Mac picks another theme: the look's
-    /// followers are sent it.
-    pub fn show_look(&self, look: Look) {
+    /// Picks the themes of Koyo's `dark` and `light` name, as the person at the Mac does: the
+    /// look's and the settings' followers are sent them.
+    pub fn pick_themes(&self, dark: &str, light: &str) -> Result<(), ControlError> {
         let mut panes = self.layout.lock().unwrap_or_else(PoisonError::into_inner);
-        panes.look = look;
+        panes.themes.pick(Some(dark), Some(light))?;
         drop(panes);
         self.app.push::<FollowLook>();
+        self.app.push::<SettingsGet>();
+        Ok(())
     }
 
     /// Shows the terminal `handle` in a tab of its own on the Mac, the first, as the person at
@@ -186,7 +190,7 @@ impl Panes {
             next_close: 1,
             kept: Vec::new(),
             sidebar: None,
-            look: LOOK,
+            themes: Themes::new(),
         }
     }
 
@@ -196,8 +200,13 @@ impl Panes {
         let pane = input["pane"].as_u64().unwrap_or_default();
         let (said, changes) = match call.operation {
             "tab_list" => (serde_json::to_value(self.listed()), false),
-            "settings_get" => (serde_json::to_value(settings()), false),
-            "look" => (serde_json::to_value(self.look), false),
+            "settings_get" => (serde_json::to_value(settings(&self.themes)), false),
+            "settings_set" => {
+                let named = |field: &str| input[field].as_str();
+                let changed = self.themes.pick(named("darkTheme"), named("lightTheme"))?;
+                (serde_json::to_value(settings(&self.themes)), changed)
+            }
+            "look" => (serde_json::to_value(self.themes.look), false),
             "project_list" => {
                 let listed = self.sidebar.as_ref().ok_or_else(|| {
                     ControlError::internal("the Mac's stand-in lists no projects yet")
@@ -434,7 +443,7 @@ fn without(tree: PaneTree, pane: u64) -> Option<PaneTree> {
 }
 
 /// The Mac's settings: new branches under `me`.
-fn settings() -> SettingsValues {
+fn settings(themes: &Themes) -> SettingsValues {
     SettingsValues {
         appearance: Appearance::System,
         tabs: Tabs::TopRail,
@@ -449,6 +458,8 @@ fn settings() -> SettingsValues {
             height: 300.0,
             width: 400.0,
         },
+        dark_theme: themes.dark.clone(),
+        light_theme: themes.light.clone(),
     }
 }
 

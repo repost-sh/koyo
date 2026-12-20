@@ -60,6 +60,7 @@ mod shared;
 mod spaces;
 mod state;
 mod terminals;
+mod themes;
 mod update;
 mod worktrees;
 
@@ -79,7 +80,10 @@ pub use services::{Service, ServiceState};
 pub use spaces::{Placed, Sidebar, Space};
 pub use state::{Device, DeviceState, State};
 pub use terminals::Act;
-pub use update::{ListedTerminal, ListedThread, Scheme, Shown, Themed, ThreadView, Update};
+pub use themes::ThemeChoice;
+pub use update::{
+    ListedTerminal, ListedThread, PickedThemes, Scheme, Shown, Themed, ThreadView, Update,
+};
 pub use worktrees::{Base, Bases, NewWorktree, OfferedFile, Offered, On, Server};
 
 /// The git commit this build of the phone's core was compiled from.

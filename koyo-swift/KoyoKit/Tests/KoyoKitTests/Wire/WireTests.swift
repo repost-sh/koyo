@@ -141,6 +141,8 @@ struct WireTests {
             .settings(host: host),
             .look(host: host),
             .appearance(dark: false),
+            .themes,
+            .pickTheme(host: host, theme: "github-dark"),
             .sidebar(host: host),
         ]
     }

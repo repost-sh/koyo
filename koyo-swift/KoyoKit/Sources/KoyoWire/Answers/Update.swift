@@ -32,7 +32,7 @@ package enum Update: Decodable, Hashable, Sendable {
     case checkout(host: DeviceKey, worktree: String, checkout: Checkout?)
     /// What new branches go under on the Mac `host`, as it is now: nil while its app can't be
     /// reached, when New Worktree takes the default.
-    case settings(host: DeviceKey, branchPrefix: BranchPrefix?)
+    case settings(host: DeviceKey, branchPrefix: BranchPrefix?, themes: PickedThemes?)
     /// The colour theme of the Mac `host`, as it is now: nil while its app can't be reached.
     case look(host: DeviceKey, look: MacTheme?)
     /// The spaces of the Mac `host`'s sidebar, as they are now: nil while its app can't be
@@ -73,9 +73,10 @@ package enum Update: Decodable, Hashable, Sendable {
     private struct Settings: Decodable {
         let host: DeviceKey
         let branchPrefix: BranchPrefix?
+        let themes: PickedThemes?
 
         private enum CodingKeys: String, CodingKey {
-            case host
+            case host, themes
             case branchPrefix = "branch_prefix"
         }
     }
@@ -125,7 +126,11 @@ package enum Update: Decodable, Hashable, Sendable {
             )
         case "settings":
             let fields = try tagged.value(Settings.self)
-            self = .settings(host: fields.host, branchPrefix: fields.branchPrefix)
+            self = .settings(
+                host: fields.host,
+                branchPrefix: fields.branchPrefix,
+                themes: fields.themes
+            )
         case "look":
             let fields = try tagged.value(Look.self)
             self = .look(host: fields.host, look: fields.look)

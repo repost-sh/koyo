@@ -67,6 +67,7 @@ pub fn capture(
         discard: false,
     }));
     put(out, "answer-pane-closed.json", outcome(&closed).into_bytes())?;
+    put(out, "answer-themes.json", outcome(&phone.ask(Request::Themes {})).into_bytes())?;
     phone.ask(pane(PaneAct::MoveTab { pane: 3, to: 0 }))?;
     mac.lists(sidebar(project, worktree, key));
     for (asked, name) in [

@@ -102,11 +102,13 @@ pub enum Update {
         worktree: WorktreeId,
         checkout: Option<Checkout>,
     },
-    /// What new branches go under on the Mac `host`, followed since `Request::Settings`, as it
-    /// is now: none while its app can't be reached, when New Worktree takes the default.
+    /// What new branches go under on the Mac `host`, and the themes it picked, followed since
+    /// `Request::Settings`, as they are now: none while its app can't be reached, when New
+    /// Worktree takes the default.
     Settings {
         host: DeviceId,
         branch_prefix: Option<Prefix>,
+        themes: Option<PickedThemes>,
     },
     /// The theme of the Mac `host`, followed since `Request::Look`, as it is now: none while its
     /// app can't be reached.
@@ -364,6 +366,13 @@ pub(crate) fn slim_item(item: &Item, keep_output: bool, keep_patch: bool) -> Ite
         seq: item.seq,
         body,
     }
+}
+
+/// The colour themes a Mac picked, by their ids, for the dark appearance and the light.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickedThemes {
+    pub dark: String,
+    pub light: String,
 }
 
 /// A Mac's theme as the phone draws it, in each appearance.

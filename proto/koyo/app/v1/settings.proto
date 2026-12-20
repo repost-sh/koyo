@@ -41,6 +41,10 @@ message Settings {
   double sidebar_width = 8;
   // Where a page's DevTools open, and the room they take docked.
   Devtools devtools = 9;
+  // The colour theme of the dark appearance, by its id (`ayu-dark`).
+  string dark_theme = 10;
+  // The colour theme of the light appearance, by its id (`ayu-light`).
+  string light_theme = 11;
 }
 
 // Light or dark.
@@ -147,6 +151,10 @@ message SetSettingsRequest {
   optional double sidebar_width = 8;
   // Where a page's DevTools open, and the room they take.
   DevtoolsChange devtools = 9;
+  // The colour theme of the dark appearance, by the id of a dark theme.
+  optional string dark_theme = 10;
+  // The colour theme of the light appearance, by the id of a light theme.
+  optional string light_theme = 11;
 }
 
 // Where new worktrees go.

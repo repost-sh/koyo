@@ -103,3 +103,36 @@ fn the_projects_and_the_policy_are_out_of_reach() {
         assert_eq!(refused.code, ErrorCode::InvalidInput, "{input}");
     }
 }
+
+/// The colour themes read and set by their ids, each only as a theme of its own appearance, and
+/// nothing changed by a call that names one of the other's.
+#[gpui_kit::test]
+fn settings_set_picks_the_colour_themes_by_their_ids(cx: &mut TestAppContext) {
+    let root = repo("control-themes", &[("README.md", "hi\n")]);
+    controlled("control-themes", &[&root], cx);
+    let agent = terminal("term_1");
+    let read = call(&agent, "settings_get", json!({}), cx).unwrap();
+    assert_eq!(
+        (read["darkTheme"].clone(), read["lightTheme"].clone()),
+        (json!("ayu-dark"), json!("ayu-light"))
+    );
+    let set = json!({ "darkTheme": "github-dark", "lightTheme": "github-light" });
+    let after = call(&agent, "settings_set", set, cx).unwrap();
+    assert_eq!(after["darkTheme"], json!("github-dark"));
+    cx.read(|cx| {
+        let themes = &settings::get(cx).themes;
+        assert_eq!((themes.theme(true).name, themes.theme(false).name), ("GitHub Dark", "GitHub Light"));
+    });
+    for refused in [
+        json!({ "darkTheme": "github-light" }),
+        json!({ "lightTheme": "no-such-theme", "appearance": "light" }),
+    ] {
+        let refused = call(&agent, "settings_set", refused, cx);
+        assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidInput);
+    }
+    cx.read(|cx| {
+        let settings = settings::get(cx);
+        assert_eq!(settings.themes.theme(true).id, "github-dark");
+        assert_ne!(settings.appearance, ThemePreference::Light);
+    });
+}

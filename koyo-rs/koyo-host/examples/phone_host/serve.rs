@@ -17,9 +17,6 @@ use std::time::Duration;
 
 use koyo_host::daemons::Machine;
 
-use koyo_app_api::Look;
-use koyo_themes::Theme;
-
 use crate::host::{Failed, Host};
 use crate::mac::MacApp;
 
@@ -54,17 +51,7 @@ pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Fai
                 |code| code.to_string(),
             ),
             command => match command.split_whitespace().collect::<Vec<_>>().as_slice() {
-                ["look", dark, light] => picked(dark, light)
-                    .and_then(|look| {
-                        if mac.is_none() {
-                            let started = MacApp::start(&host.data(), &koyo);
-                            mac = Some(started.map_err(|error| error.to_string())?);
-                        }
-                        if let Some(mac) = &mac {
-                            mac.show_look(look);
-                        }
-                        Ok(format!("{dark} and {light}"))
-                    })
+                ["look", dark, light] => pick(&mut mac, (&host, &koyo), dark, light)
                     .unwrap_or_else(|why| format!("failed: {why}")),
                 _ => format!("failed: no command {command:?}"),
             },
@@ -76,15 +63,6 @@ pub fn serve(folder: &Path, program: &Path, agent_host: &Path) -> Result<(), Fai
     Ok(())
 }
 
-/// The look of the themes `dark` and `light` name, for the dark and the light appearance.
-fn picked(dark: &str, light: &str) -> Result<Look, String> {
-    let theme = |id: &str| Theme::find(id).map(|theme| theme.colors).ok_or_else(|| format!("no theme {id}"));
-    Ok(Look {
-        dark: theme(dark)?,
-        light: theme(light)?,
-    })
-}
-
 /// Tells a running `phone_host serve` listening at `address` to stop and drop its host.
 pub fn quit(address: &str) -> Result<(), Failed> {
     let mut stream = TcpStream::connect(address)?;
@@ -92,6 +70,23 @@ pub fn quit(address: &str) -> Result<(), Failed> {
     stream.write_all(b"quit\n")?;
     stream.flush()?;
     Ok(())
+}
+
+/// Has the Mac's app, started on `koyo` of `host` the first time, pick the themes `dark` and
+/// `light` name.
+fn pick(
+    mac: &mut Option<MacApp>,
+    (host, koyo): (&Host, &Path),
+    dark: &str,
+    light: &str,
+) -> Result<String, String> {
+    if mac.is_none() {
+        *mac = Some(MacApp::start(&host.data(), koyo).map_err(|error| error.to_string())?);
+    }
+    if let Some(mac) = mac {
+        mac.pick_themes(dark, light).map_err(|error| error.to_string())?;
+    }
+    Ok(format!("{dark} and {light}"))
 }
 
 /// Waits for standard input to close, then says `quit` on the control line at `address`.

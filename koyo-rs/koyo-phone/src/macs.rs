@@ -26,7 +26,7 @@ use crate::error::PhoneError;
 use crate::follows::{self, Followed, Watching};
 use crate::lists;
 use crate::shared::Shared;
-use crate::update::{Themed, Update};
+use crate::update::{PickedThemes, Themed, Update};
 
 /// A worktree's tabs as a Mac's app lays them out.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -83,7 +83,7 @@ pub fn watch_layout(
     })
 }
 
-/// Follows what new branches go under on the Mac `host`'s app.
+/// Follows what new branches go under on the Mac `host`'s app, and the themes it picked.
 pub fn watch_settings(
     phone: &Arc<Shared>,
     host: DeviceId,
@@ -91,6 +91,10 @@ pub fn watch_settings(
     watch::<SettingsGet>(phone, host, NoInput {}, move |set| Update::Settings {
         host,
         branch_prefix: Some(prefix(set.branch_prefix)),
+        themes: Some(PickedThemes {
+            dark: set.dark_theme,
+            light: set.light_theme,
+        }),
     })
 }
 

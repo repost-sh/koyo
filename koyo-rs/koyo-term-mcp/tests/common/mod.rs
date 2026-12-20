@@ -158,6 +158,8 @@ fn settings() -> SettingsValues {
             height: 320.0,
             width: 480.0,
         },
+        dark_theme: "ayu-dark".to_owned(),
+        light_theme: "ayu-light".to_owned(),
     }
 }
 

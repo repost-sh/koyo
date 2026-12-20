@@ -148,10 +148,16 @@
  *     chat at work is refused as {"app": {"code": "chat_at_work", "message", "retryable",
  *     "details": {"chats": [<their titles>]}}} unless "discard" is true, once the phone's person
  *     said so. {"app": ...} is any refusal of a Mac's app, as it says it.
- *   {"settings": {"host"}} follows what new branches go under on the Mac "host", answering
- *     "done": {"settings": {"host", "branch_prefix"}} now and each time it changes, the prefix as
- *     "branches" takes it, or null while its app can't be reached, when New Worktree takes the
- *     default.
+ *   {"settings": {"host"}} follows what new branches go under on the Mac "host" and the colour
+ *     themes it picked, answering "done": {"settings": {"host", "branch_prefix", "themes"}} now
+ *     and each time they change, the prefix as "branches" takes it and "themes" {"dark", "light"}
+ *     the ids of the themes picked, or both null while its app can't be reached, when New
+ *     Worktree takes the default.
+ *   {"themes": {}} answers {"themes": [...]}, every colour theme a Mac can be set to, the dark
+ *     ones first, each {"id", "name", "family", "variant", "dark"}, from the core's own catalogue.
+ *   {"pick_theme": {"host", "theme"}} sets the Mac "host" to the theme the id "theme" names, for
+ *     the appearance it's a theme of, answering "done": its look and settings then say it.
+ *     "request" when no theme has that id.
  *   {"look": {"host"}} follows the theme of the Mac "host", answering "done":
  *     {"look": {"host", "look"}} now and each time its theme changes, "look" as
  *     koyo_phone_own_look gives Koyo's own, {"dark", "light"}, each the theme's terminal colours

@@ -59,13 +59,14 @@ struct LayoutWireTests {
     }
 
     @Test func aMacsBranchPrefixAndLookRead() throws {
-        guard case .settings(_, let prefix) = try update("update-settings.json"),
+        guard case .settings(_, let prefix, let themes?) = try update("update-settings.json"),
             case .look(_, let look?) = try update("update-look.json")
         else {
             Issue.record("the settings or the look read as another")
             return
         }
         #expect(prefix == .custom("me"))
+        #expect(themes == PickedThemes(dark: "", light: ""), "the Mac's own, none of Koyo's")
         let ground = RGB(red: 0x1C, green: 0x1A, blue: 0x2B)
         #expect(look.dark.colors.background == ground)
         #expect(look.dark.colors.palette.count == 16)
@@ -84,5 +85,17 @@ struct LayoutWireTests {
         let placed = try #require(followed.spaces.first?.projects.first)
         #expect(placed.worktrees.count == 1)
         #expect(followed.spaces.last?.projects.isEmpty == true)
+    }
+
+    @Test func theThemesAMacCanBeSetToReadDarkFirst() throws {
+        guard case .themes(let themes) = try answer("answer-themes.json") else {
+            Issue.record("the themes read as another answer")
+            return
+        }
+        #expect(themes.filter(\.dark).count == 68)
+        #expect(themes.filter { !$0.dark }.count == 29)
+        #expect(themes.first { $0.id == "ayu-mirage" }?.variant == "Mirage")
+        let darkFirst = themes.prefix(68).allSatisfy(\.dark)
+        #expect(darkFirst)
     }
 }

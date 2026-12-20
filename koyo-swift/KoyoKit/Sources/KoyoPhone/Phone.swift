@@ -41,6 +41,9 @@ public final class Phone {
     /// Each Mac followed's colour theme, as the core last said it, kept while its app can't be
     /// reached, as the core keeps drawing its terminals in it.
     package private(set) var looks: [DeviceKey: MacTheme] = [:]
+    /// The colour themes each Mac followed picked, as its settings last said, kept while its app
+    /// can't be reached.
+    package private(set) var pickedThemes: [DeviceKey: PickedThemes] = [:]
     /// Koyo's own theme, the core's, which the screens draw in until a Mac's comes.
     package private(set) var ownTheme: MacTheme?
     /// The spaces of each Mac followed, as the core last said; none while its app can't be
@@ -407,8 +410,9 @@ public final class Phone {
             holdOrApply({ $0.hold(layout, for: key) }, apply: { take(layout, for: key) })
         case .update(.checkout(let host, let worktree, let checkout)):
             checkouts[LayoutKey(host: host, worktree: worktree)] = checkout
-        case .update(.settings(let host, let prefix)):
+        case .update(.settings(let host, let prefix, let themes)):
             branchPrefixes[host] = prefix
+            if let themes { pickedThemes[host] = themes }
         case .update(.look(let host, let look?)):
             looks[host] = look
         case .update(.look(_, nil)):

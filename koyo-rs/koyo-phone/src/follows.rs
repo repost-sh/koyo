@@ -151,6 +151,7 @@ impl Followed {
             Followed::Settings(host) => Update::Settings {
                 host,
                 branch_prefix: None,
+                themes: None,
             },
             Followed::Look(host) => Update::Look { host, look: None },
             Followed::Sidebar(host) => Update::Sidebar {

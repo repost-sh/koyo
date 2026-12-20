@@ -99,6 +99,11 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// Says the appearance the phone shows, dark when `dark`: the core draws the Macs' terminals
     /// in their themes for it.
     case appearance(dark: Bool)
+    /// The colour themes a Mac can be set to, from the phone's own catalogue (`Answer.themes`).
+    case themes
+    /// Sets the Mac `host` to the theme `theme` names, by its id, for the appearance it's a
+    /// theme of.
+    case pickTheme(host: DeviceKey, theme: String)
     /// Follows the spaces of the Mac `host`'s sidebar, as updates.
     case sidebar(host: DeviceKey)
 
@@ -137,7 +142,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case leaveLayout = "leave_layout"
         case checkout
         case leaveCheckout = "leave_checkout"
-        case pane, settings, look, appearance, sidebar
+        case pane, settings, look, appearance, themes, sidebar
+        case pickTheme = "pick_theme"
     }
 
     enum CreateWorktreeCodingKeys: String, CodingKey {

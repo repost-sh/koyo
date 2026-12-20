@@ -164,12 +164,14 @@ struct HomeView: View {
         return projectsFailure ?? threadsFailure ?? terminalsFailure
     }
 
-    /// Follows the spaces of `host` and its colour theme when it's a Mac.
+    /// Follows the spaces of `host`, its colour theme and its settings, the themes it picked
+    /// among them, when it's a Mac.
     private func followSpaces(of host: DeviceKey) async {
         guard phone.device(host)?.system == .macOS else { return }
         async let sidebar = phone.followSidebar(on: host)
         async let look = phone.followLook(on: host)
-        _ = await (sidebar, look)
+        async let settings = phone.followSettings(on: host)
+        _ = await (sidebar, look, settings)
     }
 
     /// Open chats in top-to-bottom visual order as shown in the Home directory so the chats right

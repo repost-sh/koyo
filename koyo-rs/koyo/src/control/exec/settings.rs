@@ -1,6 +1,6 @@
 //! The settings an operation may read and change: an allowlist, camelCase. The projects in
 //! the sidebar are the project operations', and the control policy is the person's alone,
-//! so neither is here; nor are the themes' gradients. The folder new worktrees go in is this
+//! so neither is here. The colour themes are named by their ids. The folder new worktrees go in is this
 //! machine's host's own setting, read from what it said last and changed through its
 //! workspace service.
 
@@ -57,6 +57,8 @@ pub(crate) fn values(settings: &Settings, facts: Option<&Facts>) -> SettingsValu
             height: info::decimal(settings.devtools.height),
             width: info::decimal(settings.devtools.width),
         },
+        dark_theme: settings.themes.theme(true).id.to_owned(),
+        light_theme: settings.themes.theme(false).id.to_owned(),
     }
 }
 
@@ -81,6 +83,20 @@ fn pixels(name: &str, value: f64, min: f32, max: f32) -> Result<f32, ControlErro
             "`{name}` is between {min} and {max} pixels."
         )))
     }
+}
+
+/// The theme `id` names for the dark appearance when `dark`, else the light, from the field
+/// `name`; refused when it names none of that appearance's.
+fn theme(name: &str, id: &str, dark: bool) -> Result<&'static koyo_themes::Theme, ControlError> {
+    koyo_themes::Theme::find(id)
+        .filter(|theme| theme.dark == dark)
+        .ok_or_else(|| {
+            let appearance = if dark { "dark" } else { "light" };
+            ControlError::invalid_input(format!(
+                "`{name}` is the id of a {appearance} theme, as `{}`; `{id}` is none.",
+                koyo_themes::Theme::default_for(dark).id
+            ))
+        })
 }
 
 /// Refuses the fields of `input` no setting takes: a relative worktrees folder or an empty
@@ -143,6 +159,12 @@ pub(crate) fn set(
             )
         })
         .transpose()?;
+    let dark = (input.dark_theme.as_deref())
+        .map(|id| theme("darkTheme", id, true))
+        .transpose()?;
+    let light = (input.light_theme.as_deref())
+        .map(|id| theme("lightTheme", id, false))
+        .transpose()?;
     let devtools = input.devtools.unwrap_or_default();
     let height = (devtools.height)
         .map(|height| pixels("devtools.height", height, DOCK_MIN, 4000.))
@@ -157,6 +179,9 @@ pub(crate) fn set(
                 Appearance::Light => ThemePreference::Light,
                 Appearance::Dark => ThemePreference::Dark,
             };
+        }
+        for picked in dark.into_iter().chain(light) {
+            settings.themes.pick(picked);
         }
         arrange(input.tabs, input.address_bar, input.loose_pages, settings);
         if let Some(on) = input.sidebar_open_on_launch {

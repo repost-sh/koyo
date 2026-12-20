@@ -27,6 +27,8 @@ package enum Answer: Decodable, Hashable, Sendable {
     case text(String?)
     /// Full work item read locally from the core's replica when expanding a collapsed row.
     case item(Item?)
+    /// The colour themes a Mac can be set to.
+    case themes([ThemeChoice])
 
     private struct Deleted: Decodable {
         let branchKept: String?
@@ -56,6 +58,7 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "closed": self = .closed(try tagged.value())
         case "text": self = .text(try tagged.value())
         case "item": self = .item(try tagged.value())
+        case "themes": self = .themes(try tagged.value())
         default: throw tagged.unknown("answer")
         }
     }

@@ -27,6 +27,7 @@ use crate::projects::Worktree;
 use crate::shared::Shared;
 use crate::spaces;
 use crate::terminals::{self, Act};
+use crate::themes::{self, ThemeChoice};
 use crate::update::{ListedTerminal, ListedThread};
 use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 
@@ -192,6 +193,12 @@ pub enum Request {
     /// are drawn in: `Update::Look` now and each time its theme changes, with none while its app
     /// can't be reached. Answered done.
     Look { host: DeviceId },
+    /// Koyo's colour themes, every one a Mac can pick, from the phone's own catalogue:
+    /// `Answer::Themes`.
+    Themes {},
+    /// Picks the theme `theme` names, by its id, on the Mac `host`, for the appearance it's a
+    /// theme of: answered done once the Mac has it, which its look and settings then tell.
+    PickTheme { host: DeviceId, theme: String },
     /// Says the appearance the phone shows, dark when `dark`, which the Macs' terminals are
     /// drawn in the theme of from now on. Answered done.
     Appearance { dark: bool },
@@ -229,6 +236,8 @@ pub enum Answer {
     Text(Option<String>),
     /// The full item of an open or cached chat, read locally when expanding a collapsed work row.
     Item(Option<Box<Item>>),
+    /// The colour themes a Mac can pick.
+    Themes(Vec<ThemeChoice>),
 }
 
 /// Does what `request` asks, blocking until it's done.
@@ -319,6 +328,10 @@ pub fn handle(
         }
         Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
         Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
+        Request::Themes {} => Ok(Answer::Themes(themes::choices())),
+        Request::PickTheme { host, theme } => {
+            themes::pick(shared, host, &theme).map(|()| Answer::Done)
+        }
         Request::Appearance { dark } => {
             shared.terminals_open.take_appearance(dark);
             Ok(Answer::Done)

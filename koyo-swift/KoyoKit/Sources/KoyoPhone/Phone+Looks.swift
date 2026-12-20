@@ -10,6 +10,24 @@ extension Phone {
         await perform(.look(host: host))
     }
 
+    /// Follows the settings of the Mac `host`, the themes it picked among them, then as they
+    /// change there (`take`). Its failure, if it failed.
+    package func followSettings(on host: DeviceKey) async -> PhoneFailure? {
+        await perform(.settings(host: host))
+    }
+
+    /// The colour themes a Mac can be set to, the dark ones first; none before the core starts.
+    package func themeChoices() async -> [ThemeChoice] {
+        guard case .success(.themes(let choices))? = await ask(.themes) else { return [] }
+        return choices
+    }
+
+    /// Sets the Mac `host` to the theme `id` names, for the appearance it's a theme of: its look
+    /// and its settings then say it, here and on every phone. Its failure, if it failed.
+    package func pickTheme(_ id: String, on host: DeviceKey) async -> PhoneFailure? {
+        await perform(.pickTheme(host: host, theme: id))
+    }
+
     /// The theme the screens are drawn in: that of the Mac `picked`, else of the first Mac, in the
     /// order of their keys, whose theme is followed, else Koyo's own; nil before the core starts.
     package func theme(near picked: DeviceKey?) -> MacTheme? {

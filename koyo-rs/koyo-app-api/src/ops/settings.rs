@@ -1,7 +1,6 @@
 //! The allowlisted settings (`docs/app-control.md` 5, Settings). The list is closed on
-//! purpose: the projects (the project tools change them), the control policy
-//! (`externalControl`, the person's alone) and themes' gradients are never read or written
-//! here.
+//! purpose: the projects (the project tools change them) and the control policy
+//! (`externalControl`, the person's alone) are never read or written here.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -123,6 +122,10 @@ pub struct SettingsValues {
     pub sidebar_width: f64,
     /// Where a page's `DevTools` open.
     pub devtools: Devtools,
+    /// The colour theme of the dark appearance, by its id (`ayu-dark`).
+    pub dark_theme: String,
+    /// The colour theme of the light appearance, by its id (`ayu-light`).
+    pub light_theme: String,
 }
 
 /// `settings_get`: the allowlisted settings.
@@ -133,7 +136,7 @@ impl Operation for SettingsGet {
     const NAME: &'static str = "settings_get";
     const TITLE: &'static str = "Read settings";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The settings an agent may read and change: appearance, where the tabs and the address bar go, whether the unpinned pages are each space's or shared, worktree naming and folder, sidebar width, DevTools placement.";
+    const DESCRIPTION: &'static str = "The settings an agent may read and change: appearance, the colour theme of the dark and of the light appearance, where the tabs and the address bar go, whether the unpinned pages are each space's or shared, worktree naming and folder, sidebar width, DevTools placement.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = SettingsValues;
@@ -182,6 +185,12 @@ pub struct SettingsSetInput {
     /// Where a page's `DevTools` open, and the room they take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub devtools: Option<DevtoolsChange>,
+    /// The colour theme of the dark appearance, by the id of a dark theme (`github-dark`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark_theme: Option<String>,
+    /// The colour theme of the light appearance, by the id of a light theme (`github-light`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_theme: Option<String>,
 }
 
 /// Reads a field that is present, null included, as `Some`; an absent one stays `None`

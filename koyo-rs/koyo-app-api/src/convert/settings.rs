@@ -80,6 +80,8 @@ impl From<SettingsValues> for pb::Settings {
                 height: value.devtools.height,
                 width: value.devtools.width,
             }),
+            dark_theme: value.dark_theme,
+            light_theme: value.light_theme,
         }
     }
 }
@@ -103,6 +105,8 @@ impl TryFrom<pb::Settings> for SettingsValues {
                 height: devtools.height,
                 width: devtools.width,
             },
+            dark_theme: value.dark_theme,
+            light_theme: value.light_theme,
         })
     }
 }
@@ -144,6 +148,8 @@ impl TryFrom<SettingsSetInput> for pb::SetSettingsRequest {
                 height: change.height,
                 width: change.width,
             }),
+            dark_theme: value.dark_theme,
+            light_theme: value.light_theme,
         })
     }
 }
@@ -175,6 +181,8 @@ impl TryFrom<pb::SetSettingsRequest> for SettingsSetInput {
                     })
                 })
                 .transpose()?,
+            dark_theme: value.dark_theme,
+            light_theme: value.light_theme,
         })
     }
 }

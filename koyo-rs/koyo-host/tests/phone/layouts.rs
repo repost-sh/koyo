@@ -240,6 +240,7 @@ fn a_host_that_serves_no_app_has_it_behind_and_its_sessions_stand_alone() {
         Update::Settings {
             host: of,
             branch_prefix: None,
+            themes: None,
         } if *of == host => Some(()),
         _ => None,
     });
@@ -269,6 +270,7 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         Update::Settings {
             host: of,
             branch_prefix: Some(prefix),
+            ..
         } if *of == host => Some(prefix.clone()),
         _ => None,
     });
@@ -285,11 +287,12 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         _ => None,
     });
     assert_eq!(look, Themed::from(LOOK));
+    mac.pick_themes("dracula-default", "github-light").unwrap();
+    let theme = |id| koyo_themes::Theme::find(id).unwrap().colors;
     let picked = Look {
-        dark: LOOK.light,
-        light: LOOK.dark,
+        dark: theme("dracula-default"),
+        light: theme("github-light"),
     };
-    mac.show_look(picked);
     phone.until("the theme picked on the Mac", |update| match update {
         Update::Look {
             host: of,
@@ -297,6 +300,28 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         } if *of == host && **look == Themed::from(picked) => Some(()),
         _ => None,
     });
+    let Answer::Themes(themes) = ask(&phone, Request::Themes {}) else {
+        panic!("the themes weren't listed");
+    };
+    assert_eq!(themes.iter().filter(|theme| theme.dark).count(), 68);
+    assert!(themes.iter().any(|theme| theme.id == "nord-default" && theme.name == "Nord"));
+    let nord = Request::PickTheme {
+        host,
+        theme: "nord-default".to_owned(),
+    };
+    assert_eq!(ask(&phone, nord), Answer::Done);
+    phone.until("the theme picked on the phone", |update| match update {
+        Update::Look {
+            host: of,
+            look: Some(look),
+        } if *of == host && look.dark.colors == theme("nord-default") => Some(()),
+        _ => None,
+    });
+    let unknown = Request::PickTheme {
+        host,
+        theme: "no-such-theme".to_owned(),
+    };
+    assert!(matches!(phone.phone().request(unknown), Err(PhoneError::Request(_))));
     let (worktree, key) = (WorktreeId("w".to_owned()), Key::Minted { id: "k".to_owned() });
     mac.lists(sidebar(&project, &worktree, &key));
     assert_eq!(ask(&phone, Request::Sidebar { host }), Answer::Done);
