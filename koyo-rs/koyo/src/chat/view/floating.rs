@@ -132,8 +132,8 @@ impl ChatView {
             .w_full()
             .map(|held| settings::get(cx).chat_width.column_of(held))
             .child(self.composer.clone())
-            .child(composer.activity.clone());
-        deferred(place.child(held)).into_any_element()
+            .child(deferred(composer.activity.clone()));
+        place.child(held).into_any_element()
     }
 
     /// The composer's height, once it's laid out, for the timeline to keep clear of it. Told a

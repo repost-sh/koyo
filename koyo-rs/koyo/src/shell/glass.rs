@@ -1,5 +1,6 @@
-//! Glass in the shell, as Apple's apps have it on macOS 26: the sidebar's foot (`sidebar/foot.rs`)
-//! and the window's top row (`rails.rs`, `sidebar/address.rs`). A shape of glass, a circle or a
+//! Glass in the shell, as Apple's apps have it on macOS 26: the sidebar's foot (`sidebar/foot.rs`),
+//! the window's top row (`rails.rs`, `sidebar/address.rs`) and the chat's composer, whose card
+//! stands on a pane of glass with a capsule of its own under each of its chips (`Pane`). A shape of glass, a circle or a
 //! capsule as high as it is, holds parts side by side: a button with a symbol on it, a button
 //! with what GPUI draws on it (the accounts' gauges), or what GPUI draws and hears itself (the
 //! spaces' marks). The glass and its buttons are `AppKit`'s (`native/glass.rs`): it draws the
@@ -20,6 +21,11 @@ use gpui_kit::{
     Styled as _, Window, div, px,
 };
 
+#[cfg(target_os = "macos")]
+use gpui_kit::Entity;
+
+#[cfg(target_os = "macos")]
+use crate::native::glass::{Glass, Round};
 use crate::symbol::{Spec, Symbol};
 
 /// What a button on glass does as it's pressed or clicked, with where it's laid out.
@@ -171,7 +177,7 @@ pub fn shape(
     #[cfg(target_os = "macos")]
     let hosted = {
         let buttons = (parts.iter()).map(|part| part.on_glass(window, cx)).collect();
-        crate::native::glass::glass(id.clone(), buttons, window, cx)
+        crate::native::glass::glass(id.clone(), Round::Ends, buttons, window, cx)
     };
     #[cfg(target_os = "macos")]
     let on_glass = hosted.is_some();
@@ -188,20 +194,106 @@ pub fn shape(
         .children(drawn);
     #[cfg(target_os = "macos")]
     let shape = match hosted {
-        Some(hosted) => shape.on_children_prepainted(move |parts, window, cx| {
-            let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
-                return;
-            };
-            let bounds = Bounds::from_corners(first.origin, last.bottom_right());
-            let clip = window.content_mask().bounds;
-            let faded = faded * uncut(bounds, clip);
-            hosted.update(cx, |glass, _| glass.place(bounds, clip, parts, faded, window));
-        }),
+        Some(hosted) => shape.on_children_prepainted(placed(hosted, faded)),
         None => shape,
     };
     #[cfg(not(target_os = "macos"))]
     let _ = (faded, cx);
     shape.id(id)
+}
+
+/// Puts `hosted` over the parts laid out, from the first to the last, as strongly as `faded` says
+/// and never cut (`uncut`), each button over its part.
+#[cfg(target_os = "macos")]
+fn placed(
+    hosted: Entity<Glass>,
+    faded: f32,
+) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) + 'static {
+    move |parts, window, cx| {
+        let (Some(first), Some(last)) = (parts.first(), parts.last()) else {
+            return;
+        };
+        let bounds = Bounds::from_corners(first.origin, last.bottom_right());
+        let clip = window.content_mask().bounds;
+        let faded = faded * uncut(bounds, clip);
+        hosted.update(cx, |glass, _| glass.place(bounds, clip, parts, faded, window));
+    }
+}
+
+/// What a card that floats over the page stands on: where there's glass, a pane of it rounded by
+/// a set radius, with a capsule of glass of its own under each part it raises, as the phone's
+/// composer has its chips on glass over its own; with none, before macOS 26 or in a test's
+/// window, nothing, and the card draws a ground of its own (`on_glass`). Either way the card is
+/// drawn over the page as an overlay is (`On`), and what holds it is drawn with the page, never
+/// deferred, or its glass would be stacked over what's drawn on it. The pane is put where the
+/// card's laid out, and each raised part puts its capsule where it's laid out as it's drawn. Made
+/// anew each time the card is.
+pub struct Pane {
+    #[cfg(target_os = "macos")]
+    hosted: Option<Entity<Glass>>,
+    raised: Cell<usize>,
+}
+
+impl Pane {
+    /// The pane `id` names, rounded `radius` round.
+    pub fn new(id: impl Into<ElementId>, radius: f32, window: &mut Window, cx: &mut App) -> Pane {
+        #[cfg(target_os = "macos")]
+        {
+            let round = Round::By(f64::from(radius));
+            let hosted = crate::native::glass::glass(id, round, Vec::new(), window, cx);
+            Pane {
+                hosted,
+                raised: Cell::new(0),
+            }
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (id.into(), radius, window, cx);
+            Pane {
+                raised: Cell::new(0),
+            }
+        }
+    }
+
+    /// Whether there's glass, which the card stands on with no ground of its own.
+    pub fn on_glass(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            self.hosted.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
+    /// `part`, on a capsule of glass of its own over the pane where there's glass, as wide and
+    /// high as it's laid out.
+    pub fn raise(&self, part: impl IntoElement) -> Div {
+        let part = div().flex_shrink_0().child(part);
+        #[cfg(target_os = "macos")]
+        if let Some(hosted) = self.hosted.clone() {
+            let at = self.raised.get();
+            self.raised.set(at + 1);
+            return part.on_prepaint(move |bounds, _, cx| {
+                hosted.update(cx, |glass, _| glass.place_capsule(at, bounds));
+            });
+        }
+        part
+    }
+
+    /// `card` over the page, and the pane under it where there's glass.
+    pub fn under(self, card: impl IntoElement, cx: &mut App) -> Div {
+        let held = div().child(On(Some(card.into_any_element())));
+        #[cfg(target_os = "macos")]
+        if let Some(hosted) = self.hosted {
+            let raised = self.raised.get();
+            hosted.update(cx, |glass, _| glass.raise(raised));
+            return held.on_children_prepainted(placed(hosted, 1.));
+        }
+        let _ = cx;
+        held
+    }
 }
 
 impl Part {

@@ -158,10 +158,11 @@ fn picking(chat: &Asking, cx: &TestAppContext) -> bool {
 }
 
 #[gpui_kit::test]
-fn the_key_for_the_plan_asks_for_that_and_shows_what_the_thread_then_says(cx: &mut TestAppContext) {
+fn plan_asks_for_that_and_shows_what_the_thread_then_says(cx: &mut TestAppContext) {
     let chat = chat("chat-footer-plan", cx);
 
-    chat.keys("shift-tab", cx);
+    type_in(&chat, "/plan", cx);
+    chat.keys("enter", cx);
 
     assert_eq!(
         updated(&chat, cx),
@@ -455,7 +456,9 @@ fn a_new_chat_holds_what_it_will_start_with(cx: &mut TestAppContext) {
     chat.composer
         .update(cx, |composer, _| composer.thread = None);
 
-    press(&chat, "ctrl-m down enter shift-tab", cx);
+    press(&chat, "ctrl-m down enter", cx);
+    type_in(&chat, "/plan", cx);
+    chat.keys("enter", cx);
     type_in(&chat, "/eff", cx);
     chat.keys("enter", cx);
     press(&chat, "left escape", cx);

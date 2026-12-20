@@ -36,7 +36,7 @@ mod elements;
 mod entering;
 mod file_rows;
 mod flight;
-mod glass;
+pub(crate) mod glass;
 mod gone;
 mod held_checkouts;
 mod into_focus;

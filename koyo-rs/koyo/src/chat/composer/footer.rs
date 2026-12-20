@@ -1,5 +1,6 @@
-//! The composer's footer (`docs/chat.md` 5.3): what the chat is set to, each a chip that changes
-//! it, how full the conversation is, and the send button.
+//! The composer's footer (`docs/chat.md` 5.3), as the phone's composer has it: attach, what the
+//! chat is set to, each a chip that changes it, how full the conversation is, and the send
+//! button. On glass, attach and each chip stand on a capsule of glass of their own (`Pane`).
 //!
 //! What shows is what the thread says, so it's what the agent runs with: a change goes to the
 //! host, and shows when the host says so, which is sooner than a person can tell. A chat with no
@@ -11,8 +12,8 @@ use gpui_kit::component::button::Button;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, App, ClickEvent, Context, Div, Focusable as _, Hsla,
-    InteractiveElement as _, IntoElement, KeyBinding, ParentElement as _, Pixels, SharedString,
-    Styled as _, Window, actions, div, px,
+    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString,
+    Styled as _, Window, div, px,
 };
 use koyo_agent::client::ClientError;
 use koyo_agent::methods::{Catalog, ThreadParams, ThreadsUpdate, TurnsCompact, UpdateParams};
@@ -24,6 +25,7 @@ use super::model_menu::OpenModelMenu;
 use crate::chat::chosen::Settings;
 use crate::menu::{self, MenuItem};
 use crate::providers;
+use crate::shell::glass::Pane;
 use crate::shell::glass;
 use crate::theme::Palette;
 
@@ -31,23 +33,12 @@ use crate::theme::Palette;
 pub(super) const COMPOSER: &str = "ChatComposer";
 /// How wide the composer is before each of the chips says what it is, from the first: they're all
 /// marks alone in a narrow pane, and the last of them goes first as one narrows.
-pub(super) const ROOM_FOR_LABELS: [f32; 4] = [340., 420., 480., 560.];
-
-actions!(chat, [TogglePlan]);
+pub(super) const ROOM_FOR_LABELS: [f32; 3] = [340., 420., 480.];
 
 /// How much the agent may do without asking is now this.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = chat, no_json)]
 pub(super) struct SetPermission(pub(super) Mode);
-
-pub(super) fn bind_keys(cx: &mut App) {
-    let context = format!("{COMPOSER} > Input");
-    cx.bind_keys([KeyBinding::new(
-        "shift-tab",
-        TogglePlan,
-        Some(context.as_str()),
-    )]);
-}
 
 /// How many chips say what they are in a composer `width` wide.
 pub(super) fn labels_fitting(width: Pixels) -> usize {
@@ -84,7 +75,7 @@ fn permission_rows(current: Mode, can_auto: bool) -> Vec<MenuItem> {
 }
 
 fn chip_base(id: &'static str, color: Hsla, cx: &App) -> Button {
-    glass(id, color, cx).small().tab_stop(false)
+    glass(id, color, cx).small().rounded_full().tab_stop(false)
 }
 
 /// One thing the chat is set to, and what changes it.
@@ -231,20 +222,6 @@ impl ChatComposer {
         ))
     }
 
-    fn plan_chip(&self, p: Palette, cx: &Context<Self>) -> Button {
-        let color = if self.settings.plan { p.text } else { p.muted };
-        chip(
-            "chat-plan-toggle",
-            IconName::ListChecks,
-            (self.labels >= 4).then(|| "Plan".into()),
-            color,
-            cx,
-        )
-        .toggled(self.settings.plan)
-        .tooltip_with_action("Plan first", &TogglePlan, None)
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_plan(cx)))
-    }
-
     pub(super) fn toggle_plan(&mut self, cx: &mut Context<Self>) {
         if !self.capabilities().plan {
             return;
@@ -252,18 +229,25 @@ impl ChatComposer {
         self.change_settings(|settings| settings.plan = !settings.plan, cx);
     }
 
-    pub(super) fn footer(&self, typed: &str, p: Palette, cx: &Context<Self>) -> Div {
+    /// The footer, attach and its chips raised on `pane`.
+    pub(super) fn footer(
+        &self,
+        typed: &str,
+        pane: &Pane,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Div {
         let catalog = self.catalog.read(cx);
-        let can_plan = self.capabilities().plan;
+        let effort = self.effort_chip(catalog, p, cx);
+        let permission = self.permission_chip(catalog, p, cx);
         div()
             .flex()
             .items_center()
-            .gap_1()
-            .child(self.attach_chip(p, cx))
-            .child(self.model_chip(catalog, p, cx))
-            .children(self.effort_chip(catalog, p, cx))
-            .children(self.permission_chip(catalog, p, cx))
-            .when(can_plan, |row| row.child(self.plan_chip(p, cx)))
+            .gap_1p5()
+            .child(pane.raise(self.attach_chip(p, cx)))
+            .child(pane.raise(self.model_chip(catalog, p, cx)))
+            .children(effort.map(|chip| pane.raise(chip)))
+            .children(permission.map(|chip| pane.raise(chip)))
             .child(div().flex_1())
             .children(self.context_ring(p, cx))
             .child(self.send_or_stop(typed, p, cx))
@@ -272,7 +256,6 @@ impl ChatComposer {
     /// `column`, which hears what the footer's keys, chips and menus say.
     pub(super) fn hears_footer(column: Div, cx: &mut Context<Self>) -> Div {
         column
-            .on_action(cx.listener(|this, _: &TogglePlan, _, cx| this.toggle_plan(cx)))
             .on_action(
                 cx.listener(|this, permission: &SetPermission, _: &mut Window, cx| {
                     let mode = permission.0;

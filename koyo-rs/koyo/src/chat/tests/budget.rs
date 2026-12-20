@@ -470,7 +470,7 @@ fn a_running_items_time_builds_the_timeline_each_second_where_it_is_seen(cx: &mu
 
 /// The composer's caret blinks while it has the keyboard, each turn building the composer
 /// (`chat/composer.rs`), which looks for a change to its draft then. It isn't drawn behind another
-/// app's window.
+/// app's window, and coming back in front builds it once more, to show where it stands.
 #[gpui_kit::test]
 fn a_focused_composers_caret_builds_the_composer_at_each_blink(cx: &mut TestAppContext) {
     let chat = Asking::new("budget-caret", Vec::new(), cx);
@@ -481,7 +481,7 @@ fn a_focused_composers_caret_builds_the_composer_at_each_blink(cx: &mut TestAppC
     built_for(window, cx, 3 * SECOND);
     let held_blinking = Built {
         shell: 0,
-        views: 12,
+        views: 8,
         frames: 4,
     };
     ratchet(two_seconds(cx), held_blinking, "two seconds of it in front");
@@ -493,5 +493,6 @@ fn a_focused_composers_caret_builds_the_composer_at_each_blink(cx: &mut TestAppC
         "two seconds of it behind another app's",
     );
     in_front(window, true, cx);
-    ratchet(two_seconds(cx), held_blinking, "two seconds of it in front again");
+    let held_back = Built { views: 9, ..held_blinking };
+    ratchet(two_seconds(cx), held_back, "two seconds of it in front again");
 }

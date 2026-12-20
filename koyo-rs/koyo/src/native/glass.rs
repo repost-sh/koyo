@@ -1,5 +1,6 @@
 //! Liquid Glass `AppKit` draws (macOS 26) in GPUI's window, where the page lays it out: a circle
-//! or a capsule of glass, an `NSGlassEffectView` in a native surface of its own (`surface.rs`),
+//! or a capsule of glass, or a pane rounded by a set radius with capsules of glass of their own
+//! on it (`pane`), an `NSGlassEffectView` in a native surface of its own (`surface.rs`),
 //! stacked over the page and under GPUI's overlays, where what GPUI draws on it goes
 //! (`shell/glass.rs`). On it, side by side, `AppKit`'s own buttons, borderless: each a symbol
 //! `AppKit` draws (`crate::symbol`), greyed out as it greys out a button that's off, or nothing,
@@ -64,13 +65,24 @@ pub struct Glass {
     _acts: Task<()>,
 }
 
+/// How round glass is: a circle or a capsule, round at its ends, or rounded by a radius.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Round {
+    Ends,
+    By(f64),
+}
+
 /// The glass in its surface, the view its buttons are in, and the buttons, each sending its
-/// action to a target of its own.
+/// action to a target of its own; and the capsules of glass on it, each where it was last put.
 struct Native {
     surface: Surface,
     glass: Retained<NSGlassEffectView>,
     content: Retained<NSView>,
     buttons: Vec<Option<Placed>>,
+    round: Round,
+    raised: Vec<(Retained<NSGlassEffectView>, Option<NSRect>)>,
+    /// Where the glass was last laid out, which its capsules are put in.
+    laid: Option<Bounds<Pixels>>,
     /// How big the glass was last laid out, and how strongly it was shown.
     size: Option<NSSize>,
     faded: Option<f64>,
@@ -84,15 +96,16 @@ struct Placed {
     frame: Option<NSRect>,
 }
 
-/// The glass `id` names, with `buttons` on it, a part each, none where GPUI hears the part: none
-/// where there's no glass, and GPUI draws and hears all of it.
+/// The glass `id` names, as `round` as it says, with `buttons` on it, a part each, none where
+/// GPUI hears the part: none where there's no glass, and GPUI draws and hears all of it.
 pub fn glass(
     id: impl Into<ElementId>,
+    round: Round,
     buttons: Vec<Option<Button>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Entity<Glass>> {
-    let glass = window.use_keyed_state(id.into(), cx, Glass::new);
+    let glass = window.use_keyed_state(id.into(), cx, |window, cx| Glass::new(round, window, cx));
     let hosted = glass.update(cx, |glass, cx| {
         glass.native.as_ref()?;
         glass.tell(buttons, window, cx);
@@ -102,8 +115,8 @@ pub fn glass(
 }
 
 impl Glass {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let native = match Native::new(window) {
+    fn new(round: Round, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let native = match Native::new(round, window) {
             Ok(native) => Some(native),
             Err(why) => {
                 static SAID: Once = Once::new();
@@ -164,6 +177,20 @@ impl Glass {
         self.parts = parts;
     }
 
+    /// Puts the `at`th capsule on the glass over `part`, where the page laid it out.
+    pub fn place_capsule(&mut self, at: usize, part: Bounds<Pixels>) {
+        if let Some(native) = &mut self.native {
+            native.place_capsule(at, part);
+        }
+    }
+
+    /// Has `count` capsules of glass of their own on the glass.
+    pub fn raise(&mut self, count: usize) {
+        if let Some(native) = &mut self.native {
+            native.raise(count);
+        }
+    }
+
     /// Does what the part at `at` does, a button's that was pressed or clicked.
     fn act(&self, at: usize, window: &mut Window, cx: &mut App) {
         let (Some(Some(acted)), Some(&bounds)) = (self.acts.get(at), self.parts.get(at)) else {
@@ -175,7 +202,7 @@ impl Glass {
 }
 
 impl Native {
-    fn new(window: &Window) -> Result<Native, String> {
+    fn new(round: Round, window: &Window) -> Result<Native, String> {
         let main = MainThreadMarker::new().ok_or("not on the main thread")?;
         if AnyClass::get(c"NSGlassEffectView").is_none() {
             return Err("this macOS has no Liquid Glass".into());
@@ -189,9 +216,46 @@ impl Native {
             glass,
             content,
             buttons: Vec::new(),
+            round,
+            raised: Vec::new(),
+            laid: None,
             size: None,
             faded: None,
         })
+    }
+
+    /// Has `count` capsules of glass on the glass, adding or taking off as many as differ.
+    fn raise(&mut self, count: usize) {
+        while self.raised.len() > count {
+            if let Some((capsule, _)) = self.raised.pop() {
+                capsule.removeFromSuperview();
+            }
+        }
+        let Some(main) = MainThreadMarker::new() else {
+            return;
+        };
+        while self.raised.len() < count {
+            let capsule = NSGlassEffectView::new(main);
+            self.content.addSubview(&capsule);
+            self.raised.push((capsule, None));
+        }
+    }
+
+    /// Puts the `at`th capsule over `part`, in the glass where it was last laid out, round at its
+    /// ends.
+    fn place_capsule(&mut self, at: usize, part: Bounds<Pixels>) {
+        let Some(bounds) = self.laid else {
+            return;
+        };
+        let Some((capsule, placed)) = self.raised.get_mut(at) else {
+            return;
+        };
+        let frame = frame_in(bounds, part);
+        if *placed != Some(frame) {
+            *placed = Some(frame);
+            capsule.setFrame(frame);
+            capsule.setCornerRadius(frame.size.height / 2.);
+        }
     }
 
     /// Which parts hold a button.
@@ -245,11 +309,14 @@ impl Native {
         window: &Window,
     ) {
         self.surface.place(bounds, clip, window);
-        let points = |pixels: Pixels| f64::from(f32::from(pixels));
+        self.laid = Some(bounds);
         let size = NSSize::new(points(bounds.size.width), points(bounds.size.height));
         if self.size != Some(size) {
             self.size = Some(size);
-            self.glass.setCornerRadius(size.height / 2.);
+            self.glass.setCornerRadius(match self.round {
+                Round::Ends => size.height / 2.,
+                Round::By(radius) => radius,
+            });
             self.content.setFrame(NSRect::new(NSPoint::new(0., 0.), size));
         }
         let faded = f64::from(faded.clamp(0., 1.));
@@ -261,12 +328,7 @@ impl Native {
             let Some(placed) = placed else {
                 continue;
             };
-            let (x, top) = (points(part.left() - bounds.left()), points(part.top() - bounds.top()));
-            let (width, height) = (points(part.size.width), points(part.size.height));
-            let frame = NSRect::new(
-                NSPoint::new(x, size.height - top - height),
-                NSSize::new(width, height),
-            );
+            let frame = frame_in(bounds, *part);
             if placed.frame != Some(frame) {
                 placed.frame = Some(frame);
                 placed.button.setFrame(frame);
@@ -314,6 +376,19 @@ impl Placed {
         self.button.removeFromSuperview();
         drop(self.target);
     }
+}
+
+/// `pixels` in `AppKit`'s points, which GPUI's are.
+fn points(pixels: Pixels) -> f64 {
+    f64::from(f32::from(pixels))
+}
+
+/// Where `part` is in glass laid out at `bounds`, in `AppKit`'s points from its bottom left.
+fn frame_in(bounds: Bounds<Pixels>, part: Bounds<Pixels>) -> NSRect {
+    let (x, top) = (points(part.left() - bounds.left()), points(part.top() - bounds.top()));
+    let (width, height) = (points(part.size.width), points(part.size.height));
+    let bottom = points(bounds.size.height) - top - height;
+    NSRect::new(NSPoint::new(x, bottom), NSSize::new(width, height))
 }
 
 /// Glass that holds a button answering the pointer as `AppKit`'s does, or not: where the system

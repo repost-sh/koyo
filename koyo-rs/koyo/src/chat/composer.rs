@@ -12,6 +12,7 @@
 pub(super) mod activity;
 mod asked;
 mod attach;
+mod card;
 mod context;
 mod draft;
 mod effort;
@@ -34,7 +35,6 @@ mod turn;
 pub(super) use sending::sent;
 
 pub use asked::ImplementPlan;
-pub use footer::TogglePlan;
 pub use model_menu::OpenModelMenu;
 pub use question::SkipQuestion;
 pub use turn::{RecallPrompt, StopTurn};
@@ -43,12 +43,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::base::{ElementExt as _, TextViewDefaults};
-use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
+use gpui_kit::component::input::{InputEvent, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    InteractiveElement as _, IntoElement, KeyContext, MouseButton, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Task, Window, div, px,
+    InteractiveElement as _, IntoElement, KeyContext, ParentElement as _, Render,
+    SharedString, Styled as _, Subscription, Task, Window, div,
 };
 #[cfg(test)]
 use koyo_agent::ids::RequestId;
@@ -74,7 +74,6 @@ use super::thread::ChatThread;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
 use crate::place::WorktreeId;
-use crate::theme::fonts::at_chat_size;
 use crate::theme;
 
 /// How round the composer's corners are, and its edge's.
@@ -82,7 +81,6 @@ const RADIUS: f32 = 18.;
 
 pub(super) fn bind_keys(cx: &mut App) {
     asked::bind_keys(cx);
-    footer::bind_keys(cx);
     model_menu::bind_keys(cx);
     question::bind_keys(cx);
     suggest::bind_keys(cx);
@@ -387,7 +385,7 @@ impl Focusable for ChatComposer {
 
 /// The composer, with the note over it and, in an empty chat, where the chat is.
 impl Render for ChatComposer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         {
             self.renders += 1;
@@ -397,39 +395,7 @@ impl Render for ChatComposer {
             return moving::closed_card(&says, p).into_any_element();
         }
         let typed = self.text.read(cx).value();
-        let surface = div()
-            .relative()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .pt_3()
-            .pb_2()
-            .px_3()
-            .debug_selector(|| "chat-composer".to_owned())
-            .children(crate::marks::mark("chat-composer"))
-            .occlude();
-        let surface = Self::takes_drops(theme::frosted::card(surface, px(RADIUS), p), p, cx)
-            .children(self.drawer(&typed, p, cx))
-            .children(self.held_queue(p, cx))
-            .children(self.tiles(p, cx))
-            .child(at_chat_size(
-                Textarea::new(&self.text)
-                    .appearance(false)
-                    .on_paste(self.takes_paste(cx)),
-                cx,
-            ))
-            .child(self.footer(&typed, p, cx))
-            .children(self.suggestions(p, cx))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| window.focus(&this.focus_handle(cx), cx)),
-            );
-        let placement = self.placement.clone();
-        let surface = div()
-            .w_full()
-            .child(surface)
-            .on_prepaint(move |bounds, _, _| placement.card_at(bounds));
+        let surface = self.card(&typed, p, window, cx);
         let keys = self.key_context(&typed);
         let composer = cx.weak_entity();
         let labels = self.labels;

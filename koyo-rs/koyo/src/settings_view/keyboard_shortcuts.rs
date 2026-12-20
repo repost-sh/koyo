@@ -6,7 +6,7 @@ use gpui_kit::{Action, App, AsKeystroke as _, IntoElement, ParentElement as _, S
 use super::components::{SettingRow, SettingsSection};
 use crate::chat::{
     AllowRequest, AllowRequestForChat, DenyRequest, ImplementPlan, OpenModelMenu, OpenParent,
-    RecallPrompt, SkipQuestion, StopTurn, ToggleDetails, TogglePlan,
+    RecallPrompt, SkipQuestion, StopTurn, ToggleDetails,
 };
 use crate::editor::ShowEditor;
 use crate::go_to_file::GoToFile;
@@ -74,7 +74,6 @@ const SECTIONS: &[(&str, &[Command])] = &[
             ("Stop the agent", &StopTurn),
             ("Bring back the last prompt", &RecallPrompt),
             ("Choose the model", &OpenModelMenu),
-            ("Plan first, or don't", &TogglePlan),
             ("Show or hide the chat's card", &ToggleDetails),
             ("Implement the plan", &ImplementPlan),
             ("Allow what's asked", &AllowRequest),

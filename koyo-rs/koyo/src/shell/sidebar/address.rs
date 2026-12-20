@@ -17,7 +17,7 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
+    AnyElement, App, AppContext as _, Context, Entity, Hsla, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, Window, div, px,
 };
@@ -66,13 +66,16 @@ impl Top {
     }
 
     /// Back, forward and reload, for the window's top row: the top rail's, or the sidebar's
-    /// top row with no rail, shown as strongly as the row (`shown`). Shown only while the address
-    /// bar is in the sidebar (`Settings::address_in_sidebar`).
-    pub fn controls(&self, shown: f32, cx: &mut App) -> Entity<PageControls> {
+    /// top row with no rail, shown as strongly as the row (`shown`), the line between back and
+    /// forward in the theme's `hairline`. Shown only while the address bar is in the sidebar
+    /// (`Settings::address_in_sidebar`).
+    pub fn controls(&self, shown: f32, hairline: Hsla, cx: &mut App) -> Entity<PageControls> {
         let faded_out = 1. - shown;
-        if (self.controls.read(cx).faded_out - faded_out).abs() > f32::EPSILON {
+        let was = self.controls.read(cx);
+        if (was.faded_out - faded_out).abs() > f32::EPSILON || was.hairline != hairline {
             self.controls.update(cx, |controls, cx| {
                 controls.faded_out = faded_out;
+                controls.hairline = hairline;
                 cx.notify();
             });
         }
@@ -112,9 +115,10 @@ impl Shell {
     }
 }
 
-/// Back, forward and reload, for the page shown, on one capsule of Liquid Glass
-/// (`shell/glass.rs`), each greyed out as `AppKit` greys out a button while it can't act for the
-/// page, and all of them with no page shown.
+/// Reload, for the page shown, on a circle of Liquid Glass (`shell/glass.rs`), and back and
+/// forward beside it on a capsule of their own, a hairline between them: each greyed out as
+/// `AppKit` greys out a button while it can't act for the page, and all of them with no page
+/// shown.
 #[derive(Default)]
 pub struct PageControls {
     page: Option<Entity<BrowserView>>,
@@ -122,17 +126,25 @@ pub struct PageControls {
     controls: Controls,
     /// How far the row they're in has faded out, as it slides away with the sidebar.
     faded_out: f32,
+    /// The theme's hairline, which the line between back and forward is drawn in.
+    hairline: Hsla,
     _page_changed: Option<Subscription>,
 }
 
-/// Each button on their capsule: how wide, and its symbol's size.
+/// Back and forward on their capsule: how wide each is. Reload's circle is as wide as it's high.
 const PAGE_BUTTON: f32 = 30.;
+/// The size of each button's symbol.
 const PAGE_GLYPH: f32 = 13.;
+/// The hairline between back and forward: how high, and how thick.
+const BETWEEN_HIGH: f32 = 14.;
+const BETWEEN_THICK: f32 = 1.;
+/// How far apart reload's circle and the capsule are.
+const APART: f32 = 6.;
 
-/// The button `name`, showing the symbol `glyph`, that does what `act` says.
-fn page_button(name: &'static str, glyph: &'static str, act: Act) -> Part {
+/// The button `name`, `width` wide, showing the symbol `glyph`, that does what `act` says.
+fn page_button(name: &'static str, width: f32, glyph: &'static str, act: Act) -> Part {
     let face = Face::symbol(&symbol(glyph, PAGE_GLYPH).weight(Weight::Medium));
-    Part::button(PAGE_BUTTON, face, act).named(name)
+    Part::button(width, face, act).named(name)
 }
 
 impl PageControls {
@@ -165,21 +177,35 @@ impl PageControls {
 impl Render for PageControls {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let controls = self.controls;
-        let (reload, said) = if controls.loading {
+        let faded = 1. - self.faded_out;
+        let (glyph, said) = if controls.loading {
             ("xmark", "Stop")
         } else {
             ("arrow.clockwise", "Reload")
         };
-        let buttons = vec![
-            page_button("page-back", "chevron.left", Act::dispatch("Back", PageBack).enabled(controls.back)),
-            page_button(
-                "page-forward",
-                "chevron.right",
-                Act::dispatch("Forward", PageForward).enabled(controls.forward),
-            ),
-            page_button("page-reload", reload, Act::dispatch(said, PageReload).enabled(controls.reload)),
+        let reload = Act::dispatch(said, PageReload).enabled(controls.reload);
+        let reload = vec![page_button("page-reload", IN_TOP_ROW, glyph, reload)];
+        let reload = glass::shape("page-reload-glass", IN_TOP_ROW, reload, faded, window, cx);
+        let between = div()
+            .w(px(BETWEEN_THICK))
+            .h(px(BETWEEN_HIGH))
+            .bg(self.hairline);
+        let back = Act::dispatch("Back", PageBack).enabled(controls.back);
+        let forward = Act::dispatch("Forward", PageForward).enabled(controls.forward);
+        let history = vec![
+            page_button("page-back", PAGE_BUTTON, "chevron.left", back),
+            Part::drawn(between),
+            page_button("page-forward", PAGE_BUTTON, "chevron.right", forward),
         ];
-        glass::shape("page-controls", IN_TOP_ROW, buttons, 1. - self.faded_out, window, cx)
+        let history = glass::shape("page-history", IN_TOP_ROW, history, faded, window, cx);
+        div()
+            .debug_selector(|| "page-controls".to_owned())
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(APART))
+            .child(reload)
+            .child(history)
     }
 }
 

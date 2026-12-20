@@ -169,13 +169,13 @@ impl Shell {
     /// toolbar has them instead (`docs/layout.md`, Address bar). The traffic lights fade with it,
     /// in the full colours `AppKit` draws them in. They're set each frame, as `AppKit` makes them anew when the window
     /// leaves full screen; `fade` touches only what differs. The sidebar's toggle is on Liquid
-    /// Glass of its own, as back, forward and reload are on a capsule of theirs (`shell/glass.rs`),
+    /// Glass of its own, as reload is on a circle and back and forward on a capsule (`shell/glass.rs`),
     /// fading with the row.
     fn top_rail(&self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) -> Div {
         #[cfg(target_os = "macos")]
         crate::native::traffic_lights::fade(window, lights(shown.top));
         let controls = (settings::get(cx).address_in_sidebar())
-            .then(|| self.sidebar_top.controls(shown.top.0, cx));
+            .then(|| self.sidebar_top.controls(shown.top.0, theme::palette(cx).hairline, cx));
         rail(theme::TITLE_BAR_HEIGHT, shown.top, || {
             let toggle = Part::button(
                 TOGGLE,

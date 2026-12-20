@@ -100,7 +100,7 @@ pub fn bar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> impl 
     let marks = marks(shell, main, window, cx);
     let settings = Part::button(
         BUTTON,
-        Face::symbol(&symbol("gearshape", GEAR)),
+        Face::symbol(&symbol("gear", GEAR)),
         Act::dispatch("Settings", OpenSettings),
     );
     let settings = vec![settings.named("sidebar-foot-settings")];

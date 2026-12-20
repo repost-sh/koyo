@@ -68,9 +68,7 @@ use status::Shown;
 use thread::{ChatThread, ThreadEvent};
 
 pub use asks::{AllowRequest, AllowRequestForChat, DenyRequest};
-pub use composer::{
-    ImplementPlan, OpenModelMenu, RecallPrompt, SkipQuestion, StopTurn, TogglePlan,
-};
+pub use composer::{ImplementPlan, OpenModelMenu, RecallPrompt, SkipQuestion, StopTurn};
 pub use links::{OpenLinkedPage, open_linked_page};
 pub use sign::Sign;
 pub use spinner::spinner;
