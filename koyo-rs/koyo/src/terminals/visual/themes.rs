@@ -1,5 +1,5 @@
 //! The colour themes, drawn: a terminal printing the sixteen colours a program names by number,
-//! and the Appearance settings, in Ayu Dark and Ayu Light, Koyo's own, and in Catppuccin Mocha and
+//! the Appearance settings and the Acknowledgements of whose work they are, in Ayu Dark and Ayu Light, Koyo's own, and in Catppuccin Mocha and
 //! Latte, saved as PNGs in `.artifacts/qa/themes/`, with the colours each theme gives the window.
 //! The window is drawn solid, the transparency slider at its right end, so the terminal's ground
 //! is the theme's exactly, as a phone draws it.
@@ -82,6 +82,14 @@ fn shots(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         pick(drawn, id)?;
         said.push(format!("{}", drawn.save(&format!("settings-{id}.png"))?.display()));
     }
+    drawn.cx.update(|cx| {
+        shell.update(cx, |shell, cx| {
+            shell.shared.update(cx, |shared, cx| {
+                shared.open_settings_page(shell.win, Some(SettingsPage::Acknowledgements), cx);
+            });
+        });
+    });
+    said.push(format!("{}", drawn.save("acknowledgements.png")?.display()));
     Ok(())
 }
 

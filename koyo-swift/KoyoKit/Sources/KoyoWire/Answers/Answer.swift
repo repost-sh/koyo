@@ -29,6 +29,8 @@ package enum Answer: Decodable, Hashable, Sendable {
     case item(Item?)
     /// The colour themes a Mac can be set to.
     case themes([ThemeChoice])
+    /// Whose work the colour themes are.
+    case acknowledgements([Acknowledgement])
 
     private struct Deleted: Decodable {
         let branchKept: String?
@@ -59,6 +61,7 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "text": self = .text(try tagged.value())
         case "item": self = .item(try tagged.value())
         case "themes": self = .themes(try tagged.value())
+        case "acknowledgements": self = .acknowledgements(try tagged.value())
         default: throw tagged.unknown("answer")
         }
     }

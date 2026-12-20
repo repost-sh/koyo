@@ -22,6 +22,14 @@ extension Phone {
         return choices
     }
 
+    /// Whose work the colour themes are; none before the core starts.
+    package func acknowledgements() async -> [Acknowledgement] {
+        guard case .success(.acknowledgements(let credits))? = await ask(.acknowledgements) else {
+            return []
+        }
+        return credits
+    }
+
     /// Sets the Mac `host` to the theme `id` names, for the appearance it's a theme of: its look
     /// and its settings then say it, here and on every phone. Its failure, if it failed.
     package func pickTheme(_ id: String, on host: DeviceKey) async -> PhoneFailure? {

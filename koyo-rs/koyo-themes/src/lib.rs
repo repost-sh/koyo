@@ -47,9 +47,35 @@ pub struct Theme {
     /// variant's own name among them ("Default" for a family's one).
     pub family: &'static str,
     pub variant: &'static str,
+    /// The key of the credit it comes from (`CREDITS`).
+    pub credit: &'static str,
     /// Whether it's a dark theme, picked for the dark appearance, or a light one.
     pub dark: bool,
     pub colors: Colors,
+}
+
+/// Whose work some of the themes are: a source they come from, its repository and its licence.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Credit {
+    /// What a theme names it by (`Theme::credit`).
+    pub key: &'static str,
+    /// The theme's or its family's name, as its authors give it.
+    pub name: &'static str,
+    /// Where it's kept.
+    pub repo: &'static str,
+    /// Its licence, as an SPDX id.
+    pub licence: &'static str,
+    /// What else there is to say of where its colours come from, empty when nothing.
+    pub note: &'static str,
+    /// The licence's text, as its source gives it.
+    pub text: &'static str,
+}
+
+impl Credit {
+    /// The themes that come from it, in the catalogue's order.
+    pub fn themes(&self) -> impl Iterator<Item = &'static Theme> + use<'_> {
+        ALL.iter().filter(move |theme| theme.credit == self.key)
+    }
 }
 
 include!(concat!(env!("OUT_DIR"), "/themes.rs"));

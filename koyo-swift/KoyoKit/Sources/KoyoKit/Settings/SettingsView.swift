@@ -83,6 +83,12 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("keys")
                 }
+                Section {
+                    NavigationLink(Words.acknowledgements) {
+                        AcknowledgementsView()
+                    }
+                    .accessibilityIdentifier("acknowledgements")
+                }
             }
             .navigationTitle(Words.settings)
             .navigationBarTitleDisplayMode(.inline)

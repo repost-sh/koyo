@@ -1,19 +1,19 @@
-# Koyo's colour themes, written by script/themes from terminalcolors.com: each variant the
-# site tags dark or light, its name and accent from the tag pages, its terminal colours from
-# its Ghostty download. Edit nothing here by hand; run script/themes again.
+# Koyo's colour themes, written by script/themes from each theme's own repository, as
+# sources.txt names it. Edit nothing here by hand; edit sources.txt and run script/themes.
 
 [apprentice-default]
 name = Apprentice
 family = Apprentice
 variant = Default
 appearance = dark
+credit = apprentice
 accent = #5f875f
 background = #262626
 foreground = #bcbcbc
 cursor-color = #bcbcbc
 cursor-text = #262626
-selection-background = #87afd7
-selection-foreground = #262626
+selection-background = #4c4c4c
+selection-foreground = #bcbcbc
 palette = 0=#1c1c1c
 palette = 1=#af5f5f
 palette = 2=#5f875f
@@ -36,6 +36,7 @@ name = Ayu Dark
 family = Ayu
 variant = Dark
 appearance = dark
+credit = ayu
 accent = #e6b450
 background = #0b0e14
 foreground = #bfbdb6
@@ -43,7 +44,7 @@ cursor-color = #bfbdb6
 cursor-text = #0b0e14
 selection-background = #1b3a5b
 selection-foreground = #bfbdb6
-palette = 0=#1e232b
+palette = 0=#11151c
 palette = 1=#ea6c73
 palette = 2=#7fd962
 palette = 3=#f9af4f
@@ -65,6 +66,7 @@ name = Ayu Mirage
 family = Ayu
 variant = Mirage
 appearance = dark
+credit = ayu
 accent = #ffcc66
 background = #1f2430
 foreground = #cccac2
@@ -94,12 +96,13 @@ name = Catppuccin Mocha
 family = Catppuccin
 variant = Mocha
 appearance = dark
+credit = catppuccin
 accent = #b4befe
 background = #1e1e2e
 foreground = #cdd6f4
 cursor-color = #f5e0dc
 cursor-text = #11111b
-selection-background = #353748
+selection-background = #353749
 selection-foreground = #cdd6f4
 palette = 0=#45475a
 palette = 1=#f38ba8
@@ -123,6 +126,7 @@ name = Catppuccin Macchiato
 family = Catppuccin
 variant = Macchiato
 appearance = dark
+credit = catppuccin
 accent = #b7bdf8
 background = #24273a
 foreground = #cad3f5
@@ -152,6 +156,7 @@ name = Catppuccin Frappé
 family = Catppuccin
 variant = Frappé
 appearance = dark
+credit = catppuccin
 accent = #babbf1
 background = #303446
 foreground = #c6d0f5
@@ -181,10 +186,11 @@ name = Cobalt2
 family = Cobalt2
 variant = Default
 appearance = dark
+credit = cobalt2
 accent = #ffc600
 background = #122738
 foreground = #ffffff
-cursor-color = #ffffff
+cursor-color = #ffc600
 cursor-text = #122738
 selection-background = #0050a4
 selection-foreground = #ffffff
@@ -210,13 +216,14 @@ name = Deus
 family = Deus
 variant = Default
 appearance = dark
+credit = deus
 accent = #98c379
 background = #2c323b
 foreground = #eaeaea
 cursor-color = #eaeaea
 cursor-text = #2c323b
-selection-background = #eaeaea
-selection-foreground = #2c323b
+selection-background = #5c6067
+selection-foreground = #eaeaea
 palette = 0=#242a32
 palette = 1=#d54e53
 palette = 2=#98c379
@@ -239,6 +246,7 @@ name = Dracula
 family = Dracula
 variant = Default
 appearance = dark
+credit = dracula
 accent = #ff79c6
 background = #282a36
 foreground = #f8f8f2
@@ -268,12 +276,13 @@ name = Dracula Soft
 family = Dracula
 variant = Soft
 appearance = dark
+credit = dracula-vscode
 accent = #f286c4
 background = #282a36
 foreground = #f6f6f4
 cursor-color = #f6f6f4
 cursor-text = #282a36
-selection-background = #44475a
+selection-background = #5c5d66
 selection-foreground = #f6f6f4
 palette = 0=#262626
 palette = 1=#ee6666
@@ -297,12 +306,13 @@ name = Everforest Dark
 family = Everforest
 variant = Dark
 appearance = dark
+credit = everforest
 accent = #83c092
 background = #2d353b
 foreground = #d3c6aa
 cursor-color = #d3c6aa
 cursor-text = #2d353b
-selection-background = #414b51
+selection-background = #565957
 selection-foreground = #d3c6aa
 palette = 0=#343f44
 palette = 1=#e67e80
@@ -326,12 +336,13 @@ name = GitHub Dark
 family = GitHub
 variant = Dark
 appearance = dark
+credit = github
 accent = #f78166
-background = #010409
+background = #0d1117
 foreground = #e6edf3
 cursor-color = #e6edf3
-cursor-text = #010409
-selection-background = #264f78
+cursor-text = #0d1117
+selection-background = #43484e
 selection-foreground = #e6edf3
 palette = 0=#484f58
 palette = 1=#ff7b72
@@ -346,21 +357,22 @@ palette = 9=#ffa198
 palette = 10=#56d364
 palette = 11=#e3b341
 palette = 12=#79c0ff
-palette = 13=#d2a8ff
-palette = 14=#56d4dd
-palette = 15=#ffffff
+palette = 13=#bc8cff
+palette = 14=#39c5cf
+palette = 15=#b1bac4
 
 [github-dark-dimmed]
 name = GitHub Dark Dimmed
 family = GitHub
 variant = Dark Dimmed
 appearance = dark
+credit = github
 accent = #ec775c
-background = #1c2128
+background = #22272e
 foreground = #adbac7
 cursor-color = #adbac7
-cursor-text = #1c2128
-selection-background = #264f78
+cursor-text = #22272e
+selection-background = #454c54
 selection-foreground = #adbac7
 palette = 0=#545d68
 palette = 1=#f47067
@@ -375,21 +387,22 @@ palette = 9=#ff938a
 palette = 10=#6bc46d
 palette = 11=#daaa3f
 palette = 12=#6cb6ff
-palette = 13=#dcbdfb
-palette = 14=#56d4dd
-palette = 15=#cdd9e5
+palette = 13=#b083f0
+palette = 14=#39c5cf
+palette = 15=#909dab
 
 [github-dark-high-contrast]
 name = GitHub Dark High Contrast
 family = GitHub
 variant = Dark High Contrast
 appearance = dark
+credit = github
 accent = #ff967d
-background = #010409
+background = #0a0c10
 foreground = #f0f3f6
 cursor-color = #f0f3f6
-cursor-text = #010409
-selection-background = #ffffff
+cursor-text = #0a0c10
+selection-background = #44464a
 selection-foreground = #f0f3f6
 palette = 0=#7a828e
 palette = 1=#ff9492
@@ -404,21 +417,22 @@ palette = 9=#ffb1af
 palette = 10=#4ae168
 palette = 11=#f7c843
 palette = 12=#91cbff
-palette = 13=#dbb7ff
-palette = 14=#56d4dd
-palette = 15=#ffffff
+palette = 13=#cb9eff
+palette = 14=#39c5cf
+palette = 15=#d9dee3
 
 [github-dark-colorblind]
 name = GitHub Dark Colorblind
 family = GitHub
 variant = Dark Colorblind
 appearance = dark
+credit = github
 accent = #f78166
-background = #010409
+background = #0d1117
 foreground = #c9d1d9
 cursor-color = #c9d1d9
-cursor-text = #010409
-selection-background = #264f78
+cursor-text = #0d1117
+selection-background = #3c4148
 selection-foreground = #c9d1d9
 palette = 0=#484f58
 palette = 1=#ec8e2c
@@ -433,51 +447,53 @@ palette = 9=#fdac54
 palette = 10=#79c0ff
 palette = 11=#e3b341
 palette = 12=#79c0ff
-palette = 13=#d2a8ff
-palette = 14=#56d4dd
-palette = 15=#ffffff
+palette = 13=#bc8cff
+palette = 14=#39c5cf
+palette = 15=#b1bac4
 
 [gotham-default]
 name = Gotham
 family = Gotham
 variant = Default
 appearance = dark
+credit = gotham
 accent = #2aa889
-background = #0c1014
-foreground = #99d1ce
-cursor-color = #99d1ce
-cursor-text = #11151c
-selection-background = #0a3749
-selection-foreground = #99d1ce
-palette = 0=#0c1014
-palette = 1=#c23127
-palette = 2=#2aa889
-palette = 3=#edb443
-palette = 4=#195466
-palette = 5=#4e5166
-palette = 6=#33859e
-palette = 7=#99d1ce
-palette = 8=#0c1014
-palette = 9=#c23127
-palette = 10=#2aa889
-palette = 11=#edb443
-palette = 12=#195466
-palette = 13=#4e5166
-palette = 14=#33859e
-palette = 15=#99d1ce
+background = #0a0f14
+foreground = #98d1ce
+cursor-color = #98d1ce
+cursor-text = #0a0f14
+selection-background = #383838
+selection-foreground = #d8d8d8
+palette = 0=#0a0f14
+palette = 1=#c33027
+palette = 2=#26a98b
+palette = 3=#edb54b
+palette = 4=#195465
+palette = 5=#4e5165
+palette = 6=#33859d
+palette = 7=#98d1ce
+palette = 8=#10151b
+palette = 9=#d26939
+palette = 10=#081f2d
+palette = 11=#245361
+palette = 12=#093748
+palette = 13=#888ba5
+palette = 14=#599caa
+palette = 15=#d3ebe9
 
 [gruvbox-dark]
 name = Gruvbox Dark
 family = Gruvbox
 variant = Dark
 appearance = dark
+credit = gruvbox
 accent = #d65d0e
 background = #282828
 foreground = #ebdbb2
 cursor-color = #ebdbb2
 cursor-text = #282828
-selection-background = #ebdbb2
-selection-foreground = #282828
+selection-background = #59554a
+selection-foreground = #ebdbb2
 palette = 0=#282828
 palette = 1=#cc241d
 palette = 2=#98971a
@@ -500,13 +516,14 @@ name = Gruvbox Dark Hard Contrast
 family = Gruvbox
 variant = Dark Hard Contrast
 appearance = dark
+credit = gruvbox
 accent = #d65d0e
 background = #1d2021
 foreground = #ebdbb2
 cursor-color = #ebdbb2
 cursor-text = #1d2021
-selection-background = #ebdbb2
-selection-foreground = #1d2021
+selection-background = #504f45
+selection-foreground = #ebdbb2
 palette = 0=#1d2021
 palette = 1=#cc241d
 palette = 2=#98971a
@@ -529,13 +546,14 @@ name = Gruvbox Dark Soft Contrast
 family = Gruvbox
 variant = Dark Soft Contrast
 appearance = dark
+credit = gruvbox
 accent = #fe8019
 background = #32302f
 foreground = #ebdbb2
 cursor-color = #ebdbb2
 cursor-text = #32302f
-selection-background = #ebdbb2
-selection-foreground = #32302f
+selection-background = #605b50
+selection-foreground = #ebdbb2
 palette = 0=#32302f
 palette = 1=#cc241d
 palette = 2=#98971a
@@ -558,12 +576,13 @@ name = Iceberg Dark
 family = Iceberg
 variant = Dark
 appearance = dark
+credit = iceberg
 accent = #89b8c2
 background = #161821
 foreground = #c6c8d1
 cursor-color = #c6c8d1
 cursor-text = #161821
-selection-background = #272c42
+selection-background = #42444d
 selection-foreground = #c6c8d1
 palette = 0=#1e2132
 palette = 1=#e27878
@@ -587,39 +606,41 @@ name = Jellybeans
 family = Jellybeans
 variant = Default
 appearance = dark
+credit = jellybeans
 accent = #ffba7b
-background = #121212
-foreground = #dedede
-cursor-color = #ffa560
-cursor-text = #ffffff
-selection-background = #474e91
-selection-foreground = #f4f4f4
-palette = 0=#929292
-palette = 1=#e27373
-palette = 2=#94b979
-palette = 3=#ffba7b
-palette = 4=#97bedc
-palette = 5=#e1c0fa
-palette = 6=#00988e
-palette = 7=#dedede
-palette = 8=#bdbdbd
-palette = 9=#ffa1a1
-palette = 10=#bddeab
-palette = 11=#ffdca0
-palette = 12=#b1d8f6
-palette = 13=#fbdaff
-palette = 14=#1ab2a8
-palette = 15=#ffffff
+background = #151515
+foreground = #e8e8d3
+cursor-color = #b0d0f0
+cursor-text = #151515
+selection-background = #404040
+selection-foreground = #e8e8d3
+palette = 0=#3b3b3b
+palette = 1=#cf6a4c
+palette = 2=#99ad6a
+palette = 3=#d8ad4c
+palette = 4=#597bc5
+palette = 5=#a037b0
+palette = 6=#71b9f8
+palette = 7=#adadad
+palette = 8=#3b3b3b
+palette = 9=#cf6a4c
+palette = 10=#99ad6a
+palette = 11=#d8ad4c
+palette = 12=#597bc5
+palette = 13=#a037b0
+palette = 14=#71b9f8
+palette = 15=#adadad
 
 [kanagawa-wave]
 name = Kanagawa Wave
 family = Kanagawa
 variant = Wave
 appearance = dark
+credit = kanagawa
 accent = #dcd7ba
 background = #1f1f28
 foreground = #dcd7ba
-cursor-color = #dcd7ba
+cursor-color = #c8c093
 cursor-text = #1f1f28
 selection-background = #2d4f67
 selection-foreground = #c8c093
@@ -645,10 +666,11 @@ name = Kanagawa Dragon
 family = Kanagawa
 variant = Dragon
 appearance = dark
+credit = kanagawa
 accent = #c5c9c5
 background = #181616
 foreground = #c5c9c5
-cursor-color = #c5c9c5
+cursor-color = #c8c093
 cursor-text = #181616
 selection-background = #2d4f67
 selection-foreground = #c8c093
@@ -674,13 +696,14 @@ name = Lucario
 family = Lucario
 variant = Default
 appearance = dark
+credit = lucario
 accent = #f0cc04
 background = #2b3e50
 foreground = #f8f8f2
 cursor-color = #f8f8f2
 cursor-text = #2b3e50
-selection-background = #f8f8f2
-selection-foreground = #2b3e50
+selection-background = #5e6c78
+selection-foreground = #f8f8f2
 palette = 0=#19242f
 palette = 1=#e94b35
 palette = 2=#199c4b
@@ -703,12 +726,13 @@ name = Miasma
 family = Miasma
 variant = Default
 appearance = dark
+credit = miasma
 accent = #b36d43
 background = #222222
 foreground = #c2c2b0
 cursor-color = #c7c7c7
-cursor-text = #eeeeee
-selection-background = #e5c47b
+cursor-text = #222222
+selection-background = #e4c47a
 selection-foreground = #000000
 palette = 0=#000000
 palette = 1=#685742
@@ -732,15 +756,16 @@ name = Moonfly
 family = Moonfly
 variant = Default
 appearance = dark
+credit = moonfly
 accent = #80a0ff
 background = #080808
 foreground = #bdbdbd
-cursor-color = #9e9e9e
+cursor-color = #8e8e8e
 cursor-text = #080808
 selection-background = #b2ceee
 selection-foreground = #080808
 palette = 0=#323437
-palette = 1=#ff5454
+palette = 1=#ff5d5d
 palette = 2=#8cc85f
 palette = 3=#e3c78a
 palette = 4=#80a0ff
@@ -761,13 +786,14 @@ name = Night Owl Dark
 family = Night Owl
 variant = Dark
 appearance = dark
+credit = night-owl
 accent = #5f7e97
 background = #011627
-foreground = #cccccc
-cursor-color = #cccccc
-cursor-text = #011627
+foreground = #d6deeb
+cursor-color = #d6deeb
+cursor-text = #234d70
 selection-background = #093b5e
-selection-foreground = #cccccc
+selection-foreground = #d6deeb
 palette = 0=#011627
 palette = 1=#ef5350
 palette = 2=#22da6e
@@ -790,17 +816,18 @@ name = Nightfly
 family = Nightfly
 variant = Default
 appearance = dark
+credit = nightfly
 accent = #80a0ff
 background = #011627
 foreground = #bdc1c6
 cursor-color = #9ca1aa
-cursor-text = #080808
+cursor-text = #011627
 selection-background = #b2ceee
 selection-foreground = #080808
 palette = 0=#1d3b53
 palette = 1=#fc514e
 palette = 2=#a1cd5e
-palette = 3=#e7d37a
+palette = 3=#e3d18a
 palette = 4=#82aaff
 palette = 5=#c792ea
 palette = 6=#7fdbca
@@ -819,6 +846,7 @@ name = Nightfox
 family = Nightfox
 variant = Default
 appearance = dark
+credit = nightfox
 accent = #63cdcf
 background = #192330
 foreground = #cdcecf
@@ -848,6 +876,7 @@ name = Nightfox Duskfox
 family = Nightfox
 variant = Duskfox
 appearance = dark
+credit = nightfox
 accent = #9ccfd8
 background = #232136
 foreground = #e0def4
@@ -877,6 +906,7 @@ name = Nightfox Nordfox
 family = Nightfox
 variant = Nordfox
 appearance = dark
+credit = nightfox
 accent = #88c0d0
 background = #2e3440
 foreground = #cdcecf
@@ -906,6 +936,7 @@ name = Nightfox Terafox
 family = Nightfox
 variant = Terafox
 appearance = dark
+credit = nightfox
 accent = #a1cdd8
 background = #152528
 foreground = #e6eaea
@@ -935,12 +966,13 @@ name = Noctis
 family = Noctis
 variant = Default
 appearance = dark
+credit = noctis
 accent = #40d4e7
 background = #03191b
 foreground = #b2cacd
 cursor-color = #b2cacd
 cursor-text = #03191b
-selection-background = #083d44
+selection-background = #083d43
 selection-foreground = #b2cacd
 palette = 0=#324a4d
 palette = 1=#e66533
@@ -964,6 +996,7 @@ name = Noctis Azureus
 family = Noctis
 variant = Azureus
 appearance = dark
+credit = noctis
 accent = #49ace9
 background = #051b29
 foreground = #becfda
@@ -993,6 +1026,7 @@ name = Noctis Bordo
 family = Noctis
 variant = Bordo
 appearance = dark
+credit = noctis
 accent = #f18eb0
 background = #272022
 foreground = #cbbec2
@@ -1022,12 +1056,13 @@ name = Noctis Minimus
 family = Noctis
 variant = Minimus
 appearance = dark
+credit = noctis
 accent = #5998c0
 background = #0e1920
 foreground = #c5cdd3
 cursor-color = #c5cdd3
 cursor-text = #0e1920
-selection-background = #213541
+selection-background = #223541
 selection-foreground = #c5cdd3
 palette = 0=#182a35
 palette = 1=#c08872
@@ -1051,12 +1086,13 @@ name = Nord
 family = Nord
 variant = Default
 appearance = dark
+credit = nord
 accent = #88c0d0
 background = #2e3440
 foreground = #d8dee9
 cursor-color = #d8dee9
 cursor-text = #2e3440
-selection-background = #3f4758
+selection-background = #4c566a
 selection-foreground = #d8dee9
 palette = 0=#3b4252
 palette = 1=#bf616a
@@ -1080,13 +1116,14 @@ name = Nordic
 family = Nordic
 variant = Default
 appearance = dark
+credit = nordic
 accent = #ebcb8b
 background = #242933
-foreground = #bbc3d4
-cursor-color = #bbc3d4
-cursor-text = #191d24
-selection-background = #1b1f26
-selection-foreground = #bbc3d4
+foreground = #c0c8d8
+cursor-color = #c0c8d8
+cursor-text = #242933
+selection-background = #2e3440
+selection-foreground = #c0c8d8
 palette = 0=#191d24
 palette = 1=#bf616a
 palette = 2=#a3be8c
@@ -1094,13 +1131,13 @@ palette = 3=#ebcb8b
 palette = 4=#5e81ac
 palette = 5=#b48ead
 palette = 6=#8fbcbb
-palette = 7=#bbc3d4
+palette = 7=#c0c8d8
 palette = 8=#3b4252
 palette = 9=#c5727a
 palette = 10=#b1c89d
 palette = 11=#efd49f
 palette = 12=#88c0d0
-palette = 13=#be9d88
+palette = 13=#be9db8
 palette = 14=#9fc6c5
 palette = 15=#d8dee9
 
@@ -1109,35 +1146,37 @@ name = One Dark
 family = One
 variant = Dark
 appearance = dark
+credit = one
 accent = #61afef
-background = #282c34
+background = #21252b
 foreground = #abb2bf
-cursor-color = #abb2bf
-cursor-text = #282c34
-selection-background = #abb2bf
-selection-foreground = #282c34
-palette = 0=#1e2127
+cursor-color = #528bff
+cursor-text = #21252b
+selection-background = #323844
+selection-foreground = #abb2bf
+palette = 0=#21252b
 palette = 1=#e06c75
 palette = 2=#98c379
-palette = 3=#d19a66
+palette = 3=#e5c07b
 palette = 4=#61afef
 palette = 5=#c678dd
 palette = 6=#56b6c2
 palette = 7=#abb2bf
-palette = 8=#5c6370
+palette = 8=#767676
 palette = 9=#e06c75
 palette = 10=#98c379
-palette = 11=#d19a66
+palette = 11=#e5c07b
 palette = 12=#61afef
 palette = 13=#c678dd
 palette = 14=#56b6c2
-palette = 15=#ffffff
+palette = 15=#abb2bf
 
 [one-half-dark]
 name = One Half Dark
 family = One Half
 variant = Dark
 appearance = dark
+credit = one-half
 accent = #98c379
 background = #282c34
 foreground = #dcdfe4
@@ -1167,42 +1206,44 @@ name = Panda
 family = Panda
 variant = Default
 appearance = dark
+credit = panda
 accent = #19f9d8
 background = #292a2b
-foreground = #cccccc
-cursor-color = #cccccc
+foreground = #e6e6e6
+cursor-color = #e6e6e6
 cursor-text = #292a2b
-selection-background = #5f4e3b
-selection-foreground = #cccccc
-palette = 0=#000000
+selection-background = #58595a
+selection-foreground = #e6e6e6
+palette = 0=#292a2b
 palette = 1=#ff2c6d
 palette = 2=#19f9d8
 palette = 3=#ffb86c
 palette = 4=#45a9f9
 palette = 5=#ff75b5
-palette = 6=#b084eb
-palette = 7=#cdcdcd
-palette = 8=#757575
+palette = 6=#6fc1ff
+palette = 7=#e6e6e6
+palette = 8=#676b79
 palette = 9=#ff2c6d
 palette = 10=#19f9d8
 palette = 11=#ffcc95
 palette = 12=#6fc1ff
 palette = 13=#ff9ac1
-palette = 14=#bcaafe
-palette = 15=#e6e6e6
+palette = 14=#6fc1ff
+palette = 15=#ffffff
 
 [posterpole-default]
 name = Posterpole
 family = Posterpole
 variant = Default
 appearance = dark
+credit = posterpole
 accent = #778c73
 background = #25222a
 foreground = #c6c0b9
 cursor-color = #c6c0b9
 cursor-text = #25222a
 selection-background = #4d4d4d
-selection-foreground = #25222a
+selection-foreground = #c6c0b9
 palette = 0=#2c2c30
 palette = 1=#a97070
 palette = 2=#778c73
@@ -1225,13 +1266,14 @@ name = Posterpole Gray
 family = Posterpole
 variant = Gray
 appearance = dark
+credit = posterpole
 accent = #778c73
 background = #1f1f1f
 foreground = #c6c0b9
 cursor-color = #c6c0b9
 cursor-text = #1f1f1f
 selection-background = #4d4d4d
-selection-foreground = #1f1f1f
+selection-foreground = #c6c0b9
 palette = 0=#2c2c30
 palette = 1=#a97070
 palette = 2=#778c73
@@ -1254,12 +1296,13 @@ name = Rosé Pine
 family = Rosé Pine
 variant = Default
 appearance = dark
+credit = rose-pine
 accent = #e0def4
-background = #1f1d2e
+background = #191724
 foreground = #e0def4
 cursor-color = #e0def4
-cursor-text = #1f1d2e
-selection-background = #2f2c40
+cursor-text = #191724
+selection-background = #403d52
 selection-foreground = #e0def4
 palette = 0=#26233a
 palette = 1=#eb6f92
@@ -1269,7 +1312,7 @@ palette = 4=#9ccfd8
 palette = 5=#c4a7e7
 palette = 6=#ebbcba
 palette = 7=#e0def4
-palette = 8=#908caa
+palette = 8=#6e6a86
 palette = 9=#eb6f92
 palette = 10=#31748f
 palette = 11=#f6c177
@@ -1283,12 +1326,13 @@ name = Rosé Pine Moon
 family = Rosé Pine
 variant = Moon
 appearance = dark
+credit = rose-pine
 accent = #e0def4
-background = #2a273f
+background = #232136
 foreground = #e0def4
 cursor-color = #e0def4
-cursor-text = #2a273f
-selection-background = #37344d
+cursor-text = #232136
+selection-background = #44415a
 selection-foreground = #e0def4
 palette = 0=#393552
 palette = 1=#eb6f92
@@ -1298,7 +1342,7 @@ palette = 4=#9ccfd8
 palette = 5=#c4a7e7
 palette = 6=#ea9a97
 palette = 7=#e0def4
-palette = 8=#908caa
+palette = 8=#6e6a86
 palette = 9=#eb6f92
 palette = 10=#3e8fb0
 palette = 11=#f6c177
@@ -1312,6 +1356,7 @@ name = Seoul256 Dark
 family = Seoul256
 variant = Dark
 appearance = dark
+credit = seoul256
 accent = #d8af5f
 background = #3a3a3a
 foreground = #d0d0d0
@@ -1341,10 +1386,11 @@ name = Shades of Purple
 family = Shades of Purple
 variant = Default
 appearance = dark
+credit = shades-of-purple
 accent = #fad000
 background = #1e1e3f
 foreground = #ffffff
-cursor-color = #ffffff
+cursor-color = #fad000
 cursor-text = #1e1e3f
 selection-background = #6d42a5
 selection-foreground = #ffffff
@@ -1370,15 +1416,16 @@ name = Shades of Purple Super Dark
 family = Shades of Purple
 variant = Super Dark
 appearance = dark
+credit = shades-of-purple
 accent = #fad000
 background = #15152b
 foreground = #ffffff
-cursor-color = #ffffff
+cursor-color = #fad000
 cursor-text = #15152b
 selection-background = #380d6a
 selection-foreground = #ffffff
 palette = 0=#000000
-palette = 1=#e33937
+palette = 1=#e43937
 palette = 2=#3ad900
 palette = 3=#fad000
 palette = 4=#7857fe
@@ -1386,7 +1433,7 @@ palette = 5=#ff2c70
 palette = 6=#80fcff
 palette = 7=#ffffff
 palette = 8=#5c5c61
-palette = 9=#e33937
+palette = 9=#e43937
 palette = 10=#3ad900
 palette = 11=#fad000
 palette = 12=#6943ff
@@ -1399,13 +1446,14 @@ name = Solarized Dark
 family = Solarized
 variant = Dark
 appearance = dark
+credit = solarized
 accent = #b58900
 background = #002b36
 foreground = #839496
-cursor-color = #839496
+cursor-color = #93a1a1
 cursor-text = #002b36
-selection-background = #073642
-selection-foreground = #93a1a1
+selection-background = #21454e
+selection-foreground = #839496
 palette = 0=#073642
 palette = 1=#dc322f
 palette = 2=#859900
@@ -1428,12 +1476,13 @@ name = Sonokai
 family = Sonokai
 variant = Default
 appearance = dark
+credit = sonokai
 accent = #e7c664
 background = #2c2e34
 foreground = #e2e2e3
 cursor-color = #e2e2e3
 cursor-text = #2c2e34
-selection-background = #3b3e48
+selection-background = #5a5b60
 selection-foreground = #e2e2e3
 palette = 0=#181819
 palette = 1=#fc5d7c
@@ -1457,12 +1506,13 @@ name = Sonokai Atlantis
 family = Sonokai
 variant = Atlantis
 appearance = dark
+credit = sonokai
 accent = #eacb64
 background = #2a2f38
 foreground = #e1e3e4
 cursor-color = #e1e3e4
 cursor-text = #2a2f38
-selection-background = #3d4455
+selection-background = #585c63
 selection-foreground = #e1e3e4
 palette = 0=#181a1c
 palette = 1=#ff6578
@@ -1486,12 +1536,13 @@ name = Sonokai Andromeda
 family = Sonokai
 variant = Andromeda
 appearance = dark
+credit = sonokai
 accent = #edc763
 background = #2b2d3a
 foreground = #e1e3e4
 cursor-color = #e1e3e4
 cursor-text = #2b2d3a
-selection-background = #393e53
+selection-background = #585a64
 selection-foreground = #e1e3e4
 palette = 0=#181a1c
 palette = 1=#fb617e
@@ -1515,12 +1566,13 @@ name = Sonokai Shusia
 family = Sonokai
 variant = Shusia
 appearance = dark
+credit = sonokai
 accent = #e5c463
 background = #2d2a2e
 foreground = #e3e1e4
 cursor-color = #e3e1e4
 cursor-text = #2d2a2e
-selection-background = #423f46
+selection-background = #5a585c
 selection-foreground = #e3e1e4
 palette = 0=#1a181a
 palette = 1=#f85e84
@@ -1544,12 +1596,13 @@ name = Sonokai Maia
 family = Sonokai
 variant = Maia
 appearance = dark
+credit = sonokai
 accent = #e3d367
 background = #273136
 foreground = #e1e2e3
 cursor-color = #e1e2e3
 cursor-text = #273136
-selection-background = #3a444b
+selection-background = #565d61
 selection-foreground = #e1e2e3
 palette = 0=#1c1e1f
 palette = 1=#f76c7c
@@ -1573,12 +1626,13 @@ name = Sonokai Espresso
 family = Sonokai
 variant = Espresso
 appearance = dark
+credit = sonokai
 accent = #f0c66f
 background = #312c2b
 foreground = #e4e3e1
 cursor-color = #e4e3e1
 cursor-text = #312c2b
-selection-background = #49403c
+selection-background = #5e5a58
 selection-foreground = #e4e3e1
 palette = 0=#1f1e1c
 palette = 1=#f86882
@@ -1602,22 +1656,23 @@ name = Srcery
 family = Srcery
 variant = Default
 appearance = dark
+credit = srcery
 accent = #fbb829
-background = #1c1b19
+background = #121110
 foreground = #fce8c3
-cursor-color = #fbb829
-cursor-text = #1c1b19
+cursor-color = #fed06e
+cursor-text = #121110
 selection-background = #fce8c3
-selection-foreground = #1c1b19
-palette = 0=#1c1b19
+selection-foreground = #121110
+palette = 0=#121110
 palette = 1=#ef2f27
 palette = 2=#519f50
 palette = 3=#fbb829
 palette = 4=#2c78bf
 palette = 5=#e02c6d
 palette = 6=#0aaeb3
-palette = 7=#baa67f
-palette = 8=#918175
+palette = 7=#c5b088
+palette = 8=#917e6b
 palette = 9=#f75341
 palette = 10=#98bc37
 palette = 11=#fed06e
@@ -1631,12 +1686,13 @@ name = Tender
 family = Tender
 variant = Default
 appearance = dark
+credit = tender
 accent = #ffc24b
 background = #282828
 foreground = #eeeeee
 cursor-color = #eeeeee
 cursor-text = #282828
-selection-background = #293b44
+selection-background = #5a5a5a
 selection-foreground = #eeeeee
 palette = 0=#282828
 palette = 1=#f43753
@@ -1660,6 +1716,7 @@ name = Tokyo Night
 family = Tokyo Night
 variant = Default
 appearance = dark
+credit = tokyo-night
 accent = #7aa2f7
 background = #1a1b26
 foreground = #c0caf5
@@ -1676,12 +1733,12 @@ palette = 5=#bb9af7
 palette = 6=#7dcfff
 palette = 7=#a9b1d6
 palette = 8=#414868
-palette = 9=#f7768e
-palette = 10=#9ece6a
-palette = 11=#e0af68
-palette = 12=#7aa2f7
-palette = 13=#bb9af7
-palette = 14=#7dcfff
+palette = 9=#ff899d
+palette = 10=#9fe044
+palette = 11=#faba4a
+palette = 12=#8db0ff
+palette = 13=#c7a9ff
+palette = 14=#a4daff
 palette = 15=#c0caf5
 
 [tokyo-night-storm]
@@ -1689,6 +1746,7 @@ name = Tokyo Night Storm
 family = Tokyo Night
 variant = Storm
 appearance = dark
+credit = tokyo-night
 accent = #7aa2f7
 background = #24283b
 foreground = #c0caf5
@@ -1705,12 +1763,12 @@ palette = 5=#bb9af7
 palette = 6=#7dcfff
 palette = 7=#a9b1d6
 palette = 8=#414868
-palette = 9=#f7768e
-palette = 10=#9ece6a
-palette = 11=#e0af68
-palette = 12=#7aa2f7
-palette = 13=#bb9af7
-palette = 14=#7dcfff
+palette = 9=#ff899d
+palette = 10=#9fe044
+palette = 11=#faba4a
+palette = 12=#8db0ff
+palette = 13=#c7a9ff
+palette = 14=#a4daff
 palette = 15=#c0caf5
 
 [tokyo-night-moon]
@@ -1718,6 +1776,7 @@ name = Tokyo Night Moon
 family = Tokyo Night
 variant = Moon
 appearance = dark
+credit = tokyo-night
 accent = #82aaff
 background = #222436
 foreground = #c8d3f5
@@ -1734,12 +1793,12 @@ palette = 5=#c099ff
 palette = 6=#86e1fc
 palette = 7=#828bb8
 palette = 8=#444a73
-palette = 9=#ff757f
-palette = 10=#c3e88d
-palette = 11=#ffc777
-palette = 12=#82aaff
-palette = 13=#c099ff
-palette = 14=#86e1fc
+palette = 9=#ff8d94
+palette = 10=#c7fb6d
+palette = 11=#ffd8ab
+palette = 12=#9ab8ff
+palette = 13=#caabff
+palette = 14=#b2ebff
 palette = 15=#c8d3f5
 
 [tomorrow-night]
@@ -1747,122 +1806,127 @@ name = Tomorrow Night
 family = Tomorrow
 variant = Night
 appearance = dark
+credit = tomorrow
 accent = #f0c674
 background = #1d1f21
 foreground = #c5c8c6
-cursor-color = #c5c8c6
+cursor-color = #aeafad
 cursor-text = #1d1f21
-selection-background = #373b41
+selection-background = #47494a
 selection-foreground = #c5c8c6
 palette = 0=#000000
 palette = 1=#cc6666
 palette = 2=#b5bd68
-palette = 3=#f0c674
+palette = 3=#de935f
 palette = 4=#81a2be
 palette = 5=#b294bb
 palette = 6=#8abeb7
-palette = 7=#ffffff
-palette = 8=#000000
-palette = 9=#cc6666
-palette = 10=#b5bd68
+palette = 7=#373b41
+palette = 8=#666666
+palette = 9=#ff3334
+palette = 10=#9ec400
 palette = 11=#f0c674
 palette = 12=#81a2be
-palette = 13=#b294bb
-palette = 14=#8abeb7
-palette = 15=#ffffff
+palette = 13=#b777e0
+palette = 14=#54ced6
+palette = 15=#282a2e
 
 [tomorrow-night-eighties]
 name = Tomorrow Night Eighties
 family = Tomorrow
 variant = Night Eighties
 appearance = dark
+credit = tomorrow
 accent = #ffcc66
 background = #2d2d2d
 foreground = #cccccc
-cursor-color = #cccccc
+cursor-color = #aeafad
 cursor-text = #2d2d2d
-selection-background = #515151
+selection-background = #555555
 selection-foreground = #cccccc
 palette = 0=#000000
 palette = 1=#f2777a
 palette = 2=#99cc99
-palette = 3=#ffcc66
+palette = 3=#f99157
 palette = 4=#6699cc
 palette = 5=#cc99cc
 palette = 6=#66cccc
-palette = 7=#ffffff
-palette = 8=#000000
-palette = 9=#f2777a
-palette = 10=#99cc99
+palette = 7=#515151
+palette = 8=#666666
+palette = 9=#ff3334
+palette = 10=#9ec400
 palette = 11=#ffcc66
 palette = 12=#6699cc
-palette = 13=#cc99cc
-palette = 14=#66cccc
-palette = 15=#ffffff
+palette = 13=#b777e0
+palette = 14=#54ced6
+palette = 15=#393939
 
 [tomorrow-night-blue]
 name = Tomorrow Night Blue
 family = Tomorrow
 variant = Night Blue
 appearance = dark
+credit = tomorrow
 accent = #ffeead
 background = #002451
 foreground = #ffffff
-cursor-color = #ffffff
-cursor-text = #003f8e
-selection-background = #003f8e
+cursor-color = #aeafad
+cursor-text = #002451
+selection-background = #405b7c
 selection-foreground = #ffffff
 palette = 0=#000000
 palette = 1=#ff9da4
 palette = 2=#d1f1a9
-palette = 3=#ffeead
+palette = 3=#ffc58f
 palette = 4=#bbdaff
 palette = 5=#ebbbff
 palette = 6=#99ffff
-palette = 7=#ffffff
-palette = 8=#000000
-palette = 9=#ff9da4
-palette = 10=#d1f1a9
+palette = 7=#003f8e
+palette = 8=#666666
+palette = 9=#ff3334
+palette = 10=#9ec400
 palette = 11=#ffeead
 palette = 12=#bbdaff
-palette = 13=#ebbbff
-palette = 14=#99ffff
-palette = 15=#ffffff
+palette = 13=#b777e0
+palette = 14=#54ced6
+palette = 15=#00346e
 
 [tomorrow-night-bright]
 name = Tomorrow Night Bright
 family = Tomorrow
 variant = Night Bright
 appearance = dark
+credit = tomorrow
 accent = #e7c547
 background = #000000
 foreground = #eaeaea
-cursor-color = #eaeaea
+cursor-color = #aeafad
 cursor-text = #000000
-selection-background = #424242
+selection-background = #3a3a3a
 selection-foreground = #eaeaea
 palette = 0=#000000
 palette = 1=#d54e53
 palette = 2=#b9ca4a
-palette = 3=#e7c547
+palette = 3=#e78c45
 palette = 4=#7aa6da
 palette = 5=#c397d8
 palette = 6=#70c0b1
-palette = 7=#ffffff
-palette = 8=#000000
-palette = 9=#d54e53
-palette = 10=#b9ca4a
+palette = 7=#424242
+palette = 8=#666666
+palette = 9=#ff3334
+palette = 10=#9ec400
 palette = 11=#e7c547
 palette = 12=#7aa6da
-palette = 13=#c397d8
-palette = 14=#70c0b1
-palette = 15=#ffffff
+palette = 13=#b777e0
+palette = 14=#54ced6
+palette = 15=#2a2a2a
 
 [zenbones-zenwritten-dark]
 name = Zenbones Zenwritten Dark
 family = Zenbones
 variant = Zenwritten Dark
 appearance = dark
+credit = zenbones
 accent = #b77e64
 background = #191919
 foreground = #bbbbbb
@@ -1892,6 +1956,7 @@ name = Zenbones Neobones Dark
 family = Zenbones
 variant = Neobones Dark
 appearance = dark
+credit = zenbones
 accent = #b77e64
 background = #0f191f
 foreground = #c6d5cf
@@ -1921,6 +1986,7 @@ name = Zenbones Rosebones Dark
 family = Zenbones
 variant = Rosebones Dark
 appearance = dark
+credit = zenbones
 accent = #f6c074
 background = #1a1825
 foreground = #e1d4d4
@@ -1950,6 +2016,7 @@ name = Zenbones Forestbones Dark
 family = Zenbones
 variant = Forestbones Dark
 appearance = dark
+credit = zenbones
 accent = #ddbd7f
 background = #2c343a
 foreground = #e7dcc4
@@ -1979,6 +2046,7 @@ name = Ayu Light
 family = Ayu
 variant = Light
 appearance = light
+credit = ayu
 accent = #ffaa33
 background = #f8f9fa
 foreground = #5c6166
@@ -2008,6 +2076,7 @@ name = Catppuccin Latte
 family = Catppuccin
 variant = Latte
 appearance = light
+credit = catppuccin
 accent = #7287fd
 background = #eff1f5
 foreground = #4c4f69
@@ -2037,12 +2106,13 @@ name = Everforest Light
 family = Everforest
 variant = Light
 appearance = light
+credit = everforest
 accent = #35a77c
 background = #fdf6e3
 foreground = #5c6a72
 cursor-color = #5c6a72
 cursor-text = #fdf6e3
-selection-background = #efe9d5
+selection-background = #d5d3c7
 selection-foreground = #5c6a72
 palette = 0=#5c6a72
 palette = 1=#f85552
@@ -2066,12 +2136,13 @@ name = GitHub Light
 family = GitHub
 variant = Light
 appearance = light
+credit = github
 accent = #fd8c73
-background = #f6f8fa
+background = #ffffff
 foreground = #1f2328
 cursor-color = #1f2328
-cursor-text = #f6f8fa
-selection-background = #264f78
+cursor-text = #ffffff
+selection-background = #c7c8c9
 selection-foreground = #1f2328
 palette = 0=#24292f
 palette = 1=#cf222e
@@ -2086,21 +2157,22 @@ palette = 9=#a40e26
 palette = 10=#1a7f37
 palette = 11=#633c01
 palette = 12=#218bff
-palette = 13=#a475f9
-palette = 14=#3192aa
-palette = 15=#8c959f
+palette = 13=#8250df
+palette = 14=#1b7c83
+palette = 15=#6e7781
 
 [github-light-high-contrast]
 name = GitHub Light High Contrast
 family = GitHub
 variant = Light High Contrast
 appearance = light
+credit = github
 accent = #ef5b48
 background = #ffffff
 foreground = #0e1116
 cursor-color = #0e1116
 cursor-text = #ffffff
-selection-background = #0e1116
+selection-background = #c3c4c5
 selection-foreground = #0e1116
 palette = 0=#0e1116
 palette = 1=#a0111f
@@ -2115,21 +2187,22 @@ palette = 9=#86061d
 palette = 10=#055d20
 palette = 11=#4e2c00
 palette = 12=#1168e3
-palette = 13=#844ae7
-palette = 14=#3192aa
-palette = 15=#88929d
+palette = 13=#622cbc
+palette = 14=#1b7c83
+palette = 15=#66707b
 
 [github-light-colorblind]
 name = GitHub Light Colorblind
 family = GitHub
 variant = Light Colorblind
 appearance = light
+credit = github
 accent = #fd8c73
-background = #f6f8fa
+background = #ffffff
 foreground = #24292f
 cursor-color = #24292f
-cursor-text = #f6f8fa
-selection-background = #264f78
+cursor-text = #ffffff
+selection-background = #c8cacb
 selection-foreground = #24292f
 palette = 0=#24292f
 palette = 1=#b35900
@@ -2144,21 +2217,22 @@ palette = 9=#8a4600
 palette = 10=#0969da
 palette = 11=#633c01
 palette = 12=#218bff
-palette = 13=#a475f9
-palette = 14=#3192aa
-palette = 15=#8c959f
+palette = 13=#8250df
+palette = 14=#1b7c83
+palette = 15=#6e7781
 
 [github-light-legacy]
 name = GitHub Light (Legacy)
 family = GitHub
 variant = Light (Legacy)
 appearance = light
+credit = github-primer
 accent = #f9826c
-background = #f6f8fa
+background = #ffffff
 foreground = #586069
-cursor-color = #586069
-cursor-text = #f6f8fa
-selection-background = #d2e2f5
+cursor-color = #005cc5
+cursor-text = #d1d5da
+selection-background = #dae9f9
 selection-foreground = #586069
 palette = 0=#24292e
 palette = 1=#d73a49
@@ -2182,13 +2256,14 @@ name = Gruvbox Light
 family = Gruvbox
 variant = Light
 appearance = light
+credit = gruvbox
 accent = #d65d0e
 background = #fbf1c7
 foreground = #3c3836
 cursor-color = #3c3836
 cursor-text = #fbf1c7
-selection-background = #3c3836
-selection-foreground = #fbf1c7
+selection-background = #cbc3a3
+selection-foreground = #3c3836
 palette = 0=#fbf1c7
 palette = 1=#cc241d
 palette = 2=#98971a
@@ -2211,13 +2286,14 @@ name = Gruvbox Light Hard Contrast
 family = Gruvbox
 variant = Light Hard Contrast
 appearance = light
+credit = gruvbox
 accent = #d65d0e
 background = #f9f5d7
 foreground = #3c3836
 cursor-color = #3c3836
 cursor-text = #f9f5d7
-selection-background = #3c3836
-selection-foreground = #f9f5d7
+selection-background = #cac6af
+selection-foreground = #3c3836
 palette = 0=#f9f5d7
 palette = 1=#cc241d
 palette = 2=#98971a
@@ -2240,13 +2316,14 @@ name = Gruvbox Light Soft Contrast
 family = Gruvbox
 variant = Light Soft Contrast
 appearance = light
+credit = gruvbox
 accent = #af3a03
 background = #f2e5bc
 foreground = #3c3836
 cursor-color = #3c3836
 cursor-text = #f2e5bc
-selection-background = #3c3836
-selection-foreground = #f2e5bc
+selection-background = #c4ba9a
+selection-foreground = #3c3836
 palette = 0=#f2e5bc
 palette = 1=#cc241d
 palette = 2=#98971a
@@ -2269,12 +2346,13 @@ name = Iceberg Light
 family = Iceberg
 variant = Light
 appearance = light
+credit = iceberg
 accent = #3f83a6
 background = #e8e9ec
 foreground = #33374c
 cursor-color = #33374c
 cursor-text = #e8e9ec
-selection-background = #cacdd7
+selection-background = #bbbcc4
 selection-foreground = #33374c
 palette = 0=#dcdfe7
 palette = 1=#cc517a
@@ -2298,10 +2376,11 @@ name = Kanagawa Lotus
 family = Kanagawa
 variant = Lotus
 appearance = light
+credit = kanagawa
 accent = #545464
 background = #f2ecbc
 foreground = #545464
-cursor-color = #545464
+cursor-color = #43436c
 cursor-text = #f2ecbc
 selection-background = #c9cbd1
 selection-foreground = #43436c
@@ -2327,6 +2406,7 @@ name = Night Owl Light
 family = Night Owl
 variant = Light
 appearance = light
+credit = night-owl
 accent = #2aa298
 background = #f6f6f6
 foreground = #403f53
@@ -2356,6 +2436,7 @@ name = Nightfox Dayfox
 family = Nightfox
 variant = Dayfox
 appearance = light
+credit = nightfox
 accent = #287980
 background = #f6f2ee
 foreground = #3d2b5a
@@ -2385,6 +2466,7 @@ name = Nightfox Dawnfox
 family = Nightfox
 variant = Dawnfox
 appearance = light
+credit = nightfox
 accent = #56949f
 background = #faf4ed
 foreground = #575279
@@ -2414,6 +2496,7 @@ name = Noctis Lux
 family = Noctis
 variant = Lux
 appearance = light
+credit = noctis
 accent = #00c6e0
 background = #f6edda
 foreground = #005661
@@ -2443,6 +2526,7 @@ name = Noctis Lilac
 family = Noctis
 variant = Lilac
 appearance = light
+credit = noctis
 accent = #00c6e0
 background = #e9e7f3
 foreground = #0c006b
@@ -2472,6 +2556,7 @@ name = Noctis Hibernus
 family = Noctis
 variant = Hibernus
 appearance = light
+credit = noctis
 accent = #00c6e0
 background = #e1eeef
 foreground = #005661
@@ -2501,28 +2586,29 @@ name = One Light
 family = One
 variant = Light
 appearance = light
+credit = one
 accent = #2f5af3
-background = #f8f8f8
-foreground = #2a2b33
-cursor-color = #2a2b33
-cursor-text = #f8f8f8
-selection-background = #2a2b33
-selection-foreground = #f8f8f8
+background = #fafafa
+foreground = #383a42
+cursor-color = #526fff
+cursor-text = #ffffff
+selection-background = #d0dffc
+selection-foreground = #2a2c33
 palette = 0=#000000
-palette = 1=#de3d35
-palette = 2=#3e953a
-palette = 3=#d2b67b
+palette = 1=#de3e35
+palette = 2=#3f953a
+palette = 3=#d2b67c
 palette = 4=#2f5af3
-palette = 5=#a00095
-palette = 6=#3e953a
+palette = 5=#950095
+palette = 6=#0184bc
 palette = 7=#bbbbbb
 palette = 8=#000000
-palette = 9=#de3d35
-palette = 10=#3e953a
-palette = 11=#d2b67b
+palette = 9=#de3e35
+palette = 10=#3f953a
+palette = 11=#d2b67c
 palette = 12=#2f5af3
 palette = 13=#a00095
-palette = 14=#3e953a
+palette = 14=#0184bc
 palette = 15=#ffffff
 
 [one-half-light]
@@ -2530,6 +2616,7 @@ name = One Half Light
 family = One Half
 variant = Light
 appearance = light
+credit = one-half
 accent = #50a14f
 background = #fafafa
 foreground = #383a42
@@ -2559,13 +2646,14 @@ name = Rosé Pine Dawn
 family = Rosé Pine
 variant = Dawn
 appearance = light
+credit = rose-pine
 accent = #575279
-background = #fffaf3
-foreground = #575279
-cursor-color = #575279
-cursor-text = #fffaf3
-selection-background = #f3eeea
-selection-foreground = #575279
+background = #faf4ed
+foreground = #464261
+cursor-color = #464261
+cursor-text = #faf4ed
+selection-background = #dfdad9
+selection-foreground = #464261
 palette = 0=#f2e9e1
 palette = 1=#b4637a
 palette = 2=#286983
@@ -2573,21 +2661,22 @@ palette = 3=#ea9d34
 palette = 4=#56949f
 palette = 5=#907aa9
 palette = 6=#d7827e
-palette = 7=#575279
-palette = 8=#797593
+palette = 7=#464261
+palette = 8=#9893a5
 palette = 9=#b4637a
 palette = 10=#286983
 palette = 11=#ea9d34
 palette = 12=#56949f
 palette = 13=#907aa9
 palette = 14=#d7827e
-palette = 15=#575279
+palette = 15=#464261
 
 [seoul256-light]
 name = Seoul256 Light
 family = Seoul256
 variant = Light
 appearance = light
+credit = seoul256
 accent = #5f885f
 background = #dadada
 foreground = #4e4e4e
@@ -2617,35 +2706,37 @@ name = Solarized Light
 family = Solarized
 variant = Light
 appearance = light
+credit = solarized
 accent = #2aa198
 background = #fdf6e3
 foreground = #657b83
-cursor-color = #657b83
+cursor-color = #586e75
 cursor-text = #fdf6e3
-selection-background = #eee8d5
-selection-foreground = #586e75
-palette = 0=#073642
+selection-background = #d7d7cb
+selection-foreground = #657b83
+palette = 0=#eee8d5
 palette = 1=#dc322f
 palette = 2=#859900
 palette = 3=#b58900
 palette = 4=#268bd2
 palette = 5=#d33682
 palette = 6=#2aa198
-palette = 7=#eee8d5
-palette = 8=#002b36
+palette = 7=#073642
+palette = 8=#fdf6e3
 palette = 9=#cb4b16
-palette = 10=#586e75
-palette = 11=#657b83
-palette = 12=#839496
+palette = 10=#93a1a1
+palette = 11=#839496
+palette = 12=#657b83
 palette = 13=#6c71c4
-palette = 14=#93a1a1
-palette = 15=#fdf6e3
+palette = 14=#586e75
+palette = 15=#002b36
 
 [tokyo-night-day]
 name = Tokyo Night Day
 family = Tokyo Night
 variant = Day
 appearance = light
+credit = tokyo-night
 accent = #2e7de9
 background = #e1e2e7
 foreground = #3760bf
@@ -2662,12 +2753,12 @@ palette = 5=#9854f1
 palette = 6=#007197
 palette = 7=#6172b0
 palette = 8=#a1a6c5
-palette = 9=#f52a65
-palette = 10=#587539
-palette = 11=#8c6c3e
-palette = 12=#2e7de9
-palette = 13=#9854f1
-palette = 14=#007197
+palette = 9=#ff4774
+palette = 10=#5c8524
+palette = 11=#a27629
+palette = 12=#358aff
+palette = 13=#a463ff
+palette = 14=#007ea8
 palette = 15=#3760bf
 
 [tomorrow-default]
@@ -2675,35 +2766,37 @@ name = Tomorrow
 family = Tomorrow
 variant = Default
 appearance = light
+credit = tomorrow
 accent = #eab700
 background = #ffffff
 foreground = #4d4d4c
-cursor-color = #4d4d4c
+cursor-color = #aeafad
 cursor-text = #ffffff
-selection-background = #d6d6d6
+selection-background = #d2d2d2
 selection-foreground = #4d4d4c
 palette = 0=#000000
 palette = 1=#c82829
 palette = 2=#718c00
-palette = 3=#eab700
+palette = 3=#f5871f
 palette = 4=#4271ae
 palette = 5=#8959a8
 palette = 6=#3e999f
-palette = 7=#ffffff
-palette = 8=#000000
-palette = 9=#c82829
-palette = 10=#718c00
+palette = 7=#d6d6d6
+palette = 8=#666666
+palette = 9=#ff3334
+palette = 10=#9ec400
 palette = 11=#eab700
 palette = 12=#4271ae
-palette = 13=#8959a8
-palette = 14=#3e999f
-palette = 15=#ffffff
+palette = 13=#b777e0
+palette = 14=#54ced6
+palette = 15=#efefef
 
 [zenbones-zenwritten-light]
 name = Zenbones Zenwritten Light
 family = Zenbones
 variant = Zenwritten Light
 appearance = light
+credit = zenbones
 accent = #944927
 background = #eeeeee
 foreground = #353535
@@ -2733,6 +2826,7 @@ name = Zenbones Neobones Light
 family = Zenbones
 variant = Neobones Light
 appearance = light
+credit = zenbones
 accent = #944927
 background = #e5ede6
 foreground = #202e18
@@ -2762,6 +2856,7 @@ name = Zenbones Vimbones
 family = Zenbones
 variant = Vimbones
 appearance = light
+credit = zenbones
 accent = #944927
 background = #f0f0ca
 foreground = #353535
@@ -2791,6 +2886,7 @@ name = Zenbones Rosebones Light
 family = Zenbones
 variant = Rosebones Light
 appearance = light
+credit = zenbones
 accent = #ec9d33
 background = #fbf6f0
 foreground = #724341

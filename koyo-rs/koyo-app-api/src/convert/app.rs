@@ -49,6 +49,7 @@ enumeration!(SettingsPage {
     Devices,
     RemoteAccess,
     About,
+    Acknowledgements,
 });
 
 impl From<AppStatusOutput> for pb::AppStatus {

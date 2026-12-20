@@ -34,7 +34,12 @@ struct RendererTests {
         descriptor.storageMode = .shared
         let target = try #require(gpu.device.makeTexture(descriptor: descriptor))
         let buffer = try #require(gpu.queue.makeCommandBuffer())
-        renderer.encode(frame, into: target, on: buffer, selection: .zero)
+        renderer.encode(
+            frame,
+            into: target,
+            on: buffer,
+            selection: SelectionLook(ground: .zero, text: nil)
+        )
         buffer.commit()
         buffer.waitUntilCompleted()
         var pixels = [UInt8](repeating: 0, count: target.width * target.height * 4)

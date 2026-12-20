@@ -80,7 +80,7 @@ pub use services::{Service, ServiceState};
 pub use spaces::{Placed, Sidebar, Space};
 pub use state::{Device, DeviceState, State};
 pub use terminals::Act;
-pub use themes::ThemeChoice;
+pub use themes::{Acknowledgement, ThemeChoice};
 pub use update::{
     ListedTerminal, ListedThread, PickedThemes, Scheme, Shown, Themed, ThreadView, Update,
 };

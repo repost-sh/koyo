@@ -30,11 +30,12 @@ pub enum SettingsPage {
     Devices,
     RemoteAccess,
     About,
+    Acknowledgements,
 }
 
 impl SettingsPage {
     /// Every page, in the order Settings lists them.
-    pub const ALL: [SettingsPage; 11] = [
+    pub const ALL: [SettingsPage; 12] = [
         SettingsPage::General,
         SettingsPage::Chat,
         SettingsPage::Accounts,
@@ -46,6 +47,7 @@ impl SettingsPage {
         SettingsPage::Devices,
         SettingsPage::RemoteAccess,
         SettingsPage::About,
+        SettingsPage::Acknowledgements,
     ];
 
     /// Its name, as serialized.
@@ -62,6 +64,7 @@ impl SettingsPage {
             SettingsPage::Devices => "devices",
             SettingsPage::RemoteAccess => "remote_access",
             SettingsPage::About => "about",
+            SettingsPage::Acknowledgements => "acknowledgements",
         }
     }
 }

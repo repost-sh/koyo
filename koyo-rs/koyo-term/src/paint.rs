@@ -1,5 +1,5 @@
 //! How each layer of a terminal's frame is drawn, for the element: backgrounds in runs, the
-//! selection, a cell's glyphs at its cell's origin (box drawing as shapes), underlines and
+//! selection, a cell's glyphs (in the theme's selected text's colour while it's selected) at its cell's origin (box drawing as shapes), underlines and
 //! strikes, and an input method's composition.
 
 use std::cell::RefCell;
@@ -74,7 +74,11 @@ impl Painter<'_> {
                 if cell.width == Width::SpacerTail {
                     continue;
                 }
-                let (fg, _) = colors(cell, self.frame);
+                let fg = if cell.attrs.contains(Attrs::SELECTED) {
+                    self.look.selection_text()
+                } else {
+                    colors(cell, self.frame).0
+                };
                 let mut color = hsla(fg);
                 if cell.attrs.contains(Attrs::FAINT) {
                     color = color.opacity(0.5);

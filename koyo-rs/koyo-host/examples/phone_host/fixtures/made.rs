@@ -208,6 +208,7 @@ fn layouts(thread: &ThreadId) -> Vec<Request> {
         Request::Look { host },
         Request::Appearance { dark: false },
         Request::Themes {},
+        Request::Acknowledgements {},
         Request::PickTheme {
             host,
             theme: "github-dark".to_owned(),

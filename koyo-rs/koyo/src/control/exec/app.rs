@@ -136,6 +136,7 @@ pub(crate) fn settings_open(
         Some(SettingsPage::AgentDesktop) => Some(Page::AgentDesktop),
         Some(SettingsPage::Devices) => Some(Page::Devices),
         Some(SettingsPage::RemoteAccess) => Some(Page::RemoteAccess),
+        Some(SettingsPage::Acknowledgements) => Some(Page::Acknowledgements),
     };
     try_update_shell(cx, |shell, _, cx| {
         shell.shared.update(cx, |shared, cx| {
@@ -171,6 +172,7 @@ fn route(settings: Option<&SettingsTab>) -> Route {
             Page::Devices => SettingsPage::Devices,
             Page::RemoteAccess => SettingsPage::RemoteAccess,
             Page::About => SettingsPage::About,
+            Page::Acknowledgements => SettingsPage::Acknowledgements,
         }),
     }
 }

@@ -227,6 +227,8 @@ enum SettingsPage {
   SETTINGS_PAGE_ABOUT = 10;
   // Remote access.
   SETTINGS_PAGE_REMOTE_ACCESS = 11;
+  // Acknowledgements: whose work Koyo's themes are, and under what licence.
+  SETTINGS_PAGE_ACKNOWLEDGEMENTS = 12;
 }
 
 // Settings shown.

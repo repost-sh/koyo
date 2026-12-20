@@ -1,7 +1,8 @@
 //! Turns `themes.txt`, which `script/themes` writes, into the catalogue the crate includes: one
-//! `Theme` for each of its sections, in its order, and the two Koyo starts on. A section that
-//! lacks a colour, names one that isn't `#rrggbb`, or says an appearance other than dark or light
-//! fails the build, saying where.
+//! `Theme` for each of its sections, in its order, and the two Koyo starts on; and `credits.txt`
+//! with `licences/<key>.txt` into its credits, one `Credit` for each source the themes come from.
+//! A section that lacks a colour, names one that isn't `#rrggbb`, says an appearance other than
+//! dark or light, or names a credit there's none of fails the build, saying where.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -33,11 +34,18 @@ fn main() -> Result<(), String> {
     println!("cargo:rerun-if-changed={}", source.display());
     let text = std::fs::read_to_string(&source).map_err(|error| format!("themes.txt: {error}"))?;
     let sections = sections(&text)?;
-    let mut code = format!(
+    let (mut code, keys) = credits(Path::new(env!("CARGO_MANIFEST_DIR")))?;
+    if let Some(section) = (sections.iter()).find(|section| {
+        (section.fields.get("credit")).is_none_or(|credit| !keys.contains(credit))
+    }) {
+        return Err(format!("themes.txt [{}] names no credit credits.txt has", section.id));
+    }
+    write!(code, 
         "/// Every theme, in the order `themes.txt` lists them: the dark ones, then the light.\n\
          pub static ALL: [Theme; {}] = [\n",
         sections.len()
-    );
+    )
+    .map_err(|e| e.to_string())?;
     for section in &sections {
         code.push_str(&theme(section)?);
     }
@@ -52,6 +60,42 @@ fn main() -> Result<(), String> {
     let out = std::env::var("OUT_DIR").map_err(|error| format!("OUT_DIR: {error}"))?;
     std::fs::write(Path::new(&out).join("themes.rs"), code)
         .map_err(|error| format!("writing the catalogue: {error}"))
+}
+
+/// The credits of `crate_dir`'s `credits.txt`, each with its licence's text from
+/// `licences/<key>.txt`, as the code of `CREDITS`, and their keys.
+fn credits(crate_dir: &Path) -> Result<(String, Vec<String>), String> {
+    let manifest = crate_dir.join("credits.txt");
+    println!("cargo:rerun-if-changed={}", manifest.display());
+    println!("cargo:rerun-if-changed={}", crate_dir.join("licences").display());
+    let text = std::fs::read_to_string(&manifest).map_err(|error| format!("credits.txt: {error}"))?;
+    let sections = sections(&text)?;
+    let mut code = format!(
+        "/// Whose work the themes are: every source they come from, in `credits.txt`'s order.\n\
+         pub static CREDITS: [Credit; {}] = [\n",
+        sections.len()
+    );
+    for section in &sections {
+        let key = &section.id;
+        let field = |name: &str| {
+            (section.fields.get(name)).ok_or_else(|| format!("credits.txt [{key}] has no {name}"))
+        };
+        let licence = crate_dir.join("licences").join(format!("{key}.txt"));
+        let words = std::fs::read_to_string(&licence)
+            .map_err(|error| format!("{}: {error}", licence.display()))?;
+        writeln!(
+            code,
+            "    Credit {{ key: {key:?}, name: {:?}, repo: {:?}, licence: {:?}, note: {:?}, text: {:?} }},",
+            field("name")?,
+            field("repo")?,
+            field("licence")?,
+            section.fields.get("note").map_or("", String::as_str),
+            words.trim_end(),
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    code.push_str("];\n");
+    Ok((code, sections.into_iter().map(|section| section.id).collect()))
 }
 
 /// The sections of `text`, each `[id]` and the `key = value` lines under it; `#` starts a line
@@ -116,10 +160,11 @@ fn theme(section: &Section) -> Result<String, String> {
         .collect::<Result<Vec<_>, _>>()?
         .join(", ");
     Ok(format!(
-        "    Theme {{ id: {id:?}, name: {:?}, family: {:?}, variant: {:?}, dark: {dark}, colors: Colors {{ {colours}palette: [{palette}] }} }},\n",
+        "    Theme {{ id: {id:?}, name: {:?}, family: {:?}, variant: {:?}, credit: {:?}, dark: {dark}, colors: Colors {{ {colours}palette: [{palette}] }} }},\n",
         field("name")?,
         field("family")?,
         field("variant")?,
+        field("credit")?,
     ))
 }
 

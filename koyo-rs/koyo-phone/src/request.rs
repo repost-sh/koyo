@@ -27,7 +27,7 @@ use crate::projects::Worktree;
 use crate::shared::Shared;
 use crate::spaces;
 use crate::terminals::{self, Act};
-use crate::themes::{self, ThemeChoice};
+use crate::themes::{self, Acknowledgement, ThemeChoice};
 use crate::update::{ListedTerminal, ListedThread};
 use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 
@@ -196,6 +196,8 @@ pub enum Request {
     /// Koyo's colour themes, every one a Mac can pick, from the phone's own catalogue:
     /// `Answer::Themes`.
     Themes {},
+    /// Whose work the colour themes are, and under what licence: `Answer::Acknowledgements`.
+    Acknowledgements {},
     /// Picks the theme `theme` names, by its id, on the Mac `host`, for the appearance it's a
     /// theme of: answered done once the Mac has it, which its look and settings then tell.
     PickTheme { host: DeviceId, theme: String },
@@ -238,6 +240,8 @@ pub enum Answer {
     Item(Option<Box<Item>>),
     /// The colour themes a Mac can pick.
     Themes(Vec<ThemeChoice>),
+    /// Whose work the colour themes are.
+    Acknowledgements(Vec<Acknowledgement>),
 }
 
 /// Does what `request` asks, blocking until it's done.
@@ -329,6 +333,7 @@ pub fn handle(
         Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
         Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
         Request::Themes {} => Ok(Answer::Themes(themes::choices())),
+        Request::Acknowledgements {} => Ok(Answer::Acknowledgements(themes::acknowledgements())),
         Request::PickTheme { host, theme } => {
             themes::pick(shared, host, &theme).map(|()| Answer::Done)
         }

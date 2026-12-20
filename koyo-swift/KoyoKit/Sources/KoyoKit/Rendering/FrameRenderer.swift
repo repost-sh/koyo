@@ -26,7 +26,7 @@ final class FrameRenderer {
         let generation: Int
         let foreground: RGB
         let background: RGB
-        let selection: SIMD4<UInt8>
+        let selection: SelectionLook
         let cols: Int
     }
 
@@ -55,7 +55,7 @@ final class FrameRenderer {
         _ frame: TerminalFrame,
         into target: any MTLTexture,
         on buffer: any MTLCommandBuffer,
-        selection: SIMD4<UInt8>
+        selection: SelectionLook
     ) {
         build(frame, selection: selection)
         let cursor = cursor(frame)
@@ -158,7 +158,7 @@ final class FrameRenderer {
     }
 
     /// Builds again the rows whose stamp moved, or every row when what they were built for did.
-    private func build(_ frame: TerminalFrame, selection: SIMD4<UInt8>) {
+    private func build(_ frame: TerminalFrame, selection: SelectionLook) {
         let basis = Basis(
             atlas: ObjectIdentifier(atlas),
             generation: atlas.generation,
@@ -183,7 +183,7 @@ final class FrameRenderer {
         _ row: TerminalFrame.Row,
         at index: Int,
         frame: TerminalFrame,
-        selection: SIMD4<UInt8>
+        selection: SelectionLook
     ) -> Built {
         let metrics = atlas.metrics
         let (width, height) = (Float(metrics.widthPx), Float(metrics.heightPx))
@@ -191,7 +191,7 @@ final class FrameRenderer {
         var built = Built(stamp: row.stamp)
         for run in row.runs {
             let inverse = run.attributes.contains(.inverse)
-            let foreground =
+            let own =
                 (inverse ? run.background : run.foreground)
                 ?? (inverse ? frame.background : frame.foreground)
             let background = inverse ? (run.foreground ?? frame.foreground) : run.background
@@ -200,9 +200,11 @@ final class FrameRenderer {
             if let background {
                 built.under.append(RectInstance(frame: span, color: background.rgba(255)))
             }
-            if run.attributes.contains(.selected) {
-                built.under.append(RectInstance(frame: span, color: selection))
+            let selected = run.attributes.contains(.selected)
+            if selected {
+                built.under.append(RectInstance(frame: span, color: selection.ground))
             }
+            let foreground = selected ? selection.text ?? own : own
             let alpha: UInt8 = run.attributes.contains(.faint) ? 128 : 255
             if !run.attributes.contains(.invisible) {
                 glyphs(of: run, top: top, color: foreground.rgba(alpha), into: &built)
@@ -340,4 +342,11 @@ final class FrameRenderer {
             ].map { RectInstance(frame: $0, color: color.rgba(255)) }
         }
     }
+}
+
+/// How selected text is drawn: on the theme's selection ground, in its selected text's colour, as
+/// the Mac draws it; in its own colour where the theme says none.
+struct SelectionLook: Equatable {
+    let ground: SIMD4<UInt8>
+    let text: RGB?
 }

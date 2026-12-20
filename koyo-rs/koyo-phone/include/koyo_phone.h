@@ -155,6 +155,8 @@
  *     Worktree takes the default.
  *   {"themes": {}} answers {"themes": [...]}, every colour theme a Mac can be set to, the dark
  *     ones first, each {"id", "name", "family", "variant", "dark"}, from the core's own catalogue.
+ *   {"acknowledgements": {}} answers {"acknowledgements": [...]}, whose work the themes are, each
+ *     source {"name", "themes", "repo", "licence", "text"}, the licence's text as the source words it.
  *   {"pick_theme": {"host", "theme"}} sets the Mac "host" to the theme the id "theme" names, for
  *     the appearance it's a theme of, answering "done": its look and settings then say it.
  *     "request" when no theme has that id.

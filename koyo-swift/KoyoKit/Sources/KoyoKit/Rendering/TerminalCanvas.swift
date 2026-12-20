@@ -39,7 +39,7 @@ class TerminalCanvas: UIView {
         let bounds: CGSize
         let screen: CGFloat
         let pointSize: CGFloat
-        let selection: SIMD4<UInt8>
+        let selection: SelectionLook
     }
 
     /// The font size a grid led elsewhere was fitted at, and what it was fitted for.
@@ -249,11 +249,16 @@ class TerminalCanvas: UIView {
         return size
     }
 
-    /// The selection's colour: the theme's, solid, as the Mac draws a selection; none before the
-    /// core gives a theme, when there's no screen to select on.
-    private var selection: SIMD4<UInt8> {
-        guard let ground = colors?.selectionBackground else { return .zero }
-        return SIMD4(ground.red, ground.green, ground.blue, 255)
+    /// How selected text is drawn: the theme's selection ground, solid, and its selected text's
+    /// colour, as the Mac draws a selection; nothing before the core gives a theme, when there's no
+    /// screen to select on.
+    private var selection: SelectionLook {
+        guard let colors else { return SelectionLook(ground: .zero, text: nil) }
+        let ground = colors.selectionBackground
+        return SelectionLook(
+            ground: SIMD4(ground.red, ground.green, ground.blue, 255),
+            text: colors.selectionForeground
+        )
     }
 }
 

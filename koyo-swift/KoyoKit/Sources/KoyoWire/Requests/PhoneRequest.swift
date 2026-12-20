@@ -101,6 +101,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case appearance(dark: Bool)
     /// The colour themes a Mac can be set to, from the phone's own catalogue (`Answer.themes`).
     case themes
+    /// Whose work the colour themes are, and under what licence (`Answer.acknowledgements`).
+    case acknowledgements
     /// Sets the Mac `host` to the theme `theme` names, by its id, for the appearance it's a
     /// theme of.
     case pickTheme(host: DeviceKey, theme: String)
@@ -142,7 +144,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case leaveLayout = "leave_layout"
         case checkout
         case leaveCheckout = "leave_checkout"
-        case pane, settings, look, appearance, themes, sidebar
+        case pane, settings, look, appearance, themes, acknowledgements, sidebar
         case pickTheme = "pick_theme"
     }
 

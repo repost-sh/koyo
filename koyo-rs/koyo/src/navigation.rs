@@ -21,6 +21,7 @@ pub enum SettingsPage {
     Devices,
     RemoteAccess,
     About,
+    Acknowledgements,
 }
 
 /// Where the window's Back and Forward keys don't reach: a browser tab takes them for its own

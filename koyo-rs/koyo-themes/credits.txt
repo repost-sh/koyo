@@ -1,0 +1,203 @@
+# Whose work Koyo's colour themes are, written by script/themes from sources.txt: each
+# source's name, repository and licence, the licence's text in licences/<key>.txt.
+
+[apprentice]
+name = Apprentice
+repo = https://github.com/romainl/Apprentice
+licence = MIT
+
+[ayu]
+name = Ayu
+repo = https://github.com/ayu-theme/vscode-ayu
+licence = MIT
+
+[catppuccin]
+name = Catppuccin
+repo = https://github.com/catppuccin/ghostty
+licence = MIT
+
+[cobalt2]
+name = Cobalt2
+repo = https://github.com/wesbos/cobalt2-vscode
+licence = MIT
+
+[deus]
+name = Deus
+repo = https://github.com/ajmwagar/vim-deus
+licence = MIT
+
+[dracula]
+name = Dracula
+repo = https://github.com/dracula/ghostty
+licence = MIT
+
+[dracula-vscode]
+name = Dracula for Visual Studio Code
+repo = https://github.com/dracula/visual-studio-code
+licence = MIT
+note = Dracula Soft is built by the extension at release, so its colours are read from the release it built, v2.24.3.
+
+[everforest]
+name = Everforest
+repo = https://github.com/sainnhe/everforest
+licence = MIT
+note = Everforest has no terminal file of its own, so its colours are read from its Vim palette.
+
+[github]
+name = GitHub themes, ported by projekt0n
+repo = https://github.com/projekt0n/github-theme-contrib
+licence = MIT
+note = GitHub's own colours, from Primer, as projekt0n's terminal ports give them.
+
+[gotham]
+name = Gotham
+repo = https://github.com/whatyouhide/gotham-contrib
+licence = MIT
+
+[gruvbox]
+name = Gruvbox
+repo = https://github.com/morhetz/gruvbox
+licence = MIT
+note = Gruvbox's README gives its licence as MIT/X11 and names no copyright holder; its author is morhetz. It has no terminal file of its own, so its colours are read from its Vim colour scheme.
+
+[iceberg]
+name = Iceberg
+repo = https://github.com/cocopon/iceberg.vim
+licence = MIT
+note = Read from its Vim colour scheme, which sets its terminal colours.
+
+[jellybeans]
+name = Jellybeans
+repo = https://github.com/nanotech/jellybeans.vim
+licence = MIT
+note = Read from its Vim colour scheme, whose header carries its licence.
+
+[kanagawa]
+name = Kanagawa
+repo = https://github.com/rebelot/kanagawa.nvim
+licence = MIT
+
+[lucario]
+name = Lucario
+repo = https://github.com/raphamorim/lucario
+licence = MIT
+
+[miasma]
+name = Miasma
+repo = https://github.com/xero/miasma.nvim
+licence = CC0-1.0
+
+[moonfly]
+name = Moonfly
+repo = https://github.com/bluz71/vim-moonfly-colors
+licence = MIT
+
+[night-owl]
+name = Night Owl
+repo = https://github.com/sdras/night-owl-vscode-theme
+licence = MIT
+
+[nightfly]
+name = Nightfly
+repo = https://github.com/bluz71/vim-nightfly-colors
+licence = MIT
+
+[nightfox]
+name = Nightfox
+repo = https://github.com/EdenEast/nightfox.nvim
+licence = MIT
+
+[noctis]
+name = Noctis
+repo = https://github.com/liviuschera/noctis
+licence = MIT
+
+[nord]
+name = Nord
+repo = https://github.com/nordtheme/alacritty
+licence = MIT
+
+[nordic]
+name = Nordic
+repo = https://github.com/AlexvZyl/nordic.nvim
+licence = MIT
+
+[one]
+name = Atom One, as iTerm2-Color-Schemes has it
+repo = https://github.com/mbadolato/iTerm2-Color-Schemes
+licence = MIT
+note = Atom One is GitHub Inc.'s (github.com/atom/one-dark-syntax and one-light-syntax, MIT, Copyright (c) 2016 GitHub Inc.). Atom had no terminal, so its terminal colours are iTerm2-Color-Schemes'.
+
+[one-half]
+name = One Half
+repo = https://github.com/sonph/onehalf
+licence = MIT
+
+[panda]
+name = Panda
+repo = https://github.com/siamak/hyperterm-panda
+licence = MIT
+note = Read from the Hyper theme of Panda's author, the one licensed terminal file of Panda's.
+
+[posterpole]
+name = Posterpole
+repo = https://github.com/posterpole/alacritty
+licence = MIT
+
+[rose-pine]
+name = Rosé Pine
+repo = https://github.com/rose-pine/ghostty
+licence = MIT
+
+[seoul256]
+name = Seoul256
+repo = https://github.com/junegunn/seoul256.vim
+licence = MIT
+
+[shades-of-purple]
+name = Shades of Purple
+repo = https://github.com/ahmadawais/shades-of-purple-vscode
+licence = MIT
+
+[solarized]
+name = Solarized
+repo = https://github.com/altercation/solarized
+licence = MIT
+
+[sonokai]
+name = Sonokai
+repo = https://github.com/sainnhe/sonokai
+licence = MIT
+note = Sonokai has no terminal file of its own, so its colours are read from its Vim palette, as its colour scheme maps them to the terminal.
+
+[srcery]
+name = Srcery
+repo = https://github.com/srcery-colors/srcery-terminal
+licence = MIT
+
+[tender]
+name = Tender
+repo = https://github.com/jacoborus/tender.vim
+licence = MIT
+note = Read from its Vim colour scheme, which sets its terminal colours.
+
+[tokyo-night]
+name = Tokyo Night
+repo = https://github.com/folke/tokyonight.nvim
+licence = Apache-2.0
+note = Tokyo Night is enkia's (github.com/tokyo-night/tokyo-night-vscode-theme, MIT, Copyright (c) 2018-present Enkia). These terminal colours are from Folke Lemaitre's port, whose LICENSE is Apache-2.0 and names no holder, and whose terminal files say MIT.
+
+[tomorrow]
+name = Tomorrow
+repo = https://github.com/chriskempson/tomorrow-theme
+licence = MIT
+
+[zenbones]
+name = Zenbones
+repo = https://github.com/zenbones-theme/zenbones.nvim
+licence = MIT
+
+[github-primer]
+name = GitHub Theme for Visual Studio Code
+repo = https://github.com/primer/github-vscode-theme
+licence = MIT

@@ -38,6 +38,35 @@ pub fn choices() -> Vec<ThemeChoice> {
         .collect()
 }
 
+/// Whose work some of the themes are, as the app's Acknowledgements show it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Acknowledgement {
+    /// The theme's or its family's name, as its authors give it.
+    pub name: String,
+    /// The names of the themes that come from it.
+    pub themes: Vec<String>,
+    /// Where it's kept, its licence as an SPDX id, and the licence's text.
+    pub repo: String,
+    pub licence: String,
+    pub text: String,
+    /// What else there is to say of where its colours come from, empty when nothing.
+    pub note: String,
+}
+
+/// Whose work the themes are, every source they come from (`koyo_themes::CREDITS`).
+pub fn acknowledgements() -> Vec<Acknowledgement> {
+    (koyo_themes::CREDITS.iter())
+        .map(|credit| Acknowledgement {
+            name: credit.name.to_owned(),
+            themes: credit.themes().map(|theme| theme.name.to_owned()).collect(),
+            repo: credit.repo.to_owned(),
+            licence: credit.licence.to_owned(),
+            text: credit.text.to_owned(),
+            note: credit.note.to_owned(),
+        })
+        .collect()
+}
+
 /// Picks the theme `id` names on the Mac `host`, for the appearance it's a theme of.
 pub fn pick(shared: &Arc<Shared>, host: DeviceId, id: &str) -> Result<(), PhoneError> {
     let theme = Theme::find(id).ok_or_else(|| PhoneError::Request(format!("no theme {id}")))?;

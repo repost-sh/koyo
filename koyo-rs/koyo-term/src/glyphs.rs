@@ -43,6 +43,11 @@ impl Look {
     pub fn selection(&self) -> gpui_kit::Hsla {
         crate::paint::hsla(rgb(self.colors.selection_background))
     }
+
+    /// The colour selected text is drawn in, as the theme says, whatever colour it has of its own.
+    pub fn selection_text(&self) -> koyo_term_engine::Rgb {
+        rgb(self.colors.selection_foreground)
+    }
 }
 
 fn rgb([r, g, b]: [u8; 3]) -> koyo_term_engine::Rgb {

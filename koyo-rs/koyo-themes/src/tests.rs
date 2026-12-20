@@ -46,3 +46,19 @@ fn the_interface_stands_on_the_themes_ground_in_its_text_and_accent() {
     let ayu = Theme::default_for(true).ui();
     assert_eq!(ayu.on_accent, ayu.canvas, "dark ground on Ayu's amber");
 }
+
+#[test]
+fn every_theme_is_credited_and_every_credit_carries_its_licence() {
+    use super::CREDITS;
+    for theme in &ALL {
+        assert!(CREDITS.iter().any(|credit| credit.key == theme.credit), "{}", theme.id);
+    }
+    for credit in &CREDITS {
+        assert!(credit.themes().next().is_some(), "{} credits no theme", credit.key);
+        assert!(credit.repo.starts_with("https://github.com/"), "{}", credit.key);
+        assert!(!credit.text.trim().is_empty(), "{} has no licence text", credit.key);
+    }
+    let tokyo = CREDITS.iter().find(|credit| credit.key == "tokyo-night").unwrap();
+    assert_eq!(tokyo.licence, "Apache-2.0");
+    assert!(tokyo.text.contains("Apache License"));
+}

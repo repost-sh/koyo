@@ -1,0 +1,1322 @@
+# Koyo's colour themes: for each, the file its terminal colours are in, pinned to a commit, the
+# format of that file, its accent, and whose work it is. script/themes reads it.
+
+[credit apprentice]
+name = Apprentice
+repo = https://github.com/romainl/Apprentice
+licence = MIT
+copyright = Copyright (c) 2016 Romain Lafourcade
+text = https://raw.githubusercontent.com/romainl/Apprentice/2a4557410fe6b5e3906c5290d42c4e4d8813b0d8/LICENSE
+
+[credit ayu]
+name = Ayu
+repo = https://github.com/ayu-theme/vscode-ayu
+licence = MIT
+copyright = Copyright (c) 2016 Ike Kurghinyan
+text = https://raw.githubusercontent.com/ayu-theme/vscode-ayu/29e8a12959371f31adbf9edbbb942711d672ddaf/LICENSE
+
+[credit catppuccin]
+name = Catppuccin
+repo = https://github.com/catppuccin/ghostty
+licence = MIT
+copyright = Copyright (c) 2021 Catppuccin
+text = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/LICENSE
+
+[credit cobalt2]
+name = Cobalt2
+repo = https://github.com/wesbos/cobalt2-vscode
+licence = MIT
+copyright = Copyright (c) 2018 Wes Bos, Roberto Achar
+text = https://raw.githubusercontent.com/wesbos/cobalt2-vscode/c4e9574372b85afad1682ed0fdd1ac0411c62512/LICENSE
+
+[credit deus]
+name = Deus
+repo = https://github.com/ajmwagar/vim-deus
+licence = MIT
+copyright = Copyright (c) 2017 Avery Wagar
+text = https://raw.githubusercontent.com/ajmwagar/vim-deus/1be965e7bc1c01e7db5e46dcd0e50d32d4eef434/LICENSE
+
+[credit dracula]
+name = Dracula
+repo = https://github.com/dracula/ghostty
+licence = MIT
+copyright = Copyright (c) 2023 Dracula Theme
+text = https://raw.githubusercontent.com/dracula/ghostty/b0e64590232331d9837c82cc1c5138e11ea39f76/LICENSE
+
+[credit dracula-vscode]
+name = Dracula for Visual Studio Code
+repo = https://github.com/dracula/visual-studio-code
+licence = MIT
+copyright = Copyright (c) 2016 Dracula Theme
+text = https://raw.githubusercontent.com/dracula/visual-studio-code/9726e1f6b51a4382334bc36e03128fcf02c3fb45/LICENSE
+note = Dracula Soft is built by the extension at release, so its colours are read from the release it built, v2.24.3.
+
+[credit everforest]
+name = Everforest
+repo = https://github.com/sainnhe/everforest
+licence = MIT
+copyright = Copyright (c) 2019 sainnhe
+text = https://raw.githubusercontent.com/sainnhe/everforest/755cfac99d7390ca5c23de120a5145267e73f496/LICENSE
+note = Everforest has no terminal file of its own, so its colours are read from its Vim palette.
+
+[credit github]
+name = GitHub themes, ported by projekt0n
+repo = https://github.com/projekt0n/github-theme-contrib
+licence = MIT
+copyright = Copyright (c) 2022 projekt0n
+text = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/LICENSE
+note = GitHub's own colours, from Primer, as projekt0n's terminal ports give them.
+
+[credit github-primer]
+name = GitHub Theme for Visual Studio Code
+repo = https://github.com/primer/github-vscode-theme
+licence = MIT
+copyright = Copyright (c) 2020 Primer
+text = https://raw.githubusercontent.com/primer/github-vscode-theme/62134a7423a0931648708f7062412128fd9fc097/LICENSE
+
+[credit gotham]
+name = Gotham
+repo = https://github.com/whatyouhide/gotham-contrib
+licence = MIT
+copyright = Copyright (c) 2014-2015 Andrea Leopardi
+text = https://raw.githubusercontent.com/whatyouhide/gotham-contrib/715200d31b9fb1d44d7bfedf50835facc381de28/LICENSE.txt
+
+[credit gruvbox]
+name = Gruvbox
+repo = https://github.com/morhetz/gruvbox
+licence = MIT
+copyright = 
+standard = MIT
+note = Gruvbox's README gives its licence as MIT/X11 and names no copyright holder; its author is morhetz. It has no terminal file of its own, so its colours are read from its Vim colour scheme.
+
+[credit iceberg]
+name = Iceberg
+repo = https://github.com/cocopon/iceberg.vim
+licence = MIT
+copyright = Copyright (c) 2014 cocopon
+text = https://raw.githubusercontent.com/cocopon/iceberg.vim/23835d5ed696436f716cbfdb56a93a7850fe3b18/LICENSE.txt
+note = Read from its Vim colour scheme, which sets its terminal colours.
+
+[credit jellybeans]
+name = Jellybeans
+repo = https://github.com/nanotech/jellybeans.vim
+licence = MIT
+copyright = Copyright (c) 2009-2019 NanoTech
+text = https://raw.githubusercontent.com/nanotech/jellybeans.vim/ef83bf4dc8b3eacffc97bf5c96ab2581b415c9fa/colors/jellybeans.vim
+lines = 38-61
+prefix = " 
+note = Read from its Vim colour scheme, whose header carries its licence.
+
+[credit kanagawa]
+name = Kanagawa
+repo = https://github.com/rebelot/kanagawa.nvim
+licence = MIT
+copyright = Copyright (c) 2021 Tommaso Laurenzi
+text = https://raw.githubusercontent.com/rebelot/kanagawa.nvim/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3/LICENSE
+
+[credit lucario]
+name = Lucario
+repo = https://github.com/raphamorim/lucario
+licence = MIT
+copyright = Copyright (c) 2014-present Raphael Amorim
+text = https://raw.githubusercontent.com/raphamorim/lucario/a9cf850453268d3e62d16516f92d399d3587058a/LICENSE
+
+[credit miasma]
+name = Miasma
+repo = https://github.com/xero/miasma.nvim
+licence = CC0-1.0
+copyright = 
+text = https://raw.githubusercontent.com/xero/miasma.nvim/627f2e1cac91de0d1d4dd7472b506a30f41b2b7d/LICENSE
+
+[credit moonfly]
+name = Moonfly
+repo = https://github.com/bluz71/vim-moonfly-colors
+licence = MIT
+copyright = Copyright (c) 2017-present vim-moonfly-colors authors
+text = https://raw.githubusercontent.com/bluz71/vim-moonfly-colors/2b11ac6a8c9c1befac06c0069d0c465991b06340/LICENSE
+
+[credit night-owl]
+name = Night Owl
+repo = https://github.com/sdras/night-owl-vscode-theme
+licence = MIT
+copyright = Copyright (c) 2018 Sarah Drasner
+text = https://raw.githubusercontent.com/sdras/night-owl-vscode-theme/cc291eba7976b20d7c66bde6883c27b902196b07/LICENSE.md
+
+[credit nightfly]
+name = Nightfly
+repo = https://github.com/bluz71/vim-nightfly-colors
+licence = MIT
+copyright = Copyright (c) 2020-present vim-nightfly-colors authors
+text = https://raw.githubusercontent.com/bluz71/vim-nightfly-colors/8bcfc076820279514f82b72f7b4afe890904925d/LICENSE
+
+[credit nightfox]
+name = Nightfox
+repo = https://github.com/EdenEast/nightfox.nvim
+licence = MIT
+copyright = Copyright (c) 2021 James Simpson
+text = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/LICENSE
+
+[credit noctis]
+name = Noctis
+repo = https://github.com/liviuschera/noctis
+licence = MIT
+copyright = Copyright (c) 2018 Liviu Schera
+text = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/LICENSE.md
+
+[credit nord]
+name = Nord
+repo = https://github.com/nordtheme/alacritty
+licence = MIT
+copyright = Copyright (c) 2016-present Sven Greb
+text = https://raw.githubusercontent.com/nordtheme/alacritty/9949642f3903e8fcb62bfc03f09410e3d78440c2/license
+
+[credit nordic]
+name = Nordic
+repo = https://github.com/AlexvZyl/nordic.nvim
+licence = MIT
+copyright = Copyright (c) 2023 Alexander van Zyl
+text = https://raw.githubusercontent.com/AlexvZyl/nordic.nvim/d17a2f73689f47359025804a41b9a9451acf5286/LICENSE
+
+[credit one]
+name = Atom One, as iTerm2-Color-Schemes has it
+repo = https://github.com/mbadolato/iTerm2-Color-Schemes
+licence = MIT
+copyright = Copyright (c) 2011 to Present Mark Badolato
+text = https://raw.githubusercontent.com/mbadolato/iTerm2-Color-Schemes/812b65b2054134e6f359d997cc0149f211ac1ef4/LICENSE
+note = Atom One is GitHub Inc.'s (github.com/atom/one-dark-syntax and one-light-syntax, MIT, Copyright (c) 2016 GitHub Inc.). Atom had no terminal, so its terminal colours are iTerm2-Color-Schemes'.
+
+[credit one-half]
+name = One Half
+repo = https://github.com/sonph/onehalf
+licence = MIT
+copyright = Copyright (c) 2019 Son A. Pham
+text = https://raw.githubusercontent.com/sonph/onehalf/75eb2e97acd74660779fed8380989ee7891eec56/LICENSE.txt
+
+[credit panda]
+name = Panda
+repo = https://github.com/siamak/hyperterm-panda
+licence = MIT
+copyright = Copyright (c) 2016 Siamak Mokhtari
+text = https://raw.githubusercontent.com/siamak/hyperterm-panda/e61960eb096a19b47b524d0e0932040b43fdb04d/LICENSE
+note = Read from the Hyper theme of Panda's author, the one licensed terminal file of Panda's.
+
+[credit posterpole]
+name = Posterpole
+repo = https://github.com/posterpole/alacritty
+licence = MIT
+copyright = Copyright (c) 2024 posterpole
+text = https://raw.githubusercontent.com/posterpole/alacritty/cad2de1a31ab81145526cab78bc22dcfdcb2fe7e/LICENSE
+
+[credit rose-pine]
+name = Rosé Pine
+repo = https://github.com/rose-pine/ghostty
+licence = MIT
+copyright = Copyright (c) Rosé Pine
+text = https://raw.githubusercontent.com/rose-pine/ghostty/0ed1d24ea1baba810dd3381eeee4648b1edb3720/LICENSE
+
+[credit seoul256]
+name = Seoul256
+repo = https://github.com/junegunn/seoul256.vim
+licence = MIT
+copyright = Copyright (c) 2017 Junegunn Choi
+text = https://raw.githubusercontent.com/junegunn/seoul256.vim/0357ff3e44faab66c98bc98dfc89c834e37012da/colors/seoul256.vim
+lines = 13-34
+prefix = " 
+
+[credit shades-of-purple]
+name = Shades of Purple
+repo = https://github.com/ahmadawais/shades-of-purple-vscode
+licence = MIT
+copyright = Copyright (c) 2015 Ahmad Awais
+text = https://raw.githubusercontent.com/ahmadawais/shades-of-purple-vscode/c948e18de2385fda2ce3a6d458383ae00a84cf88/LICENSE.md
+
+[credit solarized]
+name = Solarized
+repo = https://github.com/altercation/solarized
+licence = MIT
+copyright = Copyright (c) 2011 Ethan Schoonover
+text = https://raw.githubusercontent.com/altercation/solarized/62f656a02f93c5190a8753159e34b385588d5ff3/LICENSE
+
+[credit sonokai]
+name = Sonokai
+repo = https://github.com/sainnhe/sonokai
+licence = MIT
+copyright = Copyright (c) 2020 sainnhe
+text = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/LICENSE
+note = Sonokai has no terminal file of its own, so its colours are read from its Vim palette, as its colour scheme maps them to the terminal.
+
+[credit srcery]
+name = Srcery
+repo = https://github.com/srcery-colors/srcery-terminal
+licence = MIT
+copyright = Copyright (c) 2018 Daniel Berg
+text = https://raw.githubusercontent.com/srcery-colors/srcery-terminal/d1ef18fbd4ae8a510bd4bd3662a92c6c3aa6db45/LICENSE
+
+[credit tender]
+name = Tender
+repo = https://github.com/jacoborus/tender.vim
+licence = MIT
+copyright = Copyright (c) 2020 Jacobo Tabernero
+text = https://raw.githubusercontent.com/jacoborus/tender.vim/b66dc330aff998dff9d44459d84bc1c5f4304fcc/LICENSE
+note = Read from its Vim colour scheme, which sets its terminal colours.
+
+[credit tokyo-night]
+name = Tokyo Night
+repo = https://github.com/folke/tokyonight.nvim
+licence = Apache-2.0
+copyright = 
+text = https://raw.githubusercontent.com/folke/tokyonight.nvim/590951094a8f0b422b17c45788500fd719de86aa/LICENSE
+note = Tokyo Night is enkia's (github.com/tokyo-night/tokyo-night-vscode-theme, MIT, Copyright (c) 2018-present Enkia). These terminal colours are from Folke Lemaitre's port, whose LICENSE is Apache-2.0 and names no holder, and whose terminal files say MIT.
+
+[credit tomorrow]
+name = Tomorrow
+repo = https://github.com/chriskempson/tomorrow-theme
+licence = MIT
+copyright = Copyright (C) 2011 Chris Kempson
+text = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/LICENSE.md
+
+[credit zenbones]
+name = Zenbones
+repo = https://github.com/zenbones-theme/zenbones.nvim
+licence = MIT
+copyright = Copyright (c) 2022 Michael Chris Lopez
+text = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/LICENSE
+
+[apprentice-default]
+name = Apprentice
+family = Apprentice
+variant = Default
+appearance = dark
+accent = #5f875f
+credit = apprentice
+source = https://raw.githubusercontent.com/romainl/Apprentice/2a4557410fe6b5e3906c5290d42c4e4d8813b0d8/README.md
+format = xresources
+
+[ayu-dark]
+name = Ayu Dark
+family = Ayu
+variant = Dark
+appearance = dark
+accent = #e6b450
+credit = ayu
+source = https://raw.githubusercontent.com/ayu-theme/vscode-ayu/29e8a12959371f31adbf9edbbb942711d672ddaf/ayu-dark.json
+format = vscode
+
+[ayu-mirage]
+name = Ayu Mirage
+family = Ayu
+variant = Mirage
+appearance = dark
+accent = #ffcc66
+credit = ayu
+source = https://raw.githubusercontent.com/ayu-theme/vscode-ayu/29e8a12959371f31adbf9edbbb942711d672ddaf/ayu-mirage.json
+format = vscode
+
+[catppuccin-mocha]
+name = Catppuccin Mocha
+family = Catppuccin
+variant = Mocha
+appearance = dark
+accent = #b4befe
+credit = catppuccin
+source = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/themes/catppuccin-mocha.conf
+format = ghostty
+
+[catppuccin-macchiato]
+name = Catppuccin Macchiato
+family = Catppuccin
+variant = Macchiato
+appearance = dark
+accent = #b7bdf8
+credit = catppuccin
+source = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/themes/catppuccin-macchiato.conf
+format = ghostty
+
+[catppuccin-frappe]
+name = Catppuccin Frappé
+family = Catppuccin
+variant = Frappé
+appearance = dark
+accent = #babbf1
+credit = catppuccin
+source = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/themes/catppuccin-frappe.conf
+format = ghostty
+
+[cobalt2-default]
+name = Cobalt2
+family = Cobalt2
+variant = Default
+appearance = dark
+accent = #ffc600
+credit = cobalt2
+source = https://raw.githubusercontent.com/wesbos/cobalt2-vscode/c4e9574372b85afad1682ed0fdd1ac0411c62512/theme/cobalt2.json
+format = vscode
+
+[deus-default]
+name = Deus
+family = Deus
+variant = Default
+appearance = dark
+accent = #98c379
+credit = deus
+source = https://raw.githubusercontent.com/ajmwagar/vim-deus/1be965e7bc1c01e7db5e46dcd0e50d32d4eef434/terminal/alacritty.yml
+format = alacritty
+scheme = schemes.deus
+
+[dracula-default]
+name = Dracula
+family = Dracula
+variant = Default
+appearance = dark
+accent = #ff79c6
+credit = dracula
+source = https://raw.githubusercontent.com/dracula/ghostty/b0e64590232331d9837c82cc1c5138e11ea39f76/dracula
+format = ghostty
+
+[dracula-soft]
+name = Dracula Soft
+family = Dracula
+variant = Soft
+appearance = dark
+accent = #f286c4
+credit = dracula-vscode
+source = https://github.com/dracula/visual-studio-code/releases/download/v2.24.3/dracula.vsix
+format = inline
+background = #282a36
+foreground = #f6f6f4
+palette = #262626 #ee6666 #62e884 #e7ee98 #bf9eee #f286c4 #97e1f1 #f6f6f4 #7b7f8b #f07c7c #78f09a #f6f6ae #d6b4f7 #f49dda #adf6f6 #ffffff
+
+[everforest-dark]
+name = Everforest Dark
+family = Everforest
+variant = Dark
+appearance = dark
+accent = #83c092
+credit = everforest
+source = https://raw.githubusercontent.com/sainnhe/everforest/755cfac99d7390ca5c23de120a5145267e73f496/autoload/everforest.vim
+format = inline
+background = #2d353b
+foreground = #d3c6aa
+palette = #343f44 #e67e80 #a7c080 #dbbc7f #7fbbb3 #d699b6 #83c092 #d3c6aa #859289 #e67e80 #a7c080 #dbbc7f #7fbbb3 #d699b6 #83c092 #d3c6aa
+
+[github-dark]
+name = GitHub Dark
+family = GitHub
+variant = Dark
+appearance = dark
+accent = #f78166
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_dark_default.yml
+format = alacritty
+
+[github-dark-dimmed]
+name = GitHub Dark Dimmed
+family = GitHub
+variant = Dark Dimmed
+appearance = dark
+accent = #ec775c
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_dark_dimmed.yml
+format = alacritty
+
+[github-dark-high-contrast]
+name = GitHub Dark High Contrast
+family = GitHub
+variant = Dark High Contrast
+appearance = dark
+accent = #ff967d
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_dark_high_contrast.yml
+format = alacritty
+
+[github-dark-colorblind]
+name = GitHub Dark Colorblind
+family = GitHub
+variant = Dark Colorblind
+appearance = dark
+accent = #f78166
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_dark_colorblind.yml
+format = alacritty
+
+[gotham-default]
+name = Gotham
+family = Gotham
+variant = Default
+appearance = dark
+accent = #2aa889
+credit = gotham
+source = https://raw.githubusercontent.com/whatyouhide/gotham-contrib/715200d31b9fb1d44d7bfedf50835facc381de28/kitty/Gotham.conf
+format = kitty
+
+[gruvbox-dark]
+name = Gruvbox Dark
+family = Gruvbox
+variant = Dark
+appearance = dark
+accent = #d65d0e
+credit = gruvbox
+source = https://raw.githubusercontent.com/morhetz/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim
+format = inline
+background = #282828
+foreground = #ebdbb2
+palette = #282828 #cc241d #98971a #d79921 #458588 #b16286 #689d6a #a89984 #928374 #fb4934 #b8bb26 #fabd2f #83a598 #d3869b #8ec07c #ebdbb2
+
+[gruvbox-dark-hard-contrast]
+name = Gruvbox Dark Hard Contrast
+family = Gruvbox
+variant = Dark Hard Contrast
+appearance = dark
+accent = #d65d0e
+credit = gruvbox
+source = https://raw.githubusercontent.com/morhetz/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim
+format = inline
+background = #1d2021
+foreground = #ebdbb2
+palette = #1d2021 #cc241d #98971a #d79921 #458588 #b16286 #689d6a #a89984 #928374 #fb4934 #b8bb26 #fabd2f #83a598 #d3869b #8ec07c #ebdbb2
+
+[gruvbox-dark-soft-contrast]
+name = Gruvbox Dark Soft Contrast
+family = Gruvbox
+variant = Dark Soft Contrast
+appearance = dark
+accent = #fe8019
+credit = gruvbox
+source = https://raw.githubusercontent.com/morhetz/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim
+format = inline
+background = #32302f
+foreground = #ebdbb2
+palette = #32302f #cc241d #98971a #d79921 #458588 #b16286 #689d6a #a89984 #928374 #fb4934 #b8bb26 #fabd2f #83a598 #d3869b #8ec07c #ebdbb2
+
+[iceberg-dark]
+name = Iceberg Dark
+family = Iceberg
+variant = Dark
+appearance = dark
+accent = #89b8c2
+credit = iceberg
+source = https://raw.githubusercontent.com/cocopon/iceberg.vim/23835d5ed696436f716cbfdb56a93a7850fe3b18/colors/iceberg.vim
+format = inline
+background = #161821
+foreground = #c6c8d1
+palette = #1e2132 #e27878 #b4be82 #e2a478 #84a0c6 #a093c7 #89b8c2 #c6c8d1 #6b7089 #e98989 #c0ca8e #e9b189 #91acd1 #ada0d3 #95c4ce #d2d4de
+
+[jellybeans-default]
+name = Jellybeans
+family = Jellybeans
+variant = Default
+appearance = dark
+accent = #ffba7b
+credit = jellybeans
+source = https://raw.githubusercontent.com/nanotech/jellybeans.vim/ef83bf4dc8b3eacffc97bf5c96ab2581b415c9fa/colors/jellybeans.vim https://raw.githubusercontent.com/nanotech/jellybeans.vim/ef83bf4dc8b3eacffc97bf5c96ab2581b415c9fa/ansi-term-colors.txt
+format = inline
+background = #151515
+foreground = #e8e8d3
+cursor = #b0d0f0
+selection-background = #404040
+palette = #3b3b3b #cf6a4c #99ad6a #d8ad4c #597bc5 #a037b0 #71b9f8 #adadad #3b3b3b #cf6a4c #99ad6a #d8ad4c #597bc5 #a037b0 #71b9f8 #adadad
+
+[kanagawa-wave]
+name = Kanagawa Wave
+family = Kanagawa
+variant = Wave
+appearance = dark
+accent = #dcd7ba
+credit = kanagawa
+source = https://raw.githubusercontent.com/rebelot/kanagawa.nvim/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3/extras/ghostty/kanagawa-wave
+format = ghostty
+
+[kanagawa-dragon]
+name = Kanagawa Dragon
+family = Kanagawa
+variant = Dragon
+appearance = dark
+accent = #c5c9c5
+credit = kanagawa
+source = https://raw.githubusercontent.com/rebelot/kanagawa.nvim/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3/extras/ghostty/kanagawa-dragon
+format = ghostty
+
+[lucario-default]
+name = Lucario
+family = Lucario
+variant = Default
+appearance = dark
+accent = #f0cc04
+credit = lucario
+source = https://raw.githubusercontent.com/raphamorim/lucario/a9cf850453268d3e62d16516f92d399d3587058a/alacritty/lucario.toml
+format = alacritty
+
+[miasma-default]
+name = Miasma
+family = Miasma
+variant = Default
+appearance = dark
+accent = #b36d43
+credit = miasma
+source = https://raw.githubusercontent.com/xero/miasma.nvim/627f2e1cac91de0d1d4dd7472b506a30f41b2b7d/extras/miasma.ghostty
+format = ghostty
+
+[moonfly-default]
+name = Moonfly
+family = Moonfly
+variant = Default
+appearance = dark
+accent = #80a0ff
+credit = moonfly
+source = https://raw.githubusercontent.com/bluz71/vim-moonfly-colors/2b11ac6a8c9c1befac06c0069d0c465991b06340/extras/moonfly-ghostty.conf
+format = ghostty
+
+[night-owl-dark]
+name = Night Owl Dark
+family = Night Owl
+variant = Dark
+appearance = dark
+accent = #5f7e97
+credit = night-owl
+source = https://raw.githubusercontent.com/sdras/night-owl-vscode-theme/cc291eba7976b20d7c66bde6883c27b902196b07/themes/Night%20Owl-color-theme.json
+format = vscode
+
+[nightfly-default]
+name = Nightfly
+family = Nightfly
+variant = Default
+appearance = dark
+accent = #80a0ff
+credit = nightfly
+source = https://raw.githubusercontent.com/bluz71/vim-nightfly-colors/8bcfc076820279514f82b72f7b4afe890904925d/extras/nightfly-ghostty.conf
+format = ghostty
+
+[nightfox-default]
+name = Nightfox
+family = Nightfox
+variant = Default
+appearance = dark
+accent = #63cdcf
+credit = nightfox
+source = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/extra/nightfox/nightfox.ghostty
+format = ghostty
+
+[nightfox-duskfox]
+name = Nightfox Duskfox
+family = Nightfox
+variant = Duskfox
+appearance = dark
+accent = #9ccfd8
+credit = nightfox
+source = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/extra/duskfox/duskfox.ghostty
+format = ghostty
+
+[nightfox-nordfox]
+name = Nightfox Nordfox
+family = Nightfox
+variant = Nordfox
+appearance = dark
+accent = #88c0d0
+credit = nightfox
+source = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/extra/nordfox/nordfox.ghostty
+format = ghostty
+
+[nightfox-terafox]
+name = Nightfox Terafox
+family = Nightfox
+variant = Terafox
+appearance = dark
+accent = #a1cdd8
+credit = nightfox
+source = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/extra/terafox/terafox.ghostty
+format = ghostty
+
+[noctis-default]
+name = Noctis
+family = Noctis
+variant = Default
+appearance = dark
+accent = #40d4e7
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/noctis.json
+format = vscode
+
+[noctis-azureus]
+name = Noctis Azureus
+family = Noctis
+variant = Azureus
+appearance = dark
+accent = #49ace9
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/azureus.json
+format = vscode
+
+[noctis-bordo]
+name = Noctis Bordo
+family = Noctis
+variant = Bordo
+appearance = dark
+accent = #f18eb0
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/bordo.json
+format = vscode
+
+[noctis-minimus]
+name = Noctis Minimus
+family = Noctis
+variant = Minimus
+appearance = dark
+accent = #5998c0
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/minimus.json
+format = vscode
+
+[nord-default]
+name = Nord
+family = Nord
+variant = Default
+appearance = dark
+accent = #88c0d0
+credit = nord
+source = https://raw.githubusercontent.com/nordtheme/alacritty/9949642f3903e8fcb62bfc03f09410e3d78440c2/src/nord.yaml
+format = alacritty
+
+[nordic-default]
+name = Nordic
+family = Nordic
+variant = Default
+appearance = dark
+accent = #ebcb8b
+credit = nordic
+source = https://raw.githubusercontent.com/AlexvZyl/nordic.nvim/d17a2f73689f47359025804a41b9a9451acf5286/platforms/kitty/nordic.conf
+format = kitty
+
+[one-dark]
+name = One Dark
+family = One
+variant = Dark
+appearance = dark
+accent = #61afef
+credit = one
+source = https://raw.githubusercontent.com/mbadolato/iTerm2-Color-Schemes/812b65b2054134e6f359d997cc0149f211ac1ef4/ghostty/Atom%20One%20Dark
+format = ghostty
+
+[one-half-dark]
+name = One Half Dark
+family = One Half
+variant = Dark
+appearance = dark
+accent = #98c379
+credit = one-half
+source = https://raw.githubusercontent.com/sonph/onehalf/75eb2e97acd74660779fed8380989ee7891eec56/iterm/OneHalfDark.itermcolors
+format = iterm
+
+[panda-default]
+name = Panda
+family = Panda
+variant = Default
+appearance = dark
+accent = #19f9d8
+credit = panda
+source = https://raw.githubusercontent.com/siamak/hyperterm-panda/e61960eb096a19b47b524d0e0932040b43fdb04d/index.js
+format = inline
+background = #292a2b
+foreground = #e6e6e6
+cursor = #e6e6e6
+palette = #292a2b #ff2c6d #19f9d8 #ffb86c #45a9f9 #ff75b5 #6fc1ff #e6e6e6 #676b79 #ff2c6d #19f9d8 #ffcc95 #6fc1ff #ff9ac1 #6fc1ff #ffffff
+
+[posterpole-default]
+name = Posterpole
+family = Posterpole
+variant = Default
+appearance = dark
+accent = #778c73
+credit = posterpole
+source = https://raw.githubusercontent.com/posterpole/alacritty/cad2de1a31ab81145526cab78bc22dcfdcb2fe7e/posterpole.toml
+format = alacritty
+
+[posterpole-gray]
+name = Posterpole Gray
+family = Posterpole
+variant = Gray
+appearance = dark
+accent = #778c73
+credit = posterpole
+source = https://raw.githubusercontent.com/posterpole/alacritty/cad2de1a31ab81145526cab78bc22dcfdcb2fe7e/posterpole_gray.toml
+format = alacritty
+
+[rose-pine-default]
+name = Rosé Pine
+family = Rosé Pine
+variant = Default
+appearance = dark
+accent = #e0def4
+credit = rose-pine
+source = https://raw.githubusercontent.com/rose-pine/ghostty/0ed1d24ea1baba810dd3381eeee4648b1edb3720/dist/rose-pine
+format = ghostty
+
+[rose-pine-moon]
+name = Rosé Pine Moon
+family = Rosé Pine
+variant = Moon
+appearance = dark
+accent = #e0def4
+credit = rose-pine
+source = https://raw.githubusercontent.com/rose-pine/ghostty/0ed1d24ea1baba810dd3381eeee4648b1edb3720/dist/rose-pine-moon
+format = ghostty
+
+[seoul256-dark]
+name = Seoul256 Dark
+family = Seoul256
+variant = Dark
+appearance = dark
+accent = #d8af5f
+credit = seoul256
+source = https://raw.githubusercontent.com/junegunn/seoul256.vim/0357ff3e44faab66c98bc98dfc89c834e37012da/iterm2/seoul256.itermcolors
+format = iterm
+
+[shades-of-purple-default]
+name = Shades of Purple
+family = Shades of Purple
+variant = Default
+appearance = dark
+accent = #fad000
+credit = shades-of-purple
+source = https://raw.githubusercontent.com/ahmadawais/shades-of-purple-vscode/c948e18de2385fda2ce3a6d458383ae00a84cf88/themes/shades-of-purple-color-theme.json
+format = vscode
+cursor-text = #1e1e3f
+why = its cursor and the text under it are one colour, which hides the letter the cursor is on; the text takes the ground
+
+[shades-of-purple-super-dark]
+name = Shades of Purple Super Dark
+family = Shades of Purple
+variant = Super Dark
+appearance = dark
+accent = #fad000
+credit = shades-of-purple
+source = https://raw.githubusercontent.com/ahmadawais/shades-of-purple-vscode/c948e18de2385fda2ce3a6d458383ae00a84cf88/themes/shades-of-purple-color-theme-super-dark.json
+format = vscode
+cursor-text = #15152b
+why = its cursor and the text under it are one colour, which hides the letter the cursor is on; the text takes the ground
+
+[solarized-dark]
+name = Solarized Dark
+family = Solarized
+variant = Dark
+appearance = dark
+accent = #b58900
+credit = solarized
+source = https://raw.githubusercontent.com/altercation/solarized/62f656a02f93c5190a8753159e34b385588d5ff3/xresources/solarized
+format = xresources
+
+[sonokai-default]
+name = Sonokai
+family = Sonokai
+variant = Default
+appearance = dark
+accent = #e7c664
+credit = sonokai
+source = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/autoload/sonokai.vim
+format = inline
+background = #2c2e34
+foreground = #e2e2e3
+palette = #181819 #fc5d7c #9ed072 #e7c664 #76cce0 #b39df3 #f39660 #e2e2e3 #7f8490 #fc5d7c #9ed072 #e7c664 #76cce0 #b39df3 #f39660 #e2e2e3
+
+[sonokai-atlantis]
+name = Sonokai Atlantis
+family = Sonokai
+variant = Atlantis
+appearance = dark
+accent = #eacb64
+credit = sonokai
+source = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/autoload/sonokai.vim
+format = inline
+background = #2a2f38
+foreground = #e1e3e4
+palette = #181a1c #ff6578 #9dd274 #eacb64 #72cce8 #ba9cf3 #f69c5e #e1e3e4 #828a9a #ff6578 #9dd274 #eacb64 #72cce8 #ba9cf3 #f69c5e #e1e3e4
+
+[sonokai-andromeda]
+name = Sonokai Andromeda
+family = Sonokai
+variant = Andromeda
+appearance = dark
+accent = #edc763
+credit = sonokai
+source = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/autoload/sonokai.vim
+format = inline
+background = #2b2d3a
+foreground = #e1e3e4
+palette = #181a1c #fb617e #9ed06c #edc763 #6dcae8 #bb97ee #f89860 #e1e3e4 #7e8294 #fb617e #9ed06c #edc763 #6dcae8 #bb97ee #f89860 #e1e3e4
+
+[sonokai-shusia]
+name = Sonokai Shusia
+family = Sonokai
+variant = Shusia
+appearance = dark
+accent = #e5c463
+credit = sonokai
+source = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/autoload/sonokai.vim
+format = inline
+background = #2d2a2e
+foreground = #e3e1e4
+palette = #1a181a #f85e84 #9ecd6f #e5c463 #7accd7 #ab9df2 #ef9062 #e3e1e4 #848089 #f85e84 #9ecd6f #e5c463 #7accd7 #ab9df2 #ef9062 #e3e1e4
+
+[sonokai-maia]
+name = Sonokai Maia
+family = Sonokai
+variant = Maia
+appearance = dark
+accent = #e3d367
+credit = sonokai
+source = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/autoload/sonokai.vim
+format = inline
+background = #273136
+foreground = #e1e2e3
+palette = #1c1e1f #f76c7c #9cd57b #e3d367 #78cee9 #baa0f8 #f3a96a #e1e2e3 #82878b #f76c7c #9cd57b #e3d367 #78cee9 #baa0f8 #f3a96a #e1e2e3
+
+[sonokai-espresso]
+name = Sonokai Espresso
+family = Sonokai
+variant = Espresso
+appearance = dark
+accent = #f0c66f
+credit = sonokai
+source = https://raw.githubusercontent.com/sainnhe/sonokai/87b181cdf2041bf996d74eb392307bd1b631cdbf/autoload/sonokai.vim
+format = inline
+background = #312c2b
+foreground = #e4e3e1
+palette = #1f1e1c #f86882 #a6cd77 #f0c66f #81d0c9 #9fa0e1 #f08d71 #e4e3e1 #90817b #f86882 #a6cd77 #f0c66f #81d0c9 #9fa0e1 #f08d71 #e4e3e1
+
+[srcery-default]
+name = Srcery
+family = Srcery
+variant = Default
+appearance = dark
+accent = #fbb829
+credit = srcery
+source = https://raw.githubusercontent.com/srcery-colors/srcery-terminal/d1ef18fbd4ae8a510bd4bd3662a92c6c3aa6db45/ghostty/srcery
+format = ghostty
+
+[tender-default]
+name = Tender
+family = Tender
+variant = Default
+appearance = dark
+accent = #ffc24b
+credit = tender
+source = https://raw.githubusercontent.com/jacoborus/tender.vim/b66dc330aff998dff9d44459d84bc1c5f4304fcc/colors/tender.vim
+format = inline
+background = #282828
+foreground = #eeeeee
+palette = #282828 #f43753 #c9d05c #ffc24b #b3deef #d3b987 #73cef4 #eeeeee #1d1d1d #f43753 #c9d05c #ffc24b #b3deef #d3b987 #73cef4 #ffffff
+
+[tokyo-night-default]
+name = Tokyo Night
+family = Tokyo Night
+variant = Default
+appearance = dark
+accent = #7aa2f7
+credit = tokyo-night
+source = https://raw.githubusercontent.com/folke/tokyonight.nvim/590951094a8f0b422b17c45788500fd719de86aa/extras/kitty/tokyonight_night.conf
+format = kitty
+
+[tokyo-night-storm]
+name = Tokyo Night Storm
+family = Tokyo Night
+variant = Storm
+appearance = dark
+accent = #7aa2f7
+credit = tokyo-night
+source = https://raw.githubusercontent.com/folke/tokyonight.nvim/590951094a8f0b422b17c45788500fd719de86aa/extras/kitty/tokyonight_storm.conf
+format = kitty
+
+[tokyo-night-moon]
+name = Tokyo Night Moon
+family = Tokyo Night
+variant = Moon
+appearance = dark
+accent = #82aaff
+credit = tokyo-night
+source = https://raw.githubusercontent.com/folke/tokyonight.nvim/590951094a8f0b422b17c45788500fd719de86aa/extras/kitty/tokyonight_moon.conf
+format = kitty
+
+[tomorrow-night]
+name = Tomorrow Night
+family = Tomorrow
+variant = Night
+appearance = dark
+accent = #f0c674
+credit = tomorrow
+source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrowNight
+format = xresources
+
+[tomorrow-night-eighties]
+name = Tomorrow Night Eighties
+family = Tomorrow
+variant = Night Eighties
+appearance = dark
+accent = #ffcc66
+credit = tomorrow
+source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrowNightEighties
+format = xresources
+
+[tomorrow-night-blue]
+name = Tomorrow Night Blue
+family = Tomorrow
+variant = Night Blue
+appearance = dark
+accent = #ffeead
+credit = tomorrow
+source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrowNightBlue
+format = xresources
+
+[tomorrow-night-bright]
+name = Tomorrow Night Bright
+family = Tomorrow
+variant = Night Bright
+appearance = dark
+accent = #e7c547
+credit = tomorrow
+source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrowNightBright
+format = xresources
+
+[zenbones-zenwritten-dark]
+name = Zenbones Zenwritten Dark
+family = Zenbones
+variant = Zenwritten Dark
+appearance = dark
+accent = #b77e64
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/zenwritten_dark
+format = ghostty
+
+[zenbones-neobones-dark]
+name = Zenbones Neobones Dark
+family = Zenbones
+variant = Neobones Dark
+appearance = dark
+accent = #b77e64
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/neobones_dark
+format = ghostty
+
+[zenbones-rosebones-dark]
+name = Zenbones Rosebones Dark
+family = Zenbones
+variant = Rosebones Dark
+appearance = dark
+accent = #f6c074
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/rosebones_dark
+format = ghostty
+
+[zenbones-forestbones-dark]
+name = Zenbones Forestbones Dark
+family = Zenbones
+variant = Forestbones Dark
+appearance = dark
+accent = #ddbd7f
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/forestbones_dark
+format = ghostty
+
+[ayu-light]
+name = Ayu Light
+family = Ayu
+variant = Light
+appearance = light
+accent = #ffaa33
+credit = ayu
+source = https://raw.githubusercontent.com/ayu-theme/vscode-ayu/29e8a12959371f31adbf9edbbb942711d672ddaf/ayu-light.json
+format = vscode
+
+[catppuccin-latte]
+name = Catppuccin Latte
+family = Catppuccin
+variant = Latte
+appearance = light
+accent = #7287fd
+credit = catppuccin
+source = https://raw.githubusercontent.com/catppuccin/ghostty/92b40c1137b647bdc21f999c098d19d3f59a0227/themes/catppuccin-latte.conf
+format = ghostty
+
+[everforest-light]
+name = Everforest Light
+family = Everforest
+variant = Light
+appearance = light
+accent = #35a77c
+credit = everforest
+source = https://raw.githubusercontent.com/sainnhe/everforest/755cfac99d7390ca5c23de120a5145267e73f496/autoload/everforest.vim
+format = inline
+background = #fdf6e3
+foreground = #5c6a72
+palette = #5c6a72 #f85552 #8da101 #dfa000 #3a94c5 #df69ba #35a77c #939f91 #5c6a72 #f85552 #8da101 #dfa000 #3a94c5 #df69ba #35a77c #f4f0d9
+
+[github-light]
+name = GitHub Light
+family = GitHub
+variant = Light
+appearance = light
+accent = #fd8c73
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_light_default.yml
+format = alacritty
+
+[github-light-high-contrast]
+name = GitHub Light High Contrast
+family = GitHub
+variant = Light High Contrast
+appearance = light
+accent = #ef5b48
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_light_high_contrast.yml
+format = alacritty
+
+[github-light-colorblind]
+name = GitHub Light Colorblind
+family = GitHub
+variant = Light Colorblind
+appearance = light
+accent = #fd8c73
+credit = github
+source = https://raw.githubusercontent.com/projekt0n/github-theme-contrib/a1c07099528be70b6273b13e2a19d5d2c3ce4661/themes/alacritty/github_light_colorblind.yml
+format = alacritty
+
+[github-light-legacy]
+name = GitHub Light (Legacy)
+family = GitHub
+variant = Light (Legacy)
+appearance = light
+accent = #f9826c
+credit = github-primer
+source = https://raw.githubusercontent.com/primer/github-vscode-theme/62134a7423a0931648708f7062412128fd9fc097/themes/light.json
+format = vscode
+
+[gruvbox-light]
+name = Gruvbox Light
+family = Gruvbox
+variant = Light
+appearance = light
+accent = #d65d0e
+credit = gruvbox
+source = https://raw.githubusercontent.com/morhetz/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim
+format = inline
+background = #fbf1c7
+foreground = #3c3836
+palette = #fbf1c7 #cc241d #98971a #d79921 #458588 #b16286 #689d6a #7c6f64 #928374 #9d0006 #79740e #b57614 #076678 #8f3f71 #427b58 #3c3836
+
+[gruvbox-light-hard-contrast]
+name = Gruvbox Light Hard Contrast
+family = Gruvbox
+variant = Light Hard Contrast
+appearance = light
+accent = #d65d0e
+credit = gruvbox
+source = https://raw.githubusercontent.com/morhetz/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim
+format = inline
+background = #f9f5d7
+foreground = #3c3836
+palette = #f9f5d7 #cc241d #98971a #d79921 #458588 #b16286 #689d6a #7c6f64 #928374 #9d0006 #79740e #b57614 #076678 #8f3f71 #427b58 #3c3836
+
+[gruvbox-light-soft-contrast]
+name = Gruvbox Light Soft Contrast
+family = Gruvbox
+variant = Light Soft Contrast
+appearance = light
+accent = #af3a03
+credit = gruvbox
+source = https://raw.githubusercontent.com/morhetz/gruvbox/ef8864bb42bf244f0295d1c5a403b27e3d139695/colors/gruvbox.vim
+format = inline
+background = #f2e5bc
+foreground = #3c3836
+palette = #f2e5bc #cc241d #98971a #d79921 #458588 #b16286 #689d6a #7c6f64 #928374 #9d0006 #79740e #b57614 #076678 #8f3f71 #427b58 #3c3836
+
+[iceberg-light]
+name = Iceberg Light
+family = Iceberg
+variant = Light
+appearance = light
+accent = #3f83a6
+credit = iceberg
+source = https://raw.githubusercontent.com/cocopon/iceberg.vim/23835d5ed696436f716cbfdb56a93a7850fe3b18/colors/iceberg.vim
+format = inline
+background = #e8e9ec
+foreground = #33374c
+palette = #dcdfe7 #cc517a #668e3d #c57339 #2d539e #7759b4 #3f83a6 #33374c #8389a3 #cc3768 #598030 #b6662d #22478e #6845ad #327698 #262a3f
+
+[kanagawa-lotus]
+name = Kanagawa Lotus
+family = Kanagawa
+variant = Lotus
+appearance = light
+accent = #545464
+credit = kanagawa
+source = https://raw.githubusercontent.com/rebelot/kanagawa.nvim/bb85e4bfc8d89b0e62c8fa53ccdd13d12e2f77b3/extras/ghostty/kanagawa-lotus
+format = ghostty
+
+[night-owl-light]
+name = Night Owl Light
+family = Night Owl
+variant = Light
+appearance = light
+accent = #2aa298
+credit = night-owl
+source = https://raw.githubusercontent.com/sdras/night-owl-vscode-theme/cc291eba7976b20d7c66bde6883c27b902196b07/themes/Night%20Owl-Light-color-theme.json
+format = vscode
+
+[nightfox-dayfox]
+name = Nightfox Dayfox
+family = Nightfox
+variant = Dayfox
+appearance = light
+accent = #287980
+credit = nightfox
+source = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/extra/dayfox/dayfox.ghostty
+format = ghostty
+
+[nightfox-dawnfox]
+name = Nightfox Dawnfox
+family = Nightfox
+variant = Dawnfox
+appearance = light
+accent = #56949f
+credit = nightfox
+source = https://raw.githubusercontent.com/EdenEast/nightfox.nvim/4dacd3f0185a2227bdf3b6c0975a8f0bf87cac9a/extra/dawnfox/dawnfox.ghostty
+format = ghostty
+
+[noctis-lux]
+name = Noctis Lux
+family = Noctis
+variant = Lux
+appearance = light
+accent = #00c6e0
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/lux.json
+format = vscode
+
+[noctis-lilac]
+name = Noctis Lilac
+family = Noctis
+variant = Lilac
+appearance = light
+accent = #00c6e0
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/lilac.json
+format = vscode
+
+[noctis-hibernus]
+name = Noctis Hibernus
+family = Noctis
+variant = Hibernus
+appearance = light
+accent = #00c6e0
+credit = noctis
+source = https://raw.githubusercontent.com/liviuschera/noctis/4a82370b2c064e36726c23e94f27ed3782bd6ecd/themes/hibernus.json
+format = vscode
+
+[one-light]
+name = One Light
+family = One
+variant = Light
+appearance = light
+accent = #2f5af3
+credit = one
+source = https://raw.githubusercontent.com/mbadolato/iTerm2-Color-Schemes/812b65b2054134e6f359d997cc0149f211ac1ef4/ghostty/Atom%20One%20Light
+format = ghostty
+
+[one-half-light]
+name = One Half Light
+family = One Half
+variant = Light
+appearance = light
+accent = #50a14f
+credit = one-half
+source = https://raw.githubusercontent.com/sonph/onehalf/75eb2e97acd74660779fed8380989ee7891eec56/iterm/OneHalfLight.itermcolors
+format = iterm
+
+[rose-pine-dawn]
+name = Rosé Pine Dawn
+family = Rosé Pine
+variant = Dawn
+appearance = light
+accent = #575279
+credit = rose-pine
+source = https://raw.githubusercontent.com/rose-pine/ghostty/0ed1d24ea1baba810dd3381eeee4648b1edb3720/dist/rose-pine-dawn
+format = ghostty
+
+[seoul256-light]
+name = Seoul256 Light
+family = Seoul256
+variant = Light
+appearance = light
+accent = #5f885f
+credit = seoul256
+source = https://raw.githubusercontent.com/junegunn/seoul256.vim/0357ff3e44faab66c98bc98dfc89c834e37012da/iterm2/seoul256-light.itermcolors
+format = iterm
+
+[solarized-light]
+name = Solarized Light
+family = Solarized
+variant = Light
+appearance = light
+accent = #2aa198
+credit = solarized
+source = https://raw.githubusercontent.com/altercation/solarized/62f656a02f93c5190a8753159e34b385588d5ff3/xresources/solarized
+format = xresources
+scheme = Light
+
+[tokyo-night-day]
+name = Tokyo Night Day
+family = Tokyo Night
+variant = Day
+appearance = light
+accent = #2e7de9
+credit = tokyo-night
+source = https://raw.githubusercontent.com/folke/tokyonight.nvim/590951094a8f0b422b17c45788500fd719de86aa/extras/kitty/tokyonight_day.conf
+format = kitty
+
+[tomorrow-default]
+name = Tomorrow
+family = Tomorrow
+variant = Default
+appearance = light
+accent = #eab700
+credit = tomorrow
+source = https://raw.githubusercontent.com/chriskempson/tomorrow-theme/ccf6666d888198d341b26b3a99d0bc96500ad503/Xdefaults/XresourceTomorrow
+format = xresources
+
+[zenbones-zenwritten-light]
+name = Zenbones Zenwritten Light
+family = Zenbones
+variant = Zenwritten Light
+appearance = light
+accent = #944927
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/zenwritten_light
+format = ghostty
+
+[zenbones-neobones-light]
+name = Zenbones Neobones Light
+family = Zenbones
+variant = Neobones Light
+appearance = light
+accent = #944927
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/neobones_light
+format = ghostty
+
+[zenbones-vimbones]
+name = Zenbones Vimbones
+family = Zenbones
+variant = Vimbones
+appearance = light
+accent = #944927
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/vimbones
+format = ghostty
+
+[zenbones-rosebones-light]
+name = Zenbones Rosebones Light
+family = Zenbones
+variant = Rosebones Light
+appearance = light
+accent = #ec9d33
+credit = zenbones
+source = https://raw.githubusercontent.com/zenbones-theme/zenbones.nvim/8304d8df9b823ff11e103afa62f38c39f534abe6/extras/ghostty/rosebones_light
+format = ghostty

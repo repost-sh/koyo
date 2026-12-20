@@ -2,6 +2,7 @@
 //! tab's left, and the page picked beside them. Each page lives in a module of its own.
 
 mod about;
+mod acknowledgements;
 mod accounts;
 mod agent_desktop;
 mod appearance;
@@ -62,7 +63,7 @@ const PAGE_GROUPS: [(&str, &[SettingsPage]); 2] = [
             SettingsPage::RemoteAccess,
         ],
     ),
-    ("Koyo", &[SettingsPage::About]),
+    ("Koyo", &[SettingsPage::About, SettingsPage::Acknowledgements]),
 ];
 
 impl SettingsPage {
@@ -79,6 +80,7 @@ impl SettingsPage {
             SettingsPage::Devices => "Devices",
             SettingsPage::RemoteAccess => "Remote access",
             SettingsPage::About => "About",
+            SettingsPage::Acknowledgements => "Acknowledgements",
         }
     }
 
@@ -95,6 +97,7 @@ impl SettingsPage {
             SettingsPage::Devices => IconName::Smartphone,
             SettingsPage::RemoteAccess => IconName::Network,
             SettingsPage::About => IconName::Info,
+            SettingsPage::Acknowledgements => IconName::FileText,
         }
     }
 
@@ -111,6 +114,7 @@ impl SettingsPage {
             SettingsPage::Devices => devices::sections(cx),
             SettingsPage::RemoteAccess => remote_access::sections(cx),
             SettingsPage::About => about::sections(cx),
+            SettingsPage::Acknowledgements => acknowledgements::sections(cx),
         }
     }
 
@@ -227,6 +231,7 @@ mod tests {
             SettingsPage::Devices,
             SettingsPage::RemoteAccess,
             SettingsPage::About,
+            SettingsPage::Acknowledgements,
         ] {
             assert_eq!(listed.iter().filter(|&&&listed| listed == page).count(), 1);
         }
