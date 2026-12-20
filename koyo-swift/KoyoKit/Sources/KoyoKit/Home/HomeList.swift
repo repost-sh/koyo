@@ -48,7 +48,7 @@ struct HomeList: View {
             SystemBarBlur()
                 .ignoresSafeArea()
         }
-        .background(palette.canvas)
+        .background(palette.rail)
         .contentShape(.rect)
         .simultaneousGesture(
             TapGesture().onEnded { navigator.blurSearch() },

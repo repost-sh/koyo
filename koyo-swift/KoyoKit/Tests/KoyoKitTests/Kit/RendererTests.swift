@@ -38,7 +38,8 @@ struct RendererTests {
             frame,
             into: target,
             on: buffer,
-            selection: SelectionLook(ground: .zero, text: nil)
+            selection: SelectionLook(ground: .zero, text: nil),
+            cursor: .off
         )
         buffer.commit()
         buffer.waitUntilCompleted()

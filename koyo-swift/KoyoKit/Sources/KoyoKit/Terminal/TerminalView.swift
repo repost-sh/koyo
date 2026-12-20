@@ -290,6 +290,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         if became {
             input.keyboard(true, in: self)
             session.lead()
+            keys(true)
         }
         return became
     }
@@ -297,7 +298,10 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     @discardableResult
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { input.keyboard(false, in: self) }
+        if resigned {
+            input.keyboard(false, in: self)
+            keys(false)
+        }
         return resigned
     }
 
@@ -311,10 +315,12 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     var keyboardType: UIKeyboardType = .asciiCapable
 
     func insertText(_ text: String) {
+        typed()
         input.press(.character(text))
     }
 
     func deleteBackward() {
+        typed()
         input.press(.named(.backspace))
     }
 
@@ -331,6 +337,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         var unhandled: Set<UIPress> = []
         for press in presses {
             if let key = press.key, let (pressed, modifiers) = KeyPress.hardware(key) {
+                typed()
                 input.press(pressed, with: modifiers)
             } else {
                 unhandled.insert(press)

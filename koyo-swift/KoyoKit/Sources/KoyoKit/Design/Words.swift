@@ -23,6 +23,10 @@ enum Words {
     static let devices = "Your devices"
     static let offline = "Offline"
     static let reconnecting = "Reconnecting"
+    /// What the home's pill says aloud while this phone calls `hosts` again: their names.
+    static func reconnecting(to hosts: [Device]) -> String {
+        "Reconnecting to \(hosts.map(\.name).formatted(.list(type: .and)))"
+    }
     static let connected = "Connected"
     static let thisPhone = "This iPhone"
     static let remove = "Remove"
@@ -307,6 +311,15 @@ enum Words {
     /// connected.
     static func named(_ host: Device) -> String {
         beside(host).map { "\(host.name), \($0)" } ?? host.name
+    }
+
+    /// How a host out of reach stands beside its name: offline, or set up again; nothing while
+    /// it's connected or being called again, which the home's pill says (`ReconnectingPill`).
+    static func outOfReach(_ host: Device) -> String? {
+        switch host.state {
+        case .offline, .setUpAgain: state(of: host)
+        case .connected, .thisDevice, .notAHost, .reconnecting: nil
+        }
     }
 
     /// What a host says beside its name: how it stands, and nothing when it's connected.

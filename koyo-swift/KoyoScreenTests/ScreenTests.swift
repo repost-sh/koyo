@@ -24,6 +24,13 @@ struct ScreenTests {
         try await Screen.check("home", HomeView(phone: phone).environment(phone))
     }
 
+    /// The home while the phone calls its host again: one pill at its top says so, and no line
+    /// under each repository.
+    @Test func homeReconnecting() async throws {
+        let phone = Given.phone(taking: try Given.home() + [try Given.reconnecting()])
+        try await Screen.check("home-reconnecting", HomeView(phone: phone).environment(phone))
+    }
+
     @Test func devices() async throws {
         let phone = Given.phone(taking: [try Given.pool()])
         try await Screen.check("devices", NavigationStack { DevicesView() }.environment(phone))

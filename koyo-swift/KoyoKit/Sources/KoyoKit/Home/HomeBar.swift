@@ -3,7 +3,9 @@ import KoyoWire
 import SwiftUI
 
 /// The home's bar, floating at the bottom as Rex's does (`Metrics.Home`): Settings on a round glass
-/// button on the left; on the right search and the filter on one glass capsule. The filter keeps a
+/// button on the left; on the right search and the filter on one glass capsule; between them,
+/// while this phone calls a host again, a glass pill that says so, as Mail's bar says it's
+/// updating (`ReconnectingPill`). The filter keeps a
 /// kind of session, and the host shown: All Hosts, or one of the pool's, beside its badge; and
 /// offers Add Host. On the list paged by the Mac's spaces, a row over them of the spaces' marks, as
 /// the Mac's sidebar has them, on a capsule of glass, which a finger drags along to go between
@@ -56,6 +58,8 @@ struct HomeBar: View {
             }
             .accessibilityLabel(Words.settings)
             .accessibilityIdentifier("settings")
+            Spacer(minLength: 0)
+            ReconnectingPill()
             Spacer(minLength: 0)
             HStack(spacing: 0) {
                 Button {

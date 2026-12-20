@@ -9,13 +9,15 @@ import UIKit
 struct Palette: Hashable {
     /// What a screen is drawn on.
     let canvas: Color
+    /// What the home's list of spaces stands on, as the Mac's sidebar stands on its rail.
+    let rail: Color
     /// What a chat is drawn on, and its tables' odd rows.
     let chat: Color
     /// The card code is shown on: the theme's terminal ground.
     let terminalCard: Color
     /// The person's message in a chat, and code inline.
     let bubble: Color
-    /// A card raised over the canvas, holding rows.
+    /// A card raised over the canvas or the rail, holding rows.
     let card: Color
     /// The line between a card's rows, and around what's raised.
     let hairline: Color
@@ -59,6 +61,7 @@ extension Palette {
         let toward = { (amount: Double) in ui.card.mixed(with: ui.text, amount).color }
         self.init(
             canvas: ui.canvas.color,
+            rail: ui.rail.color,
             chat: ui.canvas.color,
             terminalCard: scheme.colors.background.color,
             bubble: ui.wash.color,
@@ -89,6 +92,7 @@ extension Palette {
     /// The system's colours, which a screen stands in only before the core gives a theme.
     static let system = Palette(
         canvas: Color(uiColor: .systemGroupedBackground),
+        rail: Color(uiColor: .systemGroupedBackground),
         chat: Color(uiColor: .systemBackground),
         terminalCard: Color(uiColor: .secondarySystemBackground),
         bubble: Color(uiColor: .tertiarySystemFill),

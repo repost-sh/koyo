@@ -44,6 +44,9 @@ enum Given {
         ]
     }
 
+    /// The pool as the phone says it while it calls the scratch host again, its gateway gone.
+    static func reconnecting() throws -> Update { try read(Update.self, "state-reconnecting") }
+
     /// The scratch host, as its projects' worktrees name it.
     static func macbook() throws -> DeviceKey {
         guard case .projects(let projects) = try read(Update.self, "update-projects"),

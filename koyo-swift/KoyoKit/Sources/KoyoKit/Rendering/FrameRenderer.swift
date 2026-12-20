@@ -5,7 +5,8 @@ import UIKit
 /// Draws a terminal's frame on the GPU, as the Mac and Ghostty draw theirs: each cell an instance,
 /// its background, its glyph from the font's atlas (box drawing, blocks and Powerline as the
 /// core's sprites, so they meet across cells), its underline in its style, strikethrough and
-/// overline, then the selection and the cursor. A row's instances are kept until its stamp moves,
+/// overline, then the selection and the cursor (`CursorLook`), the glyph under a block cursor drawn
+/// over it in the frame's ground, as the Mac draws it. A row's instances are kept until its stamp moves,
 /// so a frame that changed one row builds one row. Instances are in the grid's pixels, which are
 /// the drawable's. They go to the GPU in one buffer a frame, from a ring of them (`InstanceRing`).
 @MainActor
@@ -55,10 +56,11 @@ final class FrameRenderer {
         _ frame: TerminalFrame,
         into target: any MTLTexture,
         on buffer: any MTLCommandBuffer,
-        selection: SelectionLook
+        selection: SelectionLook,
+        cursor look: CursorLook
     ) {
         build(frame, selection: selection)
-        let cursor = cursor(frame)
+        let cursor = cursor(frame, look)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
@@ -66,7 +68,7 @@ final class FrameRenderer {
         pass.colorAttachments[0].clearColor = frame.background.clear
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
-        let layout = Layout(rows, cursor: cursor.count)
+        let layout = Layout(rows, cursor: cursor)
         guard let instances = ring.take(layout.length, for: buffer) else { return }
         write(into: instances.contents(), layout, cursor: cursor)
         var uniforms = TerminalUniforms(
@@ -84,6 +86,12 @@ final class FrameRenderer {
             draw(layout.colored, pipeline: gpu.colored, encoder)
         }
         draw(layout.over, pipeline: gpu.rects, encoder)
+        encoder.setFragmentTexture(atlas.mask.texture, index: 0)
+        draw(layout.onCursor, pipeline: gpu.glyphs, encoder)
+        if let colors = atlas.colors {
+            encoder.setFragmentTexture(colors.texture, index: 0)
+            draw(layout.coloredOnCursor, pipeline: gpu.colored, encoder)
+        }
     }
 
     /// Where each kind of instance sits in a frame's buffer, in turn: its first byte and how
@@ -94,9 +102,12 @@ final class FrameRenderer {
         let glyphs: Span
         let colored: Span
         let over: Span
+        /// The glyph under a block cursor, drawn over it.
+        let onCursor: Span
+        let coloredOnCursor: Span
         let length: Int
 
-        init(_ rows: [Built], cursor: Int) {
+        init(_ rows: [Built], cursor: Built) {
             let rect = MemoryLayout<RectInstance>.stride
             let glyph = MemoryLayout<GlyphInstance>.stride
             let aligned = { (bytes: Int) in (bytes + 255) / 256 * 256 }
@@ -108,15 +119,18 @@ final class FrameRenderer {
             )
             over = (
                 aligned(colored.offset + colored.instances * glyph),
-                rows.reduce(cursor) { $0 + $1.over.count }
+                rows.reduce(cursor.over.count) { $0 + $1.over.count }
             )
-            length = over.offset + over.instances * rect
+            onCursor = (aligned(over.offset + over.instances * rect), cursor.glyphs.count)
+            coloredOnCursor = (
+                aligned(onCursor.offset + onCursor.instances * glyph), cursor.colored.count
+            )
+            length = coloredOnCursor.offset + coloredOnCursor.instances * glyph
         }
     }
 
     /// Writes every row's instances, then the cursor's, where `layout` puts them in `base`.
-    private func write(into base: UnsafeMutableRawPointer, _ layout: Layout, cursor: [RectInstance])
-    {
+    private func write(into base: UnsafeMutableRawPointer, _ layout: Layout, cursor: Built) {
         var under = base + layout.under.offset
         var glyphs = base + layout.glyphs.offset
         var colored = base + layout.colored.offset
@@ -127,7 +141,9 @@ final class FrameRenderer {
             colored = Self.copy(row.colored, to: colored)
             over = Self.copy(row.over, to: over)
         }
-        _ = Self.copy(cursor, to: over)
+        _ = Self.copy(cursor.over, to: over)
+        _ = Self.copy(cursor.glyphs, to: base + layout.onCursor.offset)
+        _ = Self.copy(cursor.colored, to: base + layout.coloredOnCursor.offset)
     }
 
     /// Copies `instances` to `at`; where the next go.
@@ -221,33 +237,43 @@ final class FrameRenderer {
         color: SIMD4<UInt8>,
         into built: inout Built
     ) {
-        let width = Float(atlas.metrics.widthPx)
-        let bold = run.attributes.contains(.bold)
-        let italic = run.attributes.contains(.italic)
-        for (offset, cell) in run.cells.enumerated() where !cell.text.isEmpty && cell.text != " " {
-            let key = GlyphAtlas.Key(
-                text: cell.text,
-                bold: bold,
-                italic: italic,
-                cells: cell.wide ? 2 : 1
-            )
-            let entry = atlas.entry(key)
-            guard entry.texels.width > 0 else { continue }
-            let x = Float(run.first + offset) * width + Float(entry.offset.x)
-            let y = top + Float(entry.offset.y)
-            let texels = entry.texels
-            let glyph = GlyphInstance(
-                frame: SIMD4(x, y, Float(texels.width), Float(texels.height)),
-                atlas: SIMD4(
-                    Float(texels.minX),
-                    Float(texels.minY),
-                    Float(texels.width),
-                    Float(texels.height)
-                ),
-                color: entry.colored ? SIMD4(255, 255, 255, color.w) : color
-            )
-            if entry.colored { built.colored.append(glyph) } else { built.glyphs.append(glyph) }
+        for offset in run.cells.indices {
+            glyph(of: run, at: offset, top: top, color: color, into: &built)
         }
+    }
+
+    /// The glyph of `run`'s cell at `offset`, in `color`, unless it's blank.
+    private func glyph(
+        of run: TerminalFrame.Run,
+        at offset: Int,
+        top: Float,
+        color: SIMD4<UInt8>,
+        into built: inout Built
+    ) {
+        let cell = run.cells[offset]
+        guard !cell.text.isEmpty, cell.text != " " else { return }
+        let key = GlyphAtlas.Key(
+            text: cell.text,
+            bold: run.attributes.contains(.bold),
+            italic: run.attributes.contains(.italic),
+            cells: cell.wide ? 2 : 1
+        )
+        let entry = atlas.entry(key)
+        let texels = entry.texels
+        guard texels.width > 0 else { return }
+        let x = Float(run.first + offset) * Float(atlas.metrics.widthPx) + Float(entry.offset.x)
+        let y = top + Float(entry.offset.y)
+        let glyph = GlyphInstance(
+            frame: SIMD4(x, y, Float(texels.width), Float(texels.height)),
+            atlas: SIMD4(
+                Float(texels.minX),
+                Float(texels.minY),
+                Float(texels.width),
+                Float(texels.height)
+            ),
+            color: entry.colored ? SIMD4(255, 255, 255, color.w) : color
+        )
+        if entry.colored { built.colored.append(glyph) } else { built.glyphs.append(glyph) }
     }
 
     /// The run's underline in its style, its strikethrough and its overline, as the Mac places
@@ -311,37 +337,66 @@ final class FrameRenderer {
         }
     }
 
-    /// The cursor in its shape: a block over the cell's text at six tenths, a bar, an underline,
-    /// or a hollow block.
-    private func cursor(_ frame: TerminalFrame) -> [RectInstance] {
-        guard let cursor = frame.cursor, cursor.visible else { return [] }
+    /// The cursor as `look` says, in the Mac's way: with the keys, in its shape, a block solid and
+    /// the glyph under it in the frame's ground, a bar or an underline; nothing while its blink is
+    /// off; without the keys, or as a program asks, a hollow block. As wide as a wide character.
+    private func cursor(_ frame: TerminalFrame, _ look: CursorLook) -> Built {
+        var built = Built(stamp: 0)
+        guard let cursor = frame.cursor, cursor.visible, look != .off else { return built }
         let metrics = atlas.metrics
         let (width, height) = (Float(metrics.widthPx), Float(metrics.heightPx))
         let (x, y) = (Float(cursor.col) * width, Float(cursor.row) * height)
-        let color = frame.cursorColor ?? frame.foreground
+        let under = cell(at: cursor, in: frame)
+        let wide = under.map { $0.run.cells[$0.offset].wide } ?? false
+        let across = wide ? width * 2 : width
+        let color = (frame.cursorColor ?? frame.foreground).rgba(255)
         let thick = max(1, (width / 6).rounded())
-        switch cursor.shape {
+        let shape: TerminalFrame.Cursor.Shape = look == .hollow ? .hollowBlock : cursor.shape
+        switch shape {
         case .block:
-            return [RectInstance(frame: SIMD4(x, y, width, height), color: color.rgba(153))]
+            built.over = [RectInstance(frame: SIMD4(x, y, across, height), color: color)]
+            if let under {
+                let ground = frame.background.rgba(255)
+                glyph(of: under.run, at: under.offset, top: y, color: ground, into: &built)
+            }
         case .bar:
-            return [RectInstance(frame: SIMD4(x, y, thick, height), color: color.rgba(255))]
+            built.over = [RectInstance(frame: SIMD4(x, y, thick, height), color: color)]
         case .underline:
-            return [
-                RectInstance(
-                    frame: SIMD4(x, y + height - thick, width, thick),
-                    color: color.rgba(255)
-                )
+            built.over = [
+                RectInstance(frame: SIMD4(x, y + height - thick, across, thick), color: color)
             ]
         case .hollowBlock:
             let edge = max(1, (thick / 2).rounded())
-            return [
-                SIMD4(x, y, width, edge),
-                SIMD4(x, y + height - edge, width, edge),
+            built.over = [
+                SIMD4(x, y, across, edge),
+                SIMD4(x, y + height - edge, across, edge),
                 SIMD4(x, y, edge, height),
-                SIMD4(x + width - edge, y, edge, height),
-            ].map { RectInstance(frame: $0, color: color.rgba(255)) }
+                SIMD4(x + across - edge, y, edge, height),
+            ].map { RectInstance(frame: $0, color: color) }
         }
+        return built
     }
+
+    /// The run and the place in it of the cell `cursor` is on, if a run holds it.
+    private func cell(
+        at cursor: TerminalFrame.Cursor,
+        in frame: TerminalFrame
+    ) -> (run: TerminalFrame.Run, offset: Int)? {
+        guard frame.lines.indices.contains(cursor.row) else { return nil }
+        for run in frame.lines[cursor.row].runs {
+            let offset = cursor.col - run.first
+            if run.cells.indices.contains(offset) { return (run, offset) }
+        }
+        return nil
+    }
+}
+
+/// How the cursor shows: in its shape while the terminal has the keys, gone while its blink is
+/// off, and a hollow block while the terminal doesn't have them, as the Mac shows it.
+enum CursorLook: Equatable {
+    case shown
+    case off
+    case hollow
 }
 
 /// How selected text is drawn: on the theme's selection ground, in its selected text's colour, as

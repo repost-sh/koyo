@@ -9,7 +9,8 @@ import UIKit
 /// display's refresh, the one gate they pass, so a keystroke's echo draws as soon as it comes;
 /// a new size or a new font once for all of them, at the display's next update. It clips to its
 /// bounds. Its own grid is drawn as it is, and one another device leads is fitted to its width in
-/// a font sized for that.
+/// a font sized for that. Its cursor shows as the Mac's does (`CursorLook`): in its shape while
+/// the terminal has the keys, blinking every 530 ms as a program asks, and hollow without them.
 @MainActor
 class TerminalCanvas: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
@@ -33,6 +34,13 @@ class TerminalCanvas: UIView {
     private var colors: ThemeColors?
     /// Snapshot of the inputs last presented so redundant `display(_:)` passes skip drawing twice.
     private var drawnState: DrawnState?
+    /// Whether the terminal has the keys, and whether its cursor's blink is on.
+    private var holdsKeys = false
+    private var cursorOn = true
+    /// Turns the cursor's blink while the terminal has the keys.
+    private var blink: Task<Void, Never>?
+    /// How long the cursor's blink stays on, and off, as the Mac's does.
+    private static let blinking = Duration.milliseconds(530)
 
     private struct DrawnState: Equatable {
         let frameID: UInt64?
@@ -40,6 +48,7 @@ class TerminalCanvas: UIView {
         let screen: CGFloat
         let pointSize: CGFloat
         let selection: SelectionLook
+        let cursor: CursorLook
     }
 
     /// The font size a grid led elsewhere was fitted at, and what it was fitted for.
@@ -103,6 +112,42 @@ class TerminalCanvas: UIView {
         }
     }
 
+    /// The terminal has the keys from now on, or no longer: its cursor shows in its shape, its
+    /// blink on, or hollow.
+    func keys(_ now: Bool) {
+        holdsKeys = now
+        cursorOn = true
+        blink?.cancel()
+        blink = now ? blinker() : nil
+        redraw()
+    }
+
+    /// Typing shows the cursor and starts its blink again.
+    func typed() {
+        guard holdsKeys else { return }
+        keys(true)
+    }
+
+    /// Turns the cursor's blink while the frame shown asks for one.
+    private func blinker() -> Task<Void, Never> {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.blinking)
+                guard let self, !Task.isCancelled else { return }
+                if shown?.cursor?.blinking == true {
+                    cursorOn.toggle()
+                    redraw()
+                }
+            }
+        }
+    }
+
+    /// How the cursor shows now.
+    private var cursorLook: CursorLook {
+        guard holdsKeys else { return .hollow }
+        return shown?.cursor?.blinking == true && !cursorOn ? .off : .shown
+    }
+
     /// Draws in a font `pointSize` from now on.
     func resize(pointSize: CGFloat) {
         guard pointSize != self.pointSize else { return }
@@ -147,7 +192,8 @@ class TerminalCanvas: UIView {
             bounds: bounds.size,
             screen: screen,
             pointSize: pointSize,
-            selection: selectionColor
+            selection: selectionColor,
+            cursor: cursorLook
         )
         if !needsDraw, state == drawnState { return }
         let drawable = CGSize(
@@ -175,7 +221,8 @@ class TerminalCanvas: UIView {
             frame,
             into: target.texture,
             on: buffer,
-            selection: selectionColor
+            selection: selectionColor,
+            cursor: state.cursor
         )
         TerminalSignposts.drawn(drawing)
         let (terminal, sequence) = (frame.terminal, frame.sequence)

@@ -5,8 +5,9 @@ import SwiftUI
 /// A repository's name as it heads its worktrees on the home's list: its name alone, where a
 /// host's glyph started, and its menu, which makes a chat or a terminal in any of its worktrees, on
 /// whichever host shown holds it, or a new worktree; under its name, each host shown that holds it
-/// and isn't connected, its name and how it stands, and what asking a host of it something last
-/// failed with. A tap on its name folds its worktrees away and brings them back, a chevron after
+/// and is out of reach, its name and how it stands, and what asking a host of it something last
+/// failed with. A host being called again is said once for the whole list, by the pill in the
+/// home's bar (`ReconnectingPill`). A tap on its name folds its worktrees away and brings them back, a chevron after
 /// the name saying which way, and folded it says what goes on in them.
 struct RepoTitle: View {
     @Environment(\.palette) private var palette
@@ -69,14 +70,14 @@ struct RepoTitle: View {
         withAnimation(.snappy) { navigator.foldedRepos.formSymmetricDifference([repo.id]) }
     }
 
-    /// Under its name, each host shown that holds it and isn't connected, its name and how it
+    /// Under its name, each host shown that holds it and is out of reach, its name and how it
     /// stands, as a host's header said it; and what asking it something last failed with.
     private var standing: some View {
         ForEach(repo.hosts) { host in
-            if let standing = Words.beside(host) {
+            if let standing = Words.outOfReach(host) {
                 HStack(spacing: 4) {
                     Text(host.name)
-                    Standing(words: standing, working: host.state == .reconnecting)
+                    Text(standing)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Words.named(host))
