@@ -26,7 +26,8 @@ public final class Phone {
     /// The worktrees the home lists, which a session's screen finds its own in (`Phone+Home`).
     package internal(set) var worktrees = HomeWorktrees()
     /// The last screen each terminal showed on this phone while attached, which its page draws
-    /// first as it opens again, each terminal's held apart (`Screens`).
+    /// first as it opens again, and the font size it was pinched to, each terminal's held apart
+    /// (`Screens`).
     package private(set) var screens = Screens()
     /// Each worktree's layout, as the core last said: the Mac's tabs, or alone; each held apart,
     /// for a session's screen to read its own worktree's (`Phone+Arrangements`).
@@ -330,21 +331,27 @@ public final class Phone {
         }
     }
 
-    /// Forgets the screens kept of the terminals on `host` the home no longer lists.
+    /// Forgets what's kept of the terminals on `host` the home no longer lists.
     func forgetScreens(on host: DeviceKey, besides kept: Set<TerminalKey>) {
         guard screens.hasAny(on: host) else { return }
         let gone = screens.held(on: host, besides: kept)
         if !gone.isEmpty { screens.forget(gone) }
     }
 
-    /// Keeps `frame` as its terminal's last screen: in the place it holds, which redraws what
-    /// reads that terminal alone, or, its first, in a place of its own.
+    /// Keeps `frame` as its terminal's last screen.
     private func keepScreen(_ frame: TerminalFrame) {
-        if let last = screens.holder(of: frame.key) {
-            last.frame = frame
-        } else {
-            screens.hold(frame)
-        }
+        place(of: frame.key).frame = frame
+    }
+
+    /// Keeps `fontSize` as the size the person pinched the terminal `key` to.
+    func keep(fontSize: Double?, of key: TerminalKey) {
+        place(of: key).fontSize = fontSize
+    }
+
+    /// Where what's kept of the terminal `key` is: the place it holds, a change in which redraws
+    /// what reads that terminal alone, or, the first time, a place of its own.
+    private func place(of key: TerminalKey) -> KeptTerminal {
+        screens.holder(of: key) ?? screens.hold(key)
     }
 
     private func holdOrApply(_ hold: (HeldUpdates) -> Void, apply: () -> Void) {
@@ -376,7 +383,7 @@ public final class Phone {
             terminals[TerminalKey(host: host, terminal: terminal)]?.value?.link(attached)
         case .update(.terminalClosed(let host, let terminal)):
             let key = TerminalKey(host: host, terminal: terminal)
-            if screens[key] != nil { screens.forget([key]) }
+            if screens.holder(of: key) != nil { screens.forget([key]) }
             held?.forget(key)
             acting[ActSlot(key: key, local: false)] = nil
             acting[ActSlot(key: key, local: true)] = nil

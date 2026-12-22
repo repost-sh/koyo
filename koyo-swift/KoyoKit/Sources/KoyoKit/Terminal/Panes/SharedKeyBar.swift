@@ -10,15 +10,9 @@ struct SharedKeyBar: View {
     let session: TerminalSession?
     let terminals: PaneTerminals
     let keys: String
-    @Environment(Phone.self) private var phone
-    @Environment(\.colorScheme) private var appearance
 
     var body: some View {
         let shownKeys = KeyBarKeys(stored: keys).shown
-        let ground = session.flatMap {
-            $0.background ?? phone.terminalColors(of: $0.key.host)?.background
-        }
-        let colorScheme: ColorScheme = ground.map { $0.isDark ? .dark : .light } ?? appearance
         KeyBar(
             input: terminals.input,
             keys: shownKeys,
@@ -27,7 +21,7 @@ struct SharedKeyBar: View {
         ) { [input = terminals.input] in
             ShortcutsMenu(input: input)
         }
-        .environment(\.colorScheme, colorScheme)
+        .reading(as: session.map { .terminal($0.key) }, of: terminals)
     }
 
     /// Distance from the bottom edge of `TabPanes` to the bottom of the floating key bar for

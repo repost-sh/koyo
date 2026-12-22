@@ -36,9 +36,10 @@ extension Phone {
     }
 
     /// Takes in `home`, the core's, which is never the one before: the sessions it lists, its
-    /// worktrees, and what's kept of a session it no longer lists let go, its last screen and its
-    /// chat's caches, of each host whose sessions are others than before, as what it heard says
-    /// (`HomeSessions.chatsKept`): of a host whose sessions it never heard, nothing is let go.
+    /// worktrees, and what's kept of a session it no longer lists let go, its last screen, its
+    /// font size and its chat's caches, of each host whose sessions are others than before, as what
+    /// it heard says (`HomeSessions.chatsKept`): of a host whose sessions it never heard, nothing
+    /// is let go.
     func take(_ home: Home) {
         self.home = home
         let before = sessions

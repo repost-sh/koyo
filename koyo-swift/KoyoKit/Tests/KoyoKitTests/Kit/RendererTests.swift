@@ -4,6 +4,7 @@ import Testing
 import UIKit
 
 @testable import KoyoKit
+@testable import KoyoPhone
 @testable import KoyoWire
 
 /// The renderer on the GPU: block elements fill their cells, so rows of them meet with no gap,
@@ -23,26 +24,7 @@ struct RendererTests {
                 ]
             )
         )
-        let renderer = FrameRenderer(atlas: atlas, gpu: gpu)
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: TerminalGPU.format,
-            width: frame.cols * atlas.metrics.widthPx,
-            height: frame.rows * atlas.metrics.heightPx,
-            mipmapped: false
-        )
-        descriptor.usage = [.renderTarget, .shaderRead]
-        descriptor.storageMode = .shared
-        let target = try #require(gpu.device.makeTexture(descriptor: descriptor))
-        let buffer = try #require(gpu.queue.makeCommandBuffer())
-        renderer.encode(
-            frame,
-            into: target,
-            on: buffer,
-            selection: SelectionLook(ground: .zero, text: nil),
-            cursor: .off
-        )
-        buffer.commit()
-        buffer.waitUntilCompleted()
+        let target = try Self.drawn(frame, cols: frame.cols, rows: frame.rows, with: atlas, on: gpu)
         var pixels = [UInt8](repeating: 0, count: target.width * target.height * 4)
         target.getBytes(
             &pixels,
@@ -99,9 +81,48 @@ struct RendererTests {
         return bytes
     }
 
+    /// `frame` drawn in the cells of `atlas`, with no cursor, on a texture `cols` by `rows` of
+    /// them.
+    static func drawn(
+        _ frame: TerminalFrame,
+        cols: Int,
+        rows: Int,
+        with atlas: GlyphAtlas,
+        on gpu: TerminalGPU
+    ) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: TerminalGPU.format,
+            width: cols * atlas.metrics.widthPx,
+            height: rows * atlas.metrics.heightPx,
+            mipmapped: false
+        )
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .shared
+        let target = try #require(gpu.device.makeTexture(descriptor: descriptor))
+        let buffer = try #require(gpu.queue.makeCommandBuffer())
+        FrameRenderer(atlas: atlas, gpu: gpu).encode(
+            frame,
+            as: FrameLook(
+                standing: TerminalGround(settled: frame),
+                selection: SelectionLook(ground: .zero, text: nil),
+                cursor: .off
+            ),
+            into: target,
+            on: buffer
+        )
+        buffer.commit()
+        buffer.waitUntilCompleted()
+        return target
+    }
+
     /// A frame carrying every row, packed as the core packs one: each row one run of text in the
-    /// default colours, white on black.
-    static func packed(cols: Int, rows: [String]) -> Data {
+    /// default colours, white on black, or on the colour `painted` gives it.
+    static func packed(
+        cols: Int,
+        rows: [String],
+        painted: [RGB?] = [],
+        flags: TerminalFrame.Flags = []
+    ) -> Data {
         var out: [UInt8] = []
         func u16(_ value: Int) { out += [UInt8(value & 0xff), UInt8(value >> 8)] }
         u16(Int(TerminalFrame.version))
@@ -111,7 +132,7 @@ struct RendererTests {
         out += [UInt8](repeating: 0, count: 8)
         u16(cols)
         u16(rows.count)
-        out.append(0)
+        out.append(flags.rawValue)
         out += [255, 255, 255, 0, 0, 0, 0, 0, 0, 0]
         u16(0)
         u16(rows.count)
@@ -121,7 +142,10 @@ struct RendererTests {
             u16(1)
             u16(0)
             u16(text.count)
-            out += [UInt8](repeating: 0, count: 13)
+            let paint = painted.indices.contains(index) ? painted[index] : nil
+            out += [0, 0, 0, 0]
+            out += paint.map { [1, $0.red, $0.green, $0.blue] } ?? [0, 0, 0, 0]
+            out += [0, 0, 0, 0, 0]
             u16(0)
             for character in text {
                 let bytes = Array(String(character).utf8)

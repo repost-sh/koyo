@@ -18,6 +18,8 @@ class TerminalCanvas: UIView {
     /// The font size the grid is drawn in, after Dynamic Type.
     private(set) var pointSize: CGFloat
     private var shown: TerminalFrame?
+    /// What the frame shown stands on; nil with none.
+    private var standing: TerminalGround?
     private var renderer: FrameRenderer?
     /// The font size a grid led elsewhere was last fitted at, for its columns and the width.
     private var fitted: Fitted?
@@ -44,6 +46,7 @@ class TerminalCanvas: UIView {
 
     private struct DrawnState: Equatable {
         let frameID: UInt64?
+        let standing: TerminalGround?
         let bounds: CGSize
         let screen: CGFloat
         let pointSize: CGFloat
@@ -94,11 +97,13 @@ class TerminalCanvas: UIView {
     /// The cell the grid was last drawn in, at its own size; nil until a frame was drawn.
     var cell: CellMetrics? { renderer?.atlas.metrics }
 
-    /// Draws `frame` at once, unless it's the one it shows; off the screen, defers until visible
-    /// so offscreen Metal layers never exhaust their drawable pool or stall the main thread.
-    func show(_ frame: TerminalFrame?) {
-        guard frame != shown else { return }
+    /// Draws `frame`, which stands on `standing`, at once, unless it's what it shows; off the
+    /// screen, defers until visible so offscreen Metal layers never exhaust their drawable pool or
+    /// stall the main thread.
+    func show(_ frame: TerminalFrame?, on standing: TerminalGround?) {
+        guard frame != shown || standing != self.standing else { return }
         shown = frame
+        self.standing = standing
         if window != nil { draw() }
     }
 
@@ -189,6 +194,7 @@ class TerminalCanvas: UIView {
         let selectionColor = selection
         let state = DrawnState(
             frameID: shown?.id,
+            standing: standing,
             bounds: bounds.size,
             screen: screen,
             pointSize: pointSize,
@@ -200,9 +206,11 @@ class TerminalCanvas: UIView {
             width: max(1, (bounds.width * screen).rounded()),
             height: max(1, (bounds.height * screen).rounded())
         )
-        guard let background = shown?.background ?? colors?.background else { return }
+        guard let background = standing?.color ?? colors?.background else { return }
         syncLayer(contentsScale: screen, drawable: drawable, background: background)
-        guard let frame = shown else { return clear(gpu, to: background, state: state) }
+        guard let frame = shown, let standing else {
+            return clear(gpu, to: background, state: state)
+        }
         let size = fontSize(for: frame)
         guard let atlas = GlyphAtlas.of(pointSize: size, scale: screen, device: gpu.device) else {
             return
@@ -219,10 +227,9 @@ class TerminalCanvas: UIView {
         let drawing = TerminalSignposts.drawing()
         renderer.encode(
             frame,
+            as: FrameLook(standing: standing, selection: selectionColor, cursor: state.cursor),
             into: target.texture,
-            on: buffer,
-            selection: selectionColor,
-            cursor: state.cursor
+            on: buffer
         )
         TerminalSignposts.drawn(drawing)
         let (terminal, sequence) = (frame.terminal, frame.sequence)

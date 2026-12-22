@@ -1,14 +1,16 @@
+import KoyoPhone
 import KoyoWire
 import Metal
 import UIKit
 
 /// Draws a terminal's frame on the GPU, as the Mac and Ghostty draw theirs: each cell an instance,
-/// its background, its glyph from the font's atlas (box drawing, blocks and Powerline as the
-/// core's sprites, so they meet across cells), its underline in its style, strikethrough and
-/// overline, then the selection and the cursor (`CursorLook`), the glyph under a block cursor drawn
-/// over it in the frame's ground, as the Mac draws it. A row's instances are kept until its stamp moves,
-/// so a frame that changed one row builds one row. Instances are in the grid's pixels, which are
-/// the drawable's. They go to the GPU in one buffer a frame, from a ring of them (`InstanceRing`).
+/// its background, its glyph from the font's atlas (box drawing, blocks and Powerline as the core's
+/// sprites, so they meet across cells), its underline in its style, strikethrough and overline,
+/// then the selection and the cursor (`CursorLook`), the glyph under a block cursor drawn over it
+/// in the frame's own background, as the Mac draws it. A row's instances are kept until its stamp
+/// moves, so a frame that changed one row builds one row. Instances are in the grid's pixels, which
+/// are the drawable's. They go to the GPU in one buffer a frame, from a ring of them
+/// (`InstanceRing`).
 @MainActor
 final class FrameRenderer {
     /// A row's instances, built for the reading of it its stamp names.
@@ -27,6 +29,7 @@ final class FrameRenderer {
         let generation: Int
         let foreground: RGB
         let background: RGB
+        let standing: TerminalGround
         let selection: SelectionLook
         let cols: Int
     }
@@ -51,21 +54,20 @@ final class FrameRenderer {
     }
 
     /// Encodes `frame` into `target`, its grid's pixels the target's from the top left, the rest
-    /// of the target in the frame's own background.
+    /// of the target in the ground it stands on, as `look` says.
     func encode(
         _ frame: TerminalFrame,
+        as look: FrameLook,
         into target: any MTLTexture,
-        on buffer: any MTLCommandBuffer,
-        selection: SelectionLook,
-        cursor look: CursorLook
+        on buffer: any MTLCommandBuffer
     ) {
-        build(frame, selection: selection)
-        let cursor = cursor(frame, look)
+        build(frame, on: look.standing, selection: look.selection)
+        let cursor = cursor(frame, look.cursor)
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = frame.background.clear
+        pass.colorAttachments[0].clearColor = look.standing.color.clear
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { return }
         defer { encoder.endEncoding() }
         let layout = Layout(rows, cursor: cursor)
@@ -174,12 +176,17 @@ final class FrameRenderer {
     }
 
     /// Builds again the rows whose stamp moved, or every row when what they were built for did.
-    private func build(_ frame: TerminalFrame, selection: SelectionLook) {
+    private func build(
+        _ frame: TerminalFrame,
+        on standing: TerminalGround,
+        selection: SelectionLook
+    ) {
         let basis = Basis(
             atlas: ObjectIdentifier(atlas),
             generation: atlas.generation,
             foreground: frame.foreground,
             background: frame.background,
+            standing: standing,
             selection: selection,
             cols: frame.cols
         )
@@ -188,32 +195,36 @@ final class FrameRenderer {
             self.basis = basis
         }
         for (index, line) in frame.lines.enumerated() where rows[index].stamp != line.stamp {
-            rows[index] = build(line, at: index, frame: frame, selection: selection)
+            rows[index] = build(line, at: index, of: frame, on: standing, selection: selection)
         }
         if atlas.generation != basis.generation {
-            build(frame, selection: selection)
+            build(frame, on: standing, selection: selection)
         }
     }
 
     private func build(
         _ row: TerminalFrame.Row,
         at index: Int,
-        frame: TerminalFrame,
+        of frame: TerminalFrame,
+        on standing: TerminalGround,
         selection: SelectionLook
     ) -> Built {
         let metrics = atlas.metrics
         let (width, height) = (Float(metrics.widthPx), Float(metrics.heightPx))
         let top = Float(index) * height
         var built = Built(stamp: row.stamp)
+        if standing.bare != standing.color {
+            let whole = SIMD4(0, top, Float(frame.cols) * width, height)
+            built.under.append(RectInstance(frame: whole, color: standing.bare.rgba(255)))
+        }
         for run in row.runs {
             let inverse = run.attributes.contains(.inverse)
             let own =
                 (inverse ? run.background : run.foreground)
                 ?? (inverse ? frame.background : frame.foreground)
-            let background = inverse ? (run.foreground ?? frame.foreground) : run.background
             let left = Float(run.first) * width
             let span = SIMD4(left, top, Float(run.cells.count) * width, height)
-            if let background {
+            if let background = run.painted(frame.foreground) {
                 built.under.append(RectInstance(frame: span, color: background.rgba(255)))
             }
             let selected = run.attributes.contains(.selected)
@@ -338,8 +349,9 @@ final class FrameRenderer {
     }
 
     /// The cursor as `look` says, in the Mac's way: with the keys, in its shape, a block solid and
-    /// the glyph under it in the frame's ground, a bar or an underline; nothing while its blink is
-    /// off; without the keys, or as a program asks, a hollow block. As wide as a wide character.
+    /// the glyph under it in the frame's own background, a bar or an underline; nothing while its
+    /// blink is off; without the keys, or as a program asks, a hollow block. As wide as a wide
+    /// character.
     private func cursor(_ frame: TerminalFrame, _ look: CursorLook) -> Built {
         var built = Built(stamp: 0)
         guard let cursor = frame.cursor, cursor.visible, look != .off else { return built }
@@ -356,8 +368,8 @@ final class FrameRenderer {
         case .block:
             built.over = [RectInstance(frame: SIMD4(x, y, across, height), color: color)]
             if let under {
-                let ground = frame.background.rgba(255)
-                glyph(of: under.run, at: under.offset, top: y, color: ground, into: &built)
+                let background = frame.background.rgba(255)
+                glyph(of: under.run, at: under.offset, top: y, color: background, into: &built)
             }
         case .bar:
             built.over = [RectInstance(frame: SIMD4(x, y, thick, height), color: color)]
@@ -389,6 +401,14 @@ final class FrameRenderer {
         }
         return nil
     }
+}
+
+/// How a frame is drawn besides what it says itself: what it stands on, its selected text and its
+/// cursor.
+struct FrameLook: Equatable {
+    let standing: TerminalGround
+    let selection: SelectionLook
+    let cursor: CursorLook
 }
 
 /// How the cursor shows: in its shape while the terminal has the keys, gone while its blink is

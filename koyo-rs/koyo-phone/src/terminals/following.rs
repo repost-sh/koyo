@@ -63,10 +63,7 @@ pub(super) fn hand_on(shared: &Shared, host: DeviceId, terminal: &Handle, attach
     let Some(frame) = attached.last.lock().clone() else {
         return;
     };
-    let grid = *attached.grid.lock();
-    let leads_elsewhere = grid.is_none_or(|grid| {
-        frame.cols != grid.cols || frame.rows.len() != usize::from(grid.rows)
-    });
+    let leads_elsewhere = (attached.grid.lock()).leads_elsewhere(frame.cols, frame.rows.len());
     let mut sent = attached.sent.lock();
     let before = match sent.as_ref() {
         Some((went, led)) if Arc::ptr_eq(went, &frame) && *led == leads_elsewhere => return,
@@ -93,7 +90,7 @@ fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &
         let Ok(services) = shared.services(host) else {
             return true;
         };
-        let grid = *attached.grid.lock();
+        let grid = attached.grid.lock().size();
         let since = attached.vt.offset();
         let attaching = services
             .terminals

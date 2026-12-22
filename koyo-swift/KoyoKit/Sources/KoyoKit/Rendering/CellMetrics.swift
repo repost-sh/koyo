@@ -83,9 +83,13 @@ struct CellMetrics: Equatable {
         )
     }
 
-    /// The font size, in steps of a quarter point and at least 4, whose cells fit `cols` columns
-    /// in `width`, from the font `pointSize` points at `scale` device pixels a point: what a grid
-    /// another device leads is drawn in, so its glyphs are rasterised for the size they show at.
+    /// The smallest font size a terminal is drawn in.
+    static let smallest: CGFloat = 4
+
+    /// The font size, in steps of a quarter point and at least `smallest`, whose cells fit `cols`
+    /// columns in `width`, from the font `pointSize` points at `scale` device pixels a point: what
+    /// a grid another device leads is drawn in, so its glyphs are rasterised for the size they show
+    /// at.
     static func pointSize(
         fitting cols: Int,
         in width: CGFloat,
@@ -99,9 +103,9 @@ struct CellMetrics: Equatable {
                 .width
         }
         var size = (pointSize * width / (CGFloat(cols) * cell(pointSize)) * 4).rounded(.down) / 4
-        while size > 4, CGFloat(cols) * cell(size) > width {
+        while size > smallest, CGFloat(cols) * cell(size) > width {
             size -= 0.25
         }
-        return max(4, size)
+        return max(smallest, size)
     }
 }

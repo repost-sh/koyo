@@ -23,7 +23,7 @@ struct PaneCard: View {
                 .multilineTextAlignment(.center)
                 .lineLimit(3)
         }
-        .padding(Metrics.Page.side * 2)
+        .padding(Metrics.Page.card)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(palette.canvas)
         .accessibilityElement(children: .contain)

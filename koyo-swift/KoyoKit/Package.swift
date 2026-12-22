@@ -39,6 +39,7 @@ let package = Package(
         .target(
             name: "KoyoKit",
             dependencies: ["KoyoWire", "KoyoPhone", "KoyoPhoneCore"],
+            resources: [.process("Terminal/tick.caf")],
             swiftSettings: checked
         ),
         .testTarget(

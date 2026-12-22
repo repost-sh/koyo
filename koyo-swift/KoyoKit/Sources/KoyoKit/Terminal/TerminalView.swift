@@ -2,18 +2,18 @@ import KoyoPhone
 import KoyoWire
 import UIKit
 
-/// A terminal's screen (`docs/terminals.md` 10): draws the newest frame of its session, tells
-/// the session the grid its size holds on every layout (a turn, the keyboard coming or going, a
-/// larger text size, another font size in Settings), and sends what's typed through `input`:
-/// the soft keyboard through `UIKeyInput`, a hardware keyboard's other keys through presses.
-/// Touched, it takes the keys and the keyboard, unless its program tracks the mouse, which is told
-/// of the touch as a click at its cell, as of the Mac's click; shown taking them, it takes the
-/// keyboard. A finger dragging it up and down drags a scroll view of nothing over it, whose every
-/// move turns its wheel (`Wheel`): let go, it glides on as any scroll view does, until it's
-/// touched again or something is typed into it, and a drag down into the keyboard takes the
-/// keyboard with it. A drag across, or of two fingers, goes on to what pages. Its frames are drawn
-/// on the GPU (`TerminalCanvas`); when another device leads the size, its grid is drawn in the
-/// font size that fits it to the view's width.
+/// A terminal's screen (`docs/terminals.md` 10): draws the newest frame of its session, tells the
+/// session the grid its size holds on every layout (a turn, the keyboard coming or going, a larger
+/// text size, another font size in Settings, a pinch), and sends what's typed through `input`: the
+/// soft keyboard through `UIKeyInput`, a hardware keyboard's other keys through presses. Touched,
+/// it takes the keys and the keyboard, unless its program tracks the mouse, which is told of the
+/// touch as a click at its cell, as of the Mac's click; shown taking them, it takes the keyboard. A
+/// finger dragging it up and down drags a scroll view of nothing over it, whose every move turns
+/// its wheel (`Wheel`): let go, it glides on as any scroll view does, until it's touched again or
+/// something is typed into it, and a drag down into the keyboard takes the keyboard with it. A drag
+/// across goes on to what pages, and two fingers pinch its font larger or smaller
+/// (`TerminalPinch`). Its frames are drawn on the GPU (`TerminalCanvas`); when another device leads
+/// the size, its grid is drawn in the font size that fits it to the view's width.
 final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     UIGestureRecognizerDelegate
 {
@@ -37,6 +37,8 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     private let scroller = TerminalScroller()
     /// Text selection gestures, grabber handles, and the native Copy/Paste edit menu.
     private var selection: TerminalSelection?
+    /// The pinch that sizes its font.
+    private var pinch: TerminalPinch?
     /// Where the scroller was last, which its next move turns the wheel from.
     private var scrolled: CGFloat = 0
     /// The wheel the drag under way or the glide after it turns.
@@ -52,6 +54,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         input: TerminalInput,
         name: String,
         pointSize: CGFloat,
+        sizing: FontSizing,
         engagement: TerminalSession.Engagement = .focused,
         visible: Bool = true
     ) {
@@ -98,7 +101,8 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         addSubview(scroller)
         let selection = TerminalSelection(view: self, session: session, input: input)
         self.selection = selection
-        scroller.allowsVerticalPan = { [weak selection] in !(selection?.dragging ?? false) }
+        scroller.allowsVerticalPan = { [weak self] in !(self?.selecting ?? false) }
+        pinch = TerminalPinch(view: self, session: session, input: input, sizing: sizing)
         session.shown = { [weak self] _ in self?.showSession() }
         showSession()
         input.shows(self, active: engagement != .inactive)
@@ -152,6 +156,25 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         session.setEngagement(effective)
     }
 
+    /// Whether text is being selected, when no scroll nor pinch sets out.
+    var selecting: Bool { selection?.dragging ?? false }
+
+    /// A pinch setting out, `pinch`'s: any scroll or selection under way ends, and the size it
+    /// changes is this phone's, which takes the lead. The font size it sets out from, before
+    /// Dynamic Type scales it.
+    func beginPinch() -> CGFloat {
+        settle()
+        scroller.panGestureRecognizer.cancel()
+        selection?.clear()
+        session.lead()
+        return basePointSize
+    }
+
+    /// Whether `gesture` is the drag that turns its wheel.
+    func scrolls(with gesture: UIGestureRecognizer) -> Bool {
+        gesture === scroller.panGestureRecognizer
+    }
+
     private func fontChanged() {
         let font = Self.font(basePointSize)
         metrics = CellMetrics(font: font, scale: traitCollection.displayScale)
@@ -160,7 +183,7 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
     }
 
     private func showSession() {
-        show(session.frame)
+        show(session.frame, on: session.standing)
         selection?.sync()
     }
 
@@ -347,6 +370,14 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         if !unhandled.isEmpty {
             super.pressesBegan(unhandled, with: event)
         }
+    }
+}
+
+extension UIGestureRecognizer {
+    /// Ends the gesture under way, if one is, as the system does when it takes a touch away.
+    fileprivate func cancel() {
+        isEnabled = false
+        isEnabled = true
     }
 }
 

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// A pane of the terminal's screen: while its connection is down a line above its grid says the
 /// host is being reconnected to, or can't be reached once a call to it failed; then its grid, in
-/// the font size Settings gives.
+/// the font size the person pinched it to, else the one Settings gives, which shows over it while
+/// they pinch.
 struct PaneView: View {
     let session: TerminalSession
     let input: TerminalInput
@@ -12,9 +13,11 @@ struct PaneView: View {
     let fontSize: Double
     var active = true
     var visible = true
+    @State private var sizing = FontSizing()
     @Environment(Phone.self) private var phone
 
     var body: some View {
+        let fontSize = session.fontSize ?? fontSize
         VStack(spacing: 0) {
             if !session.linked {
                 HostLine(words: hostLine.words, calling: hostLine.calling)
@@ -25,12 +28,15 @@ struct PaneView: View {
                 input: input,
                 name: name,
                 fontSize: fontSize,
+                sizing: sizing,
                 active: active,
                 visible: visible,
                 colors: phone.terminalColors(of: session.key.host)
             )
-            .padding(.horizontal, Metrics.Page.side)
-            .padding(.top, Metrics.Page.top)
+            .overlay {
+                if sizing.shown { FontSizeOverlay(size: fontSize) }
+            }
+            .padding([.horizontal, .top], Metrics.Page.margin)
         }
     }
 
@@ -42,13 +48,13 @@ struct PaneView: View {
     }
 }
 
-/// A pane's grid: its session's view, in the font size Settings gives, engaged while it's the
-/// pane shown.
+/// A pane's grid: its session's view, in its font size, engaged while it's the pane shown.
 private struct TerminalPane: UIViewRepresentable {
     let session: TerminalSession
     let input: TerminalInput
     let name: String
     let fontSize: Double
+    let sizing: FontSizing
     let active: Bool
     let visible: Bool
     /// The theme's colours its Mac draws it in, for the phone's appearance.
@@ -64,6 +70,7 @@ private struct TerminalPane: UIViewRepresentable {
             input: input,
             name: name,
             pointSize: fontSize,
+            sizing: sizing,
             engagement: engagement,
             visible: visible
         )

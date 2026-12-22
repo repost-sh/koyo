@@ -63,6 +63,7 @@ struct SessionScreen: View {
         .toolbar {
             SessionScreenToolbar(
                 route: route,
+                terminals: tab?.terminals,
                 stop: tab?.stop,
                 width: Metrics.Page.headerWidth(for: screenWidth),
                 make: make,
@@ -133,6 +134,8 @@ struct SessionScreen: View {
 /// about. While the home lists the session in no worktree, there's none.
 private struct SessionScreenToolbar: ToolbarContent {
     let route: Route
+    /// The terminals of the tab, over whose ground the header reads; nil before the tab opens.
+    let terminals: PaneTerminals?
     /// Stops the tab's chat's turn; nil while none works.
     let stop: (() -> Void)?
     let width: CGFloat
@@ -159,6 +162,7 @@ private struct SessionScreenToolbar: ToolbarContent {
                 ) { chosen in
                     navigator.open(firstOf: chosen)
                 }
+                .reading(as: navigator.panes.standing(in: tab), of: terminals)
             } actions: {
                 if let mac = tab.mac {
                     PaneMenu(tab: tab, mac: mac, worktree: worktree) {

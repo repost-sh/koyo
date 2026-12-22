@@ -18,10 +18,11 @@ enum Metrics {
 
     /// A terminal's page under the header.
     enum Page {
-        /// From the header's bottom to the grid's first line, its capitals' tops 21 under the
-        /// header's buttons, as Rex's, and from the screen's side to its first cell.
-        static let top: CGFloat = 7
-        static let side: CGFloat = 11
+        /// Around the grid: from the header's bottom to its first line, and from the screen's
+        /// side to its first cell.
+        static let margin: CGFloat = 4
+        /// Around what a pane the phone doesn't draw says of itself.
+        static let card: CGFloat = 22
         /// From the screen's leading edge to the header's badge, and the room the header leaves for
         /// the buttons on each side of it.
         static let headerLeading: CGFloat = 76
@@ -60,6 +61,14 @@ enum Metrics {
         static let globe = Font.system(size: 16)
         static let plus = Font.system(size: 8.8)
         static let plusOut: CGFloat = 2
+    }
+
+    /// The font size a pinch comes to, over the terminal it's of.
+    enum FontSize {
+        static let value = Font.system(size: 28, weight: .semibold, design: .rounded)
+        /// The room of a size of two digits, which one of a single digit keeps.
+        static let width: CGFloat = 78
+        static let padding = EdgeInsets(top: 14, leading: 24, bottom: 14, trailing: 24)
     }
 
     /// The key bar's capsules and what they show.

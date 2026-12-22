@@ -41,10 +41,12 @@ use crate::shared::Shared;
 mod act;
 mod colours;
 mod following;
+mod page;
 mod pointer;
 
 pub use act::Act;
 use following::{follow, hand_on};
+use page::PageGrid;
 pub use pointer::SelectUnit;
 use pointer::{clear_selection, click, copy, select, wheel};
 
@@ -115,9 +117,9 @@ struct Attached {
     vt: Vt,
     /// Which of the terminal's views the client knows it as, which lets it go.
     view: Mutex<u64>,
-    /// The grid its page shows it in, as the page took it and last resized it; `None` while it's
+    /// The grid its page shows it in, as the page took it and last resized it; none while it's
     /// only watched.
-    grid: Mutex<Option<Size>>,
+    grid: Mutex<PageGrid>,
     /// Whether a split tab watches it, which keeps it attached once its page lets it go.
     watched: AtomicBool,
     /// The last frame the VT thread published, packed again when only the lead changed.
@@ -210,7 +212,7 @@ fn attach(
     let Ok(attached) = shared.terminals_open.get(host, terminal) else {
         return start(shared, host, terminal, Some(grid), false);
     };
-    *attached.grid.lock() = Some(grid);
+    attached.grid.lock().resize(grid);
     attached.vt.send(Command::Resize(grid));
     attached.vt.send(Command::Lead);
     hand_on(shared, host, terminal, &attached);
@@ -250,7 +252,7 @@ fn start(
     let attached = Arc::new(Attached {
         vt,
         view: Mutex::new(attachment.view),
-        grid: Mutex::new(grid),
+        grid: Mutex::new(PageGrid::new(grid)),
         watched: AtomicBool::new(watched),
         last: Mutex::new(None),
         sent: Mutex::new(None),
@@ -283,7 +285,7 @@ fn taking(
     terminal: &Handle,
 ) -> Result<(Arc<Attached>, Size), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
-    let grid = *attached.grid.lock();
+    let grid = attached.grid.lock().size();
     match grid {
         Some(grid) if attached.linked.load(Ordering::Acquire) => Ok((attached, grid)),
         _ => Err(PhoneError::NotAttached(terminal.clone())),
@@ -326,10 +328,10 @@ fn resize(
 ) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
     let mut held = attached.grid.lock();
-    if held.is_none() {
+    if held.size().is_none() {
         return Err(PhoneError::NotAttached(terminal.clone()));
     }
-    *held = Some(grid);
+    held.resize(grid);
     drop(held);
     attached.vt.send(Command::Resize(grid));
     hand_on(shared, host, terminal, &attached);
@@ -341,7 +343,7 @@ fn resize(
 fn detach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
     if attached.watched.load(Ordering::Acquire) {
-        *attached.grid.lock() = None;
+        *attached.grid.lock() = PageGrid::default();
         hand_on(shared, host, terminal, &attached);
         return Ok(());
     }
@@ -352,7 +354,7 @@ fn detach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(),
 fn unwatch(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
     attached.watched.store(false, Ordering::Release);
-    if attached.grid.lock().is_some() {
+    if attached.grid.lock().size().is_some() {
         return Ok(());
     }
     let_go(shared, host, terminal)

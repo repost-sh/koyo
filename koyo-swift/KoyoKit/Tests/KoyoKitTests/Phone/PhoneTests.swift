@@ -202,15 +202,15 @@ struct PhoneTests {
         session.layOut(Grid(cols: 40, rows: 12, cellWidthPx: 24, cellHeightPx: 51))
         phone.take(.frames([frame]))
         #expect(session.frame == frame && drawn == [frame])
-        #expect(session.background == frame.background)
-        #expect(made.frame == nil && made.background == nil)
+        #expect(session.ground == frame.background)
+        #expect(made.frame == nil && made.ground == nil)
         let resumed = TerminalSession(
             phone: phone,
             host: frame.host,
             terminal: frame.terminal,
             showing: frame
         )
-        #expect(resumed.background == frame.background)
+        #expect(resumed.ground == frame.background)
     }
 
     @Test func aTerminalsNewScreenChangesWhatReadsItsOwnAndNoOther() throws {

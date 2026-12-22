@@ -255,7 +255,7 @@ private struct ChatSplitPane: View {
     }
 }
 
-/// One terminal pane inside `TabPanes`: isolates `session.background` and keyboard-state reads to
+/// One terminal pane inside `TabPanes`: isolates `session.ground` and keyboard-state reads to
 /// this pane so background or keyboard updates never invalidate `TabPanes` or sibling panes, while
 /// reserving bottom room for the floating `SharedPaneBar` and `SharedKeyBar`.
 private struct TerminalSplitPane: View {
@@ -267,13 +267,10 @@ private struct TerminalSplitPane: View {
     let fontSize: Double
     let active: Bool
     let visible: Bool
-    @Environment(Phone.self) private var phone
-    @Environment(\.colorScheme) private var appearance
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let background =
-            session.background ?? phone.terminalColors(of: session.key.host)?.background
+        let ground = terminals.ground(of: .terminal(session.key))
         let bottomReserve = SharedPaneBar.bottomOffset(
             for: info,
             insetBottom: insets.bottom,
@@ -294,7 +291,7 @@ private struct TerminalSplitPane: View {
                 .frame(height: PaneStrip.height + bottomReserve)
                 .allowsHitTesting(false)
         }
-        .background(background?.color ?? palette.terminalCard)
-        .environment(\.colorScheme, background.map { $0.isDark ? .dark : .light } ?? appearance)
+        .background(ground?.color ?? palette.terminalCard)
+        .reading(as: .terminal(session.key), of: terminals)
     }
 }

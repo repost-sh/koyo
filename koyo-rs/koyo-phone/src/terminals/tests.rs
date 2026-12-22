@@ -1,7 +1,24 @@
 use koyo_term_api::Size;
 use koyo_term_engine::{Engine, GridPoint, MouseButton, MouseInput};
 
+use super::page::PageGrid;
 use super::pointer::{clicks, pointer};
+
+/// While a resize of the phone's is under way, the terminal's screens in the grids it asked for on
+/// the way are its own; one in any other grid, or in a grid it has since left, is another device's.
+#[test]
+fn a_screen_in_a_grid_the_phone_is_leaving_isnt_another_devices() {
+    let mut page = PageGrid::new(Some(Size::cells(40, 30)));
+    assert!(!page.leads_elsewhere(40, 30));
+    page.resize(Size::cells(48, 36));
+    page.resize(Size::cells(56, 42));
+    assert!(!page.leads_elsewhere(40, 30));
+    assert!(!page.leads_elsewhere(48, 36));
+    assert!(!page.leads_elsewhere(56, 42));
+    assert!(page.leads_elsewhere(40, 30));
+    assert!(page.leads_elsewhere(120, 35));
+    assert!(PageGrid::default().leads_elsewhere(40, 30), "only watched");
+}
 
 /// A wheel turned and a tap over a cell of a grid another device leads, larger than the phone's,
 /// are told at that cell, not at the cell of the phone's grid under the finger.

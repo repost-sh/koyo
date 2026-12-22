@@ -102,7 +102,13 @@ final class PaneKeeper {
         if shown.page(of: tab) == .info, let chat = tab.detailed(latest: shown.panes(of: tab)) {
             return .chat(chat)
         }
-        return tab.session(shown.pane(of: tab))
+        return standing(in: tab)
+    }
+
+    /// The session on whose ground `tab` stands: that of the pane shown, or shown last beside the
+    /// info; nil for a pane of none.
+    func standing(in tab: SessionTab) -> SessionID? {
+        tab.session(shown.pane(of: tab))
     }
 
     /// Opens a new session of `kind`, made in `worktree` on its host, from the `+` of `tab` with

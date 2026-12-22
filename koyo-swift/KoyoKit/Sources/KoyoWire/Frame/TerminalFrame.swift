@@ -102,6 +102,9 @@ package struct TerminalFrame: Hashable, Sendable {
     package let flags: Flags
     package let foreground: RGB
     package let background: RGB
+    /// The colour its program paints most of the screen's sides in, nil where it paints them in
+    /// none (`painted(of:cols:_:)`).
+    package let painted: RGB?
     package let cursorColor: RGB?
     package let cursor: Cursor?
     package let title: String
@@ -195,6 +198,7 @@ package struct TerminalFrame: Hashable, Sendable {
         }
         self.lines = lines
         self.changed = changed
+        painted = Self.painted(of: lines, cols: cols, foreground)
         guard bytes.left == 0 else { throw ReadError.trailing(bytes.left) }
     }
 

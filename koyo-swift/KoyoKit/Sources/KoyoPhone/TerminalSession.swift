@@ -28,9 +28,15 @@ package final class TerminalSession {
     @ObservationIgnored package private(set) var frame: TerminalFrame?
     /// Draws each new screen.
     @ObservationIgnored package var shown: (TerminalFrame) -> Void = { _ in }
-    /// The screen's own background, which its screen is drawn in around the grid; nil until it
-    /// has a screen.
-    package private(set) var background: RGB?
+    /// The colour its screen stands on (`standing`), which its page is drawn in around the grid;
+    /// nil until it has a screen.
+    package private(set) var ground: RGB?
+    /// What its newest screen stands on; nil until it has one.
+    @ObservationIgnored package private(set) var standing: TerminalGround? {
+        didSet { if ground != standing?.color { ground = standing?.color } }
+    }
+    /// Waits for its program to be done painting the screen again; nil while it isn't.
+    @ObservationIgnored package private(set) var repainting: Task<Void, Never>?
     /// What went wrong the last time something was done to it, or from its screen.
     package var failure: PhoneFailure?
     /// Whether its connection is up, so it takes keys.
@@ -40,6 +46,11 @@ package final class TerminalSession {
 
     /// Trailing debounce for rapid resize bursts (such as keyboard animations) after attaching.
     package static let resizeDebounce = Duration.milliseconds(60)
+
+    /// How long a program that paints its screen has to paint it again, once the grid changed or
+    /// its colour went, before what it left bare is taken for its own choice: a round trip to the
+    /// host and the program's own drawing.
+    package static let repaint = Duration.milliseconds(400)
 
     @ObservationIgnored private let phone: Phone
     @ObservationIgnored package private(set) var engagement: Engagement = .focused
@@ -58,6 +69,13 @@ package final class TerminalSession {
         phone.listedTerminal(key)?.title
     }
 
+    /// The font size the person pinched it to on this phone, its own alone; nil while it's drawn in
+    /// Settings' size.
+    package var fontSize: Double? {
+        get { phone.screens.holder(of: key)?.fontSize }
+        set { phone.keep(fontSize: newValue, of: key) }
+    }
+
     /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this
     /// phone, until its own come: what its view draws first.
     package init(
@@ -69,13 +87,52 @@ package final class TerminalSession {
         self.phone = phone
         key = TerminalKey(host: host, terminal: terminal)
         self.frame = frame
-        background = frame?.background
+        standing = frame.map(TerminalGround.init(settled:))
+        ground = standing?.color
     }
 
     func show(_ frame: TerminalFrame) {
+        let before = self.frame
         self.frame = frame
+        stand(on: frame, after: before)
         shown(frame)
-        if background != frame.background { background = frame.background }
+    }
+
+    /// Takes what `frame` stands on, shown after `before`. A grid that changed has cells its
+    /// program hasn't painted yet, and a program may clear its screen to paint it again: until it
+    /// had the time to (`repaint`), a painted screen stands on the colour it's painted in, bare
+    /// cells and all. The program's screen left for the shell's, or taken up, is taken as it is.
+    private func stand(on frame: TerminalFrame, after before: TerminalFrame?) {
+        guard let before, let standing, let color = frame.painted ?? painted(before, on: standing),
+            before.flags.contains(.altScreen) == frame.flags.contains(.altScreen)
+        else { return settle(on: frame) }
+        let resized = before.cols != frame.cols || before.rows != frame.rows
+        if resized || (frame.painted == nil && repainting == nil) {
+            repainting?.cancel()
+            let wait = phone.wait(for: Self.repaint)
+            repainting = Task { [weak self] in
+                guard (try? await wait()) != nil, let self, let frame = self.frame else { return }
+                settle(on: frame)
+                shown(frame)
+            }
+        }
+        if repainting == nil {
+            settle(on: frame)
+        } else {
+            self.standing = TerminalGround(repainting: color)
+        }
+    }
+
+    /// The program's colour `before` stood on; nil where it stood on the terminal's own.
+    private func painted(_ before: TerminalFrame, on standing: TerminalGround) -> RGB? {
+        standing.color == before.background ? nil : standing.color
+    }
+
+    /// Takes `frame` for a screen its program is done painting.
+    private func settle(on frame: TerminalFrame) {
+        repainting?.cancel()
+        repainting = nil
+        standing = TerminalGround(settled: frame)
     }
 
     /// Its connection went down, or came back: what failed while it was down failed for that,

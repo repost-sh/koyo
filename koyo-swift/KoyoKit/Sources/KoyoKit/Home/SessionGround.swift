@@ -28,8 +28,7 @@ private struct SessionGround: ViewModifier {
 
     func body(content: Content) -> some View {
         let terminal = tab?.terminals.ground(of: shown)
-        let scheme: ColorScheme =
-            tab == nil || (terminal?.isDark ?? (system == .dark)) ? .dark : .light
+        let scheme = tab?.terminals.appearance(of: shown, beside: system) ?? .dark
         content
             .background {
                 (tab == nil ? palette.canvas : terminal?.color ?? palette.chat)
@@ -42,26 +41,41 @@ private struct SessionGround: ViewModifier {
     /// The session in the pane shown; nil for a pane of none.
     private var shown: SessionID? {
         guard let session else { return nil }
-        let tab = navigator.panes.tab(showing: session, in: worktree)
-        return tab.session(navigator.panes.shown.pane(of: tab))
+        return navigator.panes.standing(in: navigator.panes.tab(showing: session, in: worktree))
+    }
+}
+
+extension PaneTerminals {
+    /// The appearance the pane of `session` reads in: dark over a dark terminal's ground, light
+    /// over a light one's, and `system`, the system's, beside anything else.
+    fileprivate func appearance(
+        of session: SessionID?,
+        beside system: ColorScheme
+    ) -> ColorScheme {
+        ground(of: session).map { $0.isDark ? .dark : .light } ?? system
     }
 }
 
 extension View {
-    /// Drawn in the appearance the pane of `session` reads in: dark over a dark terminal's ground,
-    /// light over a light one's, and the system's beside anything else.
-    func reading(as session: SessionID?, of terminals: PaneTerminals) -> some View {
+    /// Drawn in the appearance the pane of `session` reads in, among `terminals`, in the theme's
+    /// colours for it; in the system's before there are any.
+    func reading(as session: SessionID?, of terminals: PaneTerminals?) -> some View {
         modifier(ReadsAsPane(session: session, terminals: terminals))
     }
 }
 
 private struct ReadsAsPane: ViewModifier {
     let session: SessionID?
-    let terminals: PaneTerminals
+    let terminals: PaneTerminals?
+    @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var system
 
     func body(content: Content) -> some View {
-        let dark = terminals.ground(of: session)?.isDark ?? (system == .dark)
-        content.environment(\.colorScheme, dark ? .dark : .light)
+        content
+            .themed(theme)
+            .environment(
+                \.colorScheme,
+                terminals?.appearance(of: session, beside: system) ?? system
+            )
     }
 }
