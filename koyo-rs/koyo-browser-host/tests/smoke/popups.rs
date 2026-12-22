@@ -4,7 +4,8 @@
 //! and a ⇧-click in front; a popup no gesture asked for is blocked; a link to a `data:` address
 //! in a new tab, which Chrome blocks, leaves the tab saying the address it's at.
 
-use koyo_browser_ipc::{HostEvent, PaneId};
+use koyo_browser_ipc::{HostEvent, PageState, PaneId};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use crate::agents::cdp;
@@ -34,6 +35,8 @@ struct Opened {
     tabs: Vec<(PaneId, String, bool)>,
     /// Each address it asked for in a tab beside, and whether in front.
     beside: Vec<(String, bool)>,
+    /// What each pane's page last said of itself: it may have said it before the test asks.
+    pages: HashMap<PaneId, PageState>,
     /// The panes whose pages closed themselves, and those closed.
     closed_itself: Vec<PaneId>,
     closed: Vec<PaneId>,
@@ -51,6 +54,9 @@ impl Opened {
                 self.tabs.push((*pane, url.clone(), *active));
             }
             HostEvent::OpenUrl { pane: 1, url, front } => self.beside.push((url.clone(), *front)),
+            HostEvent::Page { pane, state } => {
+                self.pages.insert(*pane, state.clone());
+            }
             HostEvent::TabClosed { pane } => self.closed_itself.push(*pane),
             HostEvent::Closed { pane } => self.closed.push(*pane),
             _ => {}
@@ -121,8 +127,8 @@ fn a_page_opens_tabs_beside_it_and_a_popup_keeps_its_opener() {
     until(&mut session, &mut opened, "the link's tab", |opened| opened.tab("/blank").is_some());
     let (blank, front) = opened.tab("/blank").expect("the link's tab");
     assert!(front, "a link to a new tab opens in front");
-    session.wait("the link's page", |event| {
-        matches!(event, HostEvent::Page { pane, state } if *pane == blank && state.title == "/blank")
+    until(&mut session, &mut opened, "the link's page", |opened| {
+        opened.pages.get(&blank).is_some_and(|page| page.title == "/blank")
     });
 
     let plain = format!("{address}plain");
@@ -169,18 +175,8 @@ fn a_new_tab_whose_data_address_chrome_blocks_says_the_address_it_is_at() {
     with_gesture(&mut session, &mut opened, 101, "document.getElementById('data').click()");
     until(&mut session, &mut opened, "the link's tab", |opened| opened.tab("blocked").is_some());
     let (tab, _) = opened.tab("blocked").expect("the link's tab");
-    let mut last = None;
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let settled = session.pump(deadline, |event| {
-        opened.note(event);
-        match event {
-            HostEvent::Page { pane, state } if *pane == tab => {
-                last = Some((state.url.clone(), state.loading));
-                !state.loading && state.url == "about:blank"
-            }
-            _ => false,
-        }
+    until(&mut session, &mut opened, "the tab to say where its page is, about:blank, as Chrome does", |opened| {
+        opened.pages.get(&tab).is_some_and(|page| !page.loading && page.url == "about:blank")
     });
-    assert!(settled, "the tab says where its page is, about:blank, as Chrome does: it said {last:?}");
     close(session, &launch);
 }
