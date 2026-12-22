@@ -63,6 +63,9 @@ struct PanePager<
 /// Horizontal `UIScrollView` that refuses `scrollRectToVisible` so descendant `UITextView` focus
 /// or keyboard frame changes can never yank the pager back to an offscreen pane.
 private final class PagingScrollView: UIScrollView {
+    /// Whether a finger has it, or the momentum one left.
+    var isHandled: Bool { isTracking || isDecelerating }
+
     override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {}
 }
 
@@ -147,6 +150,20 @@ final class PanePagerController<
             ]
         )
         scroll.onOverlaysChanged = { [weak self] in self?.positionOverlaysForCurrentPage() }
+        follow(scroll.lens)
+    }
+
+    /// Has a finger on the strip slide the pages, through `lens`: this shows them where it says,
+    /// and lands on the page they come to rest on, as at the end of a swipe.
+    private func follow(_ lens: PaneLens) {
+        lens.maySlide = { [weak self, scrollView] in
+            self?.swiping == false && !scrollView.isHandled
+        }
+        lens.onSlide = { [scrollView] place in
+            let at = CGPoint(x: place * scrollView.bounds.width, y: 0)
+            scrollView.setContentOffset(at, animated: false)
+        }
+        lens.onLand = { [weak self] in self?.finishScroll() }
     }
 
     private func mountOverlay<V: View>(
@@ -200,6 +217,8 @@ final class PanePagerController<
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         setSwiping(false)
+        snapToCurrent(in: view.bounds.size)
+        scroll.lens.finish()
     }
 
     func apply(
@@ -226,7 +245,7 @@ final class PanePagerController<
 
         let slideFromIndex: Int? =
             if panesChanged, externalChange, !swiping, hadPanes,
-                !scrollView.isTracking, !scrollView.isDecelerating,
+                !scrollView.isHandled,
                 let previousCurrent, previousCurrent != pager.current
             {
                 panes.firstIndex(of: previousCurrent)
@@ -256,7 +275,7 @@ final class PanePagerController<
         } else if panesChanged {
             layoutPages(in: size)
             if !swiping { snapToCurrent(in: size) }
-        } else if externalChange, !scrollView.isTracking, !scrollView.isDecelerating {
+        } else if externalChange, !scrollView.isHandled {
             scrollTo(pager.current, in: size, animated: true)
         }
         positionOverlaysForCurrentPage()
@@ -356,6 +375,7 @@ final class PanePagerController<
 
     private func scrollTo(_ target: Pane, in size: CGSize, animated: Bool) {
         guard let index = panes.firstIndex(of: target), size.width > 0 else { return }
+        scroll.lens.stop()
         let targetX = CGFloat(index) * size.width
         if animated, abs(scrollView.contentOffset.x - targetX) > 0.5 {
             let from = Int((scrollView.contentOffset.x / size.width).rounded())

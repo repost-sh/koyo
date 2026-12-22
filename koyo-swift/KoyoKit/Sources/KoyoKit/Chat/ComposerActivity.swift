@@ -169,8 +169,7 @@ struct ComposerFade: Equatable, Sendable {
 
     func level(at now: Date) -> Double {
         guard let since = changedSince else { return 0 }
-        let progress = span <= 0 ? 1.0 : (now.timeIntervalSince(since) / span).clamped(to: 0...1)
-        let eased = progress * progress * (3 - 2 * progress)
+        let eased = span <= 0 ? 1.0 : (now.timeIntervalSince(since) / span).eased
         let target = isOn ? 1.0 : 0.0
         return changedFrom + (target - changedFrom) * eased
     }

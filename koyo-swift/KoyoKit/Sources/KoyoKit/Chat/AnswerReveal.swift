@@ -82,17 +82,7 @@ final class AnswerReveal {
     private func settle(at time: CFTimeInterval) {
         let waits = last > 0 && time < last + Metrics.Chat.fadeIn
         if waits, link == nil {
-            let link = CADisplayLink(
-                target: LinkTarget { [weak self] in self?.step() },
-                selector: #selector(LinkTarget.step)
-            )
-            link.preferredFrameRateRange = CAFrameRateRange(
-                minimum: 60,
-                maximum: 120,
-                preferred: 120
-            )
-            link.add(to: .main, forMode: .common)
-            self.link = link
+            link = .running(atLeast: 60) { [weak self] in self?.step() }
         } else if !waits {
             link?.invalidate()
             link = nil

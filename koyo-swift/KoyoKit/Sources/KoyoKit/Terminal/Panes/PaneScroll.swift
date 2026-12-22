@@ -32,6 +32,8 @@ final class PaneScroll {
     var mapped = false
     @ObservationIgnored private var fading: Task<Void, Never>?
     @ObservationIgnored var onOverlaysChanged: (() -> Void)?
+    /// The lens a finger on the strip slides the pages with.
+    @ObservationIgnored let lens = PaneLens()
 
     init(page: CGFloat) {
         self.page = page

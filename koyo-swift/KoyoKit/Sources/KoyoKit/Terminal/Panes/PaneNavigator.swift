@@ -86,9 +86,6 @@ struct PaneNavigator<
                     .padding(.trailing, 14)
             }
         }
-        .onChange(of: current) { _, _ in
-            if panes.count > 1 { scroll.showMap(fadingAfter: true) }
-        }
         .onChange(of: panes.count) { oldCount, newCount in
             if newCount > 1, newCount != oldCount { scroll.showMap(fadingAfter: true) }
         }

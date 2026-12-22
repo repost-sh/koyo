@@ -316,6 +316,18 @@ class TerminalCanvas: UIView {
     }
 }
 
+extension CADisplayLink {
+    /// A link calling `step` at each refresh of the display, `atLeast` a second and as many as 120,
+    /// until it's invalidated.
+    @MainActor
+    static func running(atLeast: Float, _ step: @escaping () -> Void) -> CADisplayLink {
+        let link = CADisplayLink(target: LinkTarget(step), selector: #selector(LinkTarget.step))
+        link.preferredFrameRateRange = .init(minimum: atLeast, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        return link
+    }
+}
+
 /// What a display link calls, on the main thread: `step`, which holds what it steps weakly, so the
 /// link doesn't keep it alive.
 @MainActor
