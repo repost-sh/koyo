@@ -108,8 +108,7 @@ message FollowProjectsResponse {
 message AddProjectRequest {
   // An absolute path to a git repository, or to a folder inside one.
   string path = 1;
-  // Whether to show it, switching the window to it; when not said, the person's choice in
-  // Settings → MCP server decides.
+  // Whether to show it, switching the window to it; when not said, it isn't.
   optional bool select = 2;
 }
 
@@ -189,8 +188,7 @@ message CreateWorktreeRequest {
   string base = 3;
   // Work on `base` itself instead of a new branch.
   bool existing = 4;
-  // Whether to show it, switching the window to it; when not said, the person's choice in
-  // Settings → MCP server decides.
+  // Whether to show it, switching the window to it; when not said, it isn't.
   optional bool select = 5;
 }
 

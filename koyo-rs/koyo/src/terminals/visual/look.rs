@@ -13,7 +13,7 @@
 
 use std::process::ExitCode;
 
-use super::drive::{act, focused, in_focus, press, type_line, wait};
+use super::drive::{act, focused, press, type_line, wait};
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
 use crate::projects::read_worktrees;
 use crate::shell::NewTerminal;
@@ -44,7 +44,6 @@ fn shots(drawn: &mut Drawn, fixtures: &str, said: &mut Vec<String>) -> Result<()
     act(drawn, Box::new(NewTerminal))?;
     wait(drawn, "the prompt", |text| !text.trim().is_empty())?;
     focused(drawn)?;
-    in_focus(drawn)?;
     type_line(drawn, "export PS1='$ '")?;
     for name in ["claude", "table", "powerline", "emoji"] {
         let shown = format!("shown-{name}");

@@ -148,9 +148,7 @@ pub fn read(
             }) => Part::Read(KoyoYml {
                 install,
                 start,
-                processes: (processes.into_iter())
-                    .map(|(name, command)| (name.as_str().to_owned(), command))
-                    .collect(),
+                processes,
             }),
             Part::Unwritten => Part::Unwritten,
             Part::Reading => Part::Reading,

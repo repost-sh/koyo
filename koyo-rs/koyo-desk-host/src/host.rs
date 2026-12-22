@@ -9,7 +9,8 @@ use std::time::{Duration, Instant};
 
 use koyo_desk_wire::Rect;
 use koyo_desk_wire::link::{
-    Answer, DesktopState, FromHost, LogLevel, Refusal, RefusalCode, RequestId, ToHost, Window,
+    Answer, DesktopState, FromHost, LogLevel, Recording, Refusal, RefusalCode, RequestId, ToHost,
+    Window,
 };
 use objc2_core_foundation::{CGPoint, CGSize};
 
@@ -34,7 +35,8 @@ const LISTED_EVERY: Duration = Duration::from_millis(200);
 const LISTED_LIVELY: Duration = Duration::from_millis(16);
 const LIVELY_FOR: Duration = Duration::from_millis(500);
 const GRANTS_EVERY: Duration = Duration::from_secs(2);
-/// And while one is missing, so the person sees it taken the moment they give it.
+/// And while one is missing, so the person sees it taken the moment they give it; not one macOS
+/// refuses all the same, which nothing changes for this process.
 const GRANTS_AWAITED: Duration = Duration::from_millis(300);
 /// How long an app of the agent's gets to quit when asked.
 const QUITS_WITHIN: Duration = Duration::from_secs(3);
@@ -311,15 +313,18 @@ impl Host {
     pub fn capture(&mut self) {
         let watched = self.visible || !self.waits.is_empty();
         if let Some(streams) = &mut self.streams {
-            if self.grants.screen_recording {
-                streams.sync(&self.windows, self.backdrop.as_ref(), watched);
+            let refused = if self.grants.records() {
+                streams.sync(&self.windows, self.backdrop.as_ref(), watched)
             } else {
-                streams.sync(&[], None, watched);
-            }
+                streams.sync(&[], None, watched)
+            };
             let changes = streams.changes.load(Ordering::Relaxed);
             if changes != self.changes_seen {
                 self.changes_seen = changes;
                 self.changed = Instant::now();
+            }
+            if refused {
+                self.refused_capture();
             }
         }
     }
@@ -354,7 +359,8 @@ impl Host {
     }
 
     pub fn tick(&mut self) {
-        let awaited = !(self.grants.accessibility && self.grants.screen_recording);
+        let awaited =
+            !self.grants.accessibility || self.grants.screen_recording == Recording::Missing;
         if self.grants_read.elapsed()
             >= if awaited {
                 GRANTS_AWAITED
@@ -374,8 +380,12 @@ impl Host {
         } else {
             self.capture();
         }
-        for (request, result) in self.shots.poll() {
+        let shots = self.shots.poll();
+        for (request, result) in shots.answers {
             self.answer(request, result);
+        }
+        if shots.refused {
+            self.refused_capture();
         }
         self.guard_keys();
         self.waits();

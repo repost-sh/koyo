@@ -46,7 +46,6 @@ enum Words {
     /// The chrome around the sessions: the home's bar, a screen's menu, its header's worktrees.
     static let more = "More"
     static let settings = "Settings"
-    static let search = "Search"
     static let filter = "Filter"
     static let worktreesHere = "Lists the worktrees with sessions open, to switch to"
     static let noSessions = "No sessions"
@@ -89,6 +88,15 @@ enum Words {
     static let openChat = "Open Chat"
     /// What a pane the phone doesn't draw says under its title.
     static let shownOnTheMac = "Shown on the Mac"
+    /// What a session's row on the home offers, held: a terminal closed on every device, and a
+    /// terminal a Mac shows in a pane of its own put back in its worktree's terminal group, as
+    /// the Mac says them; and a terminal group's row, its terminals closed, which the group goes
+    /// with.
+    static let closeTerminal = "Close Terminal"
+    static let moveToTerminalGroup = "Move to Terminal Group"
+    static let closeTerminalGroup = "Close Terminal Group"
+    /// A terminal of a group taken out into a tab of its own, as the Mac's menu says it.
+    static let moveToNewTab = "Move to New Tab"
 
     /// Which pane of how many a glyph of the pane strip is.
     static func pane(_ pane: Int, of count: Int) -> String {
@@ -244,11 +252,24 @@ enum Words {
     }
 
     /// The Mac's question before closing a terminal whose program is busy
-    /// (`terminals/stop.rs`): its name, and what the program is doing.
-    static func closeBusyTerminal(_ terminal: TerminalRecord) -> Confirmation {
+    /// (`terminals/stop.rs`): what it's called, as the core says, and what the program is doing.
+    static func closeBusyTerminal(_ terminal: TerminalSummary) -> Confirmation {
         Confirmation(
-            question: "Close \(terminal.name)?",
-            detail: "\(terminal.name): \(doing(terminal)). Closing ends what's running."
+            question: "Close \(terminal.title)?",
+            detail: "\(terminal.title): \(doing(terminal.record)). Closing ends what's running."
+        )
+    }
+
+    /// The Mac's question before ending `terminals`, whose programs closing what holds them ends
+    /// (`terminals/stop.rs`): one by its name, several by how many, each with what its program is
+    /// doing; nil for none, which closes without asking.
+    static func closeTerminals(_ terminals: [TerminalSummary]) -> Confirmation? {
+        guard let first = terminals.first else { return nil }
+        guard terminals.count > 1 else { return closeBusyTerminal(first) }
+        let listed = terminals.map { "\($0.title): \(doing($0.record))" }
+        return Confirmation(
+            question: "Close \(terminals.count) terminals?",
+            detail: "\(listed.joined(separator: " · ")). Closing ends what's running."
         )
     }
 
@@ -258,7 +279,8 @@ enum Words {
         let words =
             switch terminal.status {
             case .running: "running"
-            case .idle: "idle"
+            case .prompt: "at the prompt"
+            case .quiet: "quiet"
             case .needsInput: "needs input"
             case .exited: "exited"
             case .unknown, .other: "starting"

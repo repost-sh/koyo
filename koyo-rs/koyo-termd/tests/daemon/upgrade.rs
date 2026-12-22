@@ -19,8 +19,8 @@ use koyo_daemon::login::LOGIN_LIMIT;
 use koyo_rpc::Origin;
 use tonic::service::Routes;
 use koyo_term_control::{
-    ClientError, ClientKind, Connection, Hello, Naming, OpenRequest, OwnDaemon, Place, Program,
-    Selector, Status, TermDir, TerminalRecord,
+    ClientError, ClientKind, Connection, Hello, OpenRequest, OwnDaemon, Place, Program, Selector,
+    Status, TermDir, TerminalRecord,
 };
 
 use super::{DAEMON, Shows as _, StopOnDrop, WAIT, connect, hello, test_dir, wait_until};
@@ -64,7 +64,7 @@ fn a_terminals_program_outlives_its_daemon_stopped_or_killed_and_is_taken_back()
         "echo ready; sleep 1; echo meanwhile; while read line; do echo said:$line; done",
     ];
     let before = connect(&dir, ClientKind::App);
-    let (stopped, _) = before.open("stopped", &cwd, &echoing, false);
+    let stopped = before.open(&cwd, &echoing);
     let stopped_pid = before.record(&stopped.handle).pid;
     signal(&dir, libc::SIGTERM);
     wait_until("the stopped daemon to let go of its socket", || {
@@ -73,7 +73,7 @@ fn a_terminals_program_outlives_its_daemon_stopped_or_killed_and_is_taken_back()
     std::thread::park_timeout(Duration::from_secs(2));
 
     let between = connect(&dir, ClientKind::App);
-    let (killed, _) = between.open("killed", &cwd, &echoing, false);
+    let killed = between.open(&cwd, &echoing);
     let killed_pid = between.record(&killed.handle).pid;
     let screen = |client: &super::Client, handle| client.screen(handle).lines.join("\n");
     wait_until("the stopped daemon's program's output on its screen", || {
@@ -104,7 +104,7 @@ fn a_daemon_of_another_held_build_is_replaced_at_once_its_programs_taken_back() 
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let echoing = ["/bin/sh", "-c", "while read line; do echo said:$line; done"];
     let before = connect(&dir, ClientKind::App);
-    let (terminal, _) = before.open("held", &cwd, &echoing, false);
+    let terminal = before.open(&cwd, &echoing);
     let pid = before.record(&terminal.handle).pid;
     drop(before);
     let written = std::fs::read_to_string(dir.daemon().version()).unwrap();
@@ -181,16 +181,16 @@ fn a_daemon_asked_to_stop_answers_the_requests_it_took() {
         cwd: Some(checkout.clone()),
     };
     let program = Program::argv(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]);
-    let request = OpenRequest::new(place, Naming::Exactly("held".into()), program);
+    let request = OpenRequest::new(place, program);
     let opening = std::thread::spawn({
         let connection = Arc::clone(&person.connection);
         move || connection.open(&request)
     });
     let mut reading = read_from(&head);
-    let stopping = connect(&dir, ClientKind::Cli);
-    let late = connect(&dir, ClientKind::Cli);
+    let stopping = connect(&dir, ClientKind::App);
+    let late = connect(&dir, ClientKind::App);
     stopping.connection.shutdown().unwrap();
-    match late.connection.list_terminals(None, &[]) {
+    match late.connection.list_terminals(None) {
         Err(ClientError::Protocol(error)) => {
             assert_eq!(
                 (error.message.as_str(), error.retryable),
@@ -229,7 +229,7 @@ fn daemon_held_at_login(dir: &TermDir) -> (PathBuf, PathBuf) {
 fn held_open(home: PathBuf) -> OpenRequest {
     let place = Place::NoWorktree { cwd: home };
     let program = Program::argv(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]);
-    OpenRequest::new(place, Naming::Exactly("readied".into()), program)
+    OpenRequest::new(place, program)
 }
 
 /// Starts the daemon of `dir` with its first login shell held up, and has a client open a
@@ -243,7 +243,7 @@ fn opening_held_at_login(dir: &TermDir) -> (Opening, std::fs::File) {
 }
 
 /// An open on a thread of its own, and how it ended.
-type Opening = std::thread::JoinHandle<Result<(TerminalRecord, bool), ClientError>>;
+type Opening = std::thread::JoinHandle<Result<TerminalRecord, ClientError>>;
 
 /// A daemon asked to stop doesn't wait on a program it's making ready to start: here its first,
 /// whose login environment it reads from a login shell its `.profile` holds up, reading a pipe
@@ -254,7 +254,7 @@ fn a_daemon_asked_to_stop_doesn_t_wait_on_a_program_it_s_making_ready() {
     let dir = test_dir("upgrade-readying");
     let _stop = StopOnDrop(dir.clone());
     let (opening, mut held) = opening_held_at_login(&dir);
-    let stopping = connect(&dir, ClientKind::Cli);
+    let stopping = connect(&dir, ClientKind::App);
     stopping.connection.shutdown().unwrap();
     let before = Instant::now() + LOGIN_LIMIT.saturating_sub(Duration::from_secs(1));
     while dir.socket().exists() && Instant::now() < before {
@@ -281,12 +281,12 @@ fn a_stopping_daemon_answers_a_request_it_took_before_it_lets_its_sessions_go() 
     let dir = test_dir("upgrade-read");
     let _stop = StopOnDrop(dir.clone());
     let (opening, mut held) = opening_held_at_login(&dir);
-    let stopping = connect(&dir, ClientKind::Cli);
+    let stopping = connect(&dir, ClientKind::App);
     let late = connect(&dir, ClientKind::App);
     stopping.connection.shutdown().unwrap();
     while stopping.events.recv_timeout(WAIT).is_ok() {}
     assert!(stopping.connection.is_closed(), "the daemon never let the session go");
-    let listed = late.connection.list_terminals(None, &[]);
+    let listed = late.connection.list_terminals(None);
     held.write_all(b"go\n").unwrap();
     drop(held);
     match opening.join().unwrap() {
@@ -310,7 +310,7 @@ fn a_program_that_reads_nothing_holds_up_neither_its_terminal_nor_the_stop() {
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
     let reads_nothing = ["/bin/sh", "-c", "stty raw -echo; echo ready; sleep 30"];
-    let (terminal, _) = person.open("unread", &cwd, &reads_nothing, false);
+    let terminal = person.open(&cwd, &reads_nothing);
     let shown = person.attach_ready(&terminal.handle);
     shown.typist.input(&vec![b'x'; 1 << 20]).unwrap();
     let screen = person.screen(&terminal.handle);
@@ -319,7 +319,7 @@ fn a_program_that_reads_nothing_holds_up_neither_its_terminal_nor_the_stop() {
         "{:?}",
         screen.lines
     );
-    let stopping = connect(&dir, ClientKind::Cli);
+    let stopping = connect(&dir, ClientKind::App);
     stopping.connection.shutdown().unwrap();
     wait_until("the socket to go", || !dir.socket().exists());
 }

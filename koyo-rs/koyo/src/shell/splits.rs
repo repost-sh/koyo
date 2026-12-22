@@ -221,7 +221,6 @@ impl Shell {
             .size_full()
             .flex()
             .flex_col()
-            .children(crate::chat_backdrop::behind(pane, cx))
             .child(hears_the_pointer(Over::Pane(id), cx))
             .map(|part| {
                 if alone_apart {

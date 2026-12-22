@@ -38,7 +38,7 @@ use crate::operation::malformed_request_id;
 use crate::{ControlError, Registered, RequestId};
 
 pub use client::{Answered, Client};
-pub use follow::{Follow, FollowLook, Following};
+pub use follow::{Follow, FollowAccounts, FollowLook, Following};
 pub use session::Session;
 #[cfg(feature = "folder")]
 pub use folder::{WIRE_VERSION, claim, control_folder, control_folder_here, reach};

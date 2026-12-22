@@ -1,43 +1,48 @@
 //! The operations that read and wait: the screen or the stream,
 //! input sent with its wait and read in one call, and waits on a terminal's state or screen.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use regex::Regex;
 use serde_json::{Value, json};
 
-use super::{Done, Executor, invalid, shape};
+use super::{Done, Executor, shape};
 use crate::catalog::args::{ReadArgs, ReadMode, ReadSpec, SendArgs, WaitArgs, WaitFor, WaitSpec};
 use crate::{
-    ClientError, Controller, ErrorCode, Handle, LogKind, ProtocolError, ScreenRead, StreamRead,
-    SendRequest, Status,
+    ClientError, ErrorCode, Handle, LogKind, ProtocolError, SendRequest, StreamRead, WaitRequest,
+    Waited,
 };
 
-/// How often a wait looks again.
-const POLL: Duration = Duration::from_millis(100);
-/// How long after input a wait for the prompt trusts a status that hasn't moved yet.
-const SETTLE: Duration = Duration::from_secs(2);
+/// How long a wait lasts unless it says, and the longest it may.
+const TIMEOUT: Duration = Duration::from_secs(25);
+const LONGEST: Duration = Duration::from_mins(10);
+/// How long the screen holds still for `stable` unless the wait says.
+const STABLE: Duration = Duration::from_millis(1500);
 
-/// What a wait saw.
-pub(super) struct Waited {
-    met: bool,
+/// A wait for `until` as the daemon answered it, in the shapes the tools answer.
+pub(super) struct Wait {
     until: WaitFor,
-    elapsed_ms: u64,
-    status: Status,
-    last_exit: Option<i32>,
-    found: Option<Value>,
-    saw_running: bool,
+    waited: Waited,
 }
 
-impl Waited {
+impl Wait {
+    /// What the terminal is called as the wait ended.
+    pub(super) fn title(&self) -> &str {
+        self.waited.record.display_title()
+    }
+
     pub(super) fn json(&self) -> Value {
+        let waited = &self.waited;
+        let found = (waited.found.as_ref())
+            .map(|found| json!({ "row": found.row, "col": found.col, "text": found.text }));
         json!({
-            "met": self.met,
+            "met": waited.met,
             "condition": self.until,
-            "elapsedMs": self.elapsed_ms,
-            "status": self.status,
-            "lastExit": self.last_exit,
-            "match": self.found,
+            "elapsedMs": waited.elapsed_ms,
+            "status": waited.record.status,
+            "exit": waited.record.exit.as_ref().map(shape::exit),
+            "closedAt": waited.closed_ms,
+            "lastExit": waited.record.last_exit,
+            "match": found,
         })
     }
 
@@ -46,52 +51,49 @@ impl Waited {
             .ok()
             .and_then(|value| value.as_str().map(str::to_owned))
             .unwrap_or_default();
-        let met = if self.met { "met" } else { "not met" };
-        format!("{condition} {met} after {} ms", self.elapsed_ms)
+        let waited = &self.waited;
+        let met = if waited.met { "met" } else { "not met" };
+        let mut words = format!("{condition} {met} after {} ms", waited.elapsed_ms);
+        if let Some(exit) = &waited.record.exit {
+            words = format!("{words}; the program {}", shape::ended(exit));
+        }
+        if waited.closed_ms.is_some() {
+            words.push_str("; the terminal was closed");
+        }
+        words
     }
 }
 
 impl Executor {
     pub(super) fn read(&self, args: &ReadArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let (structured, summary) = self.read_spec(&terminal.record.handle, &args.spec())?;
+        let (structured, summary) = self.read_spec(&args.terminal, args.spec())?;
         Ok(Done {
             structured,
             summary,
         })
     }
 
-    /// The number of the screen's frame, which moves on when what it shows changes.
-    pub fn frame(&self, handle: &Handle) -> Result<u64, ProtocolError> {
-        Ok(self.screen(handle)?.frame)
-    }
-
-    fn screen(&self, handle: &Handle) -> Result<ScreenRead, ProtocolError> {
-        Self::answer(self.connection.read_screen(handle))
-    }
-
     pub(super) fn read_spec(
         &self,
         handle: &Handle,
-        spec: &ReadSpec,
+        spec: ReadSpec,
     ) -> Result<(Value, String), ProtocolError> {
         match spec.mode.unwrap_or_default() {
             ReadMode::Screen => {
-                let screen = self.screen(handle)?;
-                let (from, to) = rows(spec.rows.as_deref(), screen.lines.len())?;
-                let mut lines = screen.lines[from..to].to_vec();
-                if spec.fold_blank == Some(true) {
-                    lines.dedup_by(|line, before| line.is_empty() && before.is_empty());
-                }
+                let screen = Self::answer(self.connection.read_screen(handle))?;
                 let cursor_line = (screen.cursor)
                     .and_then(|cursor| screen.lines.get(usize::from(cursor.row)))
                     .cloned();
+                let mut state = (screen.exit.as_ref())
+                    .map_or_else(|| screen.status.words().to_owned(), shape::ended);
+                if screen.closed_ms.is_some() {
+                    state.push_str(", closed");
+                }
                 let summary = format!(
-                    "{}: {}×{}, {}{}",
-                    screen.name,
+                    "{}: {}×{}, {state}{}",
+                    screen.title,
                     screen.cols,
                     screen.rows,
-                    screen.status.words(),
                     if screen.alt_screen {
                         ", full screen"
                     } else {
@@ -99,23 +101,21 @@ impl Executor {
                     }
                 );
                 let structured = json!({
-                    "source": "screen",
                     "header": {
-                        "name": screen.name,
                         "title": screen.title,
                         "cols": screen.cols,
                         "rows": screen.rows,
                         "altScreen": screen.alt_screen,
-                        "mouse": screen.mouse,
                         "cursor": screen.cursor.map(|cursor| json!({
                             "row": cursor.row,
                             "col": cursor.col,
                             "visible": cursor.visible,
                         })),
-                        "frame": screen.frame,
                         "status": screen.status,
+                        "exit": screen.exit.as_ref().map(shape::exit),
+                        "closedAt": screen.closed_ms,
                     },
-                    "lines": lines,
+                    "lines": screen.lines,
                     "cursorLine": cursor_line,
                 });
                 Ok((structured, summary))
@@ -129,7 +129,6 @@ impl Executor {
                 } = Self::answer(self.connection.read_stream(handle, spec.cursor, spec.limit))?;
                 let summary = format!("{} bytes of output, up to cursor {next}", text.len());
                 let structured = json!({
-                    "source": "stream",
                     "text": text,
                     "nextCursor": next,
                     "oldestCursor": oldest,
@@ -141,64 +140,59 @@ impl Executor {
     }
 
     pub(super) fn send(&self, args: SendArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let handle = terminal.record.handle.clone();
+        let handle = args.terminal;
         let request = SendRequest {
             handle: handle.clone(),
             text: args.text,
             paste: args.paste,
             keys: args.keys.unwrap_or_default(),
             enter: args.enter.unwrap_or(false),
-            interrupt: args.interrupt.unwrap_or(false),
         };
         let commands_before = self.log_len(&handle, LogKind::Commands)?;
-        let free = terminal.record.control.holder.is_none();
-        let bytes = self.claiming(&handle, free, || self.connection.send(&request))?;
-        self.remember(&handle);
+        let bytes = self.claiming(&handle, || self.connection.send(&request))?;
         let then = args.then.unwrap_or_default();
         let waited = (then.wait.as_ref())
             .map(|spec| self.wait_for(&handle, spec, Some(commands_before)))
             .transpose()?;
         let submission = match &waited {
-            Some(waited) => {
-                let ran = waited.saw_running
+            Some(wait) => {
+                let ran = wait.waited.saw_running
                     || self.log_len(&handle, LogKind::Commands)? > commands_before;
                 Some(if ran { "observed" } else { "unobserved" })
             }
             None => None,
         };
-        let read = (then.read.as_ref())
+        let read = (then.read)
             .map(|spec| self.read_spec(&handle, spec))
             .transpose()?;
         let now = self.record(&handle)?;
-        let mut summary = format!("sent {bytes} bytes to {}", terminal.record.name);
-        if let Some(waited) = &waited {
-            summary = format!("{summary}; {}", waited.words());
+        let mut summary = format!("sent {bytes} bytes to {}", now.display_title());
+        if let Some(wait) = &waited {
+            summary = format!("{summary}; {}", wait.words());
         }
         Ok(Done {
             structured: json!({
-                "accepted": true,
                 "bytes": bytes,
-                "control": shape::control(&now.record.control, &self.actor),
+                "control": shape::control(&now.control, &self.actor),
                 "submission": submission,
-                "wait": waited.as_ref().map(Waited::json),
+                "wait": waited.as_ref().map(Wait::json),
                 "read": read.map(|(read, _)| read),
             }),
             summary,
         })
     }
 
-    /// Makes `call` of `handle`; a terminal no one holds (`free`) that needs control for it is
-    /// claimed first, as an agent takes one to write to it, and the call made again.
+    /// Makes `call`, which writes to `handle`: refused for needing control, a terminal no one
+    /// holds is claimed, as one agent's claim never takes it from anyone, and the call made
+    /// again.
     pub(super) fn claiming<T>(
         &self,
         handle: &Handle,
-        free: bool,
         call: impl Fn() -> Result<T, ClientError>,
     ) -> Result<T, ProtocolError> {
         match Self::answer(call()) {
-            Err(error) if error.code == ErrorCode::ControlRequired && free => {
-                Self::answer(self.connection.claim(handle, false, None))?;
+            Err(error) if error.code == ErrorCode::ControlRequired => {
+                Self::answer(self.connection.claim(handle))?;
                 Self::answer(call())
             }
             answer => answer,
@@ -206,160 +200,43 @@ impl Executor {
     }
 
     pub(super) fn wait(&self, args: &WaitArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let handle = terminal.record.handle;
-        let waited = self.wait_for(&handle, &args.spec(), None)?;
-        let read = (args.read.as_ref())
-            .map(|spec| self.read_spec(&handle, spec))
+        let handle = &args.terminal;
+        let waited = self.wait_for(handle, &args.spec(), None)?;
+        let read = (args.read)
+            .map(|spec| self.read_spec(handle, spec))
             .transpose()?;
         let mut structured = waited.json();
         if let Some((read, _)) = read {
             structured["read"] = read;
         }
         Ok(Done {
-            summary: format!("{}: {}", terminal.record.name, waited.words()),
+            summary: format!("{}: {}", waited.title(), waited.words()),
             structured,
         })
     }
 
-    /// Waits until `spec` holds or its time runs out. Right after input (`after_send`, the
-    /// commands log's length before it), a wait for the prompt or quiet first sees the
-    /// input taken: the program running, a command logged, or a moment gone by.
+    /// Waits until `spec` holds or its time runs out, as the terminal's daemon looks for it.
+    /// Right after input (`after_input`, the commands log's length before it), a wait for the
+    /// prompt or quiet first sees the input taken: the program running, a command logged, or a
+    /// moment gone by.
     pub(super) fn wait_for(
         &self,
         handle: &Handle,
         spec: &WaitSpec,
-        after_send: Option<u64>,
-    ) -> Result<Waited, ProtocolError> {
-        let timeout = Duration::from_millis(spec.timeout_ms.unwrap_or(25_000).min(600_000));
-        let pattern = match (spec.until, &spec.pattern) {
-            (WaitFor::Text | WaitFor::Gone, Some(pattern)) => {
-                Some(Regex::new(pattern).map_err(|error| invalid(format!("pattern: {error}")))?)
-            }
-            (WaitFor::Text | WaitFor::Gone, None) => {
-                return Err(invalid("waiting for text or for it to go needs a pattern"));
-            }
-            _ => None,
+        after_input: Option<u64>,
+    ) -> Result<Wait, ProtocolError> {
+        let wait = WaitRequest {
+            handle: handle.clone(),
+            until: spec.until,
+            pattern: spec.pattern.clone(),
+            stable: spec.stable_ms.map_or(STABLE, Duration::from_millis),
+            timeout: spec.timeout_ms.map_or(TIMEOUT, Duration::from_millis).min(LONGEST),
+            after_input,
         };
-        let stable_for = Duration::from_millis(spec.stable_ms.unwrap_or(1500));
-        let started = Instant::now();
-        let first = self.record(handle)?.record.status;
-        let mut saw_running = false;
-        let mut still: Option<(Vec<String>, Instant)> = None;
-        loop {
-            let record = self.record(handle)?.record;
-            saw_running |= record.status == Status::Running;
-            let settled = match after_send {
-                None => true,
-                Some(before) => {
-                    saw_running
-                        || self.log_len(handle, LogKind::Commands)? > before
-                        || started.elapsed() >= SETTLE
-                }
-            };
-            let mut found = None;
-            let met = match spec.until {
-                WaitFor::Idle => settled && record.status == Status::Idle,
-                WaitFor::Prompt => {
-                    settled && record.status == Status::Idle && record.status_reason == "prompt"
-                }
-                WaitFor::Running => record.status == Status::Running,
-                WaitFor::Exit => record.status == Status::Exited,
-                WaitFor::NeedsInput => record.status == Status::NeedsInput,
-                WaitFor::Control => {
-                    !matches!(record.control.holder, Some(Controller::Human { .. }))
-                }
-                WaitFor::StatusChange => record.status != first,
-                WaitFor::Text | WaitFor::Gone | WaitFor::Stable => {
-                    let screen = self.screen(handle)?;
-                    let (from, to) = rows(spec.rows.as_deref(), screen.lines.len())?;
-                    let lines = &screen.lines[from..to];
-                    match (spec.until, &pattern) {
-                        (WaitFor::Text, Some(pattern)) => {
-                            found = find(pattern, lines, from);
-                            found.is_some()
-                        }
-                        (WaitFor::Gone, Some(pattern)) => find(pattern, lines, from).is_none(),
-                        _ => match &still {
-                            Some((before, since)) if before.as_slice() == lines => {
-                                since.elapsed() >= stable_for
-                            }
-                            _ => {
-                                still = Some((lines.to_vec(), Instant::now()));
-                                false
-                            }
-                        },
-                    }
-                }
-            };
-            let elapsed = started.elapsed();
-            if met || elapsed >= timeout {
-                return Ok(Waited {
-                    met,
-                    until: spec.until,
-                    elapsed_ms: u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
-                    status: record.status,
-                    last_exit: record.last_exit,
-                    found,
-                    saw_running,
-                });
-            }
-            std::thread::park_timeout(POLL.min(timeout.saturating_sub(elapsed)));
-        }
-    }
-}
-
-/// Rows `a:b` of a screen `len` rows tall, clamped to it.
-fn rows(spec: Option<&str>, len: usize) -> Result<(usize, usize), ProtocolError> {
-    let Some(spec) = spec else {
-        return Ok((0, len));
-    };
-    let (from, to) = spec
-        .split_once(':')
-        .ok_or_else(|| invalid("rows is `a:b`, `a:` or `:b`"))?;
-    let bound = |text: &str, default: usize| -> Result<usize, ProtocolError> {
-        if text.is_empty() {
-            Ok(default)
-        } else {
-            text.trim()
-                .parse()
-                .map_err(|error| invalid(format!("rows is `a:b`, `a:` or `:b`: {error}")))
-        }
-    };
-    let to = bound(to, len)?.min(len);
-    let from = bound(from, 0)?.min(to);
-    Ok((from, to))
-}
-
-/// Where `pattern` first matches `lines`, which start at screen row `first`.
-fn find(pattern: &Regex, lines: &[String], first: usize) -> Option<Value> {
-    lines.iter().enumerate().find_map(|(index, line)| {
-        let found = pattern.find(line)?;
-        let col = line[..found.start()].chars().count();
-        Some(json!({ "row": first + index, "col": col, "text": found.as_str() }))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rows_are_clamped_slices() {
-        assert_eq!(rows(None, 10).unwrap(), (0, 10));
-        assert_eq!(rows(Some("2:5"), 10).unwrap(), (2, 5));
-        assert_eq!(rows(Some("8:"), 10).unwrap(), (8, 10));
-        assert_eq!(rows(Some(":3"), 10).unwrap(), (0, 3));
-        assert_eq!(rows(Some("4:40"), 10).unwrap(), (4, 10));
-        assert_eq!(rows(Some("9:2"), 10).unwrap(), (2, 2));
-        assert!(rows(Some("x"), 10).is_err());
-    }
-
-    #[test]
-    fn a_match_says_where_it_is() {
-        let lines = vec!["one".to_owned(), "été done".to_owned()];
-        let pattern = Regex::new("done").unwrap();
-        let found = find(&pattern, &lines, 3).unwrap();
-        assert_eq!(found, json!({ "row": 4, "col": 4, "text": "done" }));
+        let waited = Self::answer(self.connection.wait(&wait))?;
+        Ok(Wait {
+            until: spec.until,
+            waited,
+        })
     }
 }

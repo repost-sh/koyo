@@ -8,8 +8,9 @@ mod events;
 mod failure;
 mod records;
 mod session;
+mod wait;
 
-pub use calls::{attach_mode, log_from, pin_cells, signal};
+pub use calls::{attach_mode, log_from, pin_cells};
 pub use events::log_kind;
 pub use failure::{from_failure, refusal, refused, typing_refused};
 pub use records::{account, status};

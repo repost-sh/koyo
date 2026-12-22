@@ -13,8 +13,6 @@ use crate::visual::{Drawn, Result};
 
 /// How long the shell gets to answer.
 pub const PATIENCE: Duration = Duration::from_secs(20);
-/// Longer than a tab takes to come into focus (`Settings::focus_fade`).
-const FADE: Duration = Duration::from_secs(1);
 /// Longer than the rails take to fold away with the sidebar or come out with it, their spring
 /// settled (`shell/rails.rs`).
 const FOLD: Duration = Duration::from_secs(1);
@@ -221,11 +219,6 @@ pub fn send(drawn: &mut Drawn, input: PlatformInput) -> Result<()> {
             window.dispatch_event(input, cx);
         })
         .map_err(|error| error.to_string())
-}
-
-/// Has the tab that took another's place come into focus (`shell/into_focus.rs`).
-pub fn in_focus(drawn: &mut Drawn) -> Result<()> {
-    at_rest(drawn, FADE)
 }
 
 /// Has the sidebar folded away or come out, the tabs laid out in the room it leaves them

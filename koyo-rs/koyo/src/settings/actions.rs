@@ -4,13 +4,15 @@ use gpui_kit::App;
 
 use super::{
     FlipDetailsItem, SetBranchPrefix, SetChatActivity, SetChatMode, SetChatTextSize,
-    SetChatVerbosity, SetChatWidth, SetLoosePages, chat_cli, chat_provider, placement, update,
+    SetChatVerbosity, SetChatWidth, SetLoosePages, chat_cli, chat_provider, placement, terminals,
+    update,
 };
 
 pub(super) fn init(cx: &mut App) {
     placement::init(cx);
     chat_provider::init(cx);
     chat_cli::init(cx);
+    terminals::init(cx);
     cx.on_action(|SetLoosePages(pages): &SetLoosePages, cx| {
         update(cx, |settings| settings.loose_pages = *pages);
     });

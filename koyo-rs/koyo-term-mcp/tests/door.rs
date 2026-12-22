@@ -14,14 +14,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::door::{FakeTerminals, StandInDoor, Window};
-use common::{App, answering, answers, call, connect, failure, legacy, scratch};
+use common::{App, answering, answers, call, connect, failure, scratch};
 use koyo_app_api::stand_in::Heard;
 use koyo_app_api::{APP_LAUNCH, CallError, ControlError, ErrorCode as AppCode, catalog};
 use koyo_term_control::catalog::{CATALOG, Scope};
 use koyo_rpc::DoorChat;
 use koyo_term_mcp::{Config, Door, Server};
 use rmcp::ServiceError;
-use rmcp::model::{CallToolRequestParams, ErrorCode, ProtocolVersion};
+use rmcp::model::{CallToolRequestParams, ErrorCode};
 use serde_json::json;
 
 const CHAT: &str = "019b2a3c-0000-7000-8000-000000000001";
@@ -35,7 +35,6 @@ fn contained(path: &Path) -> Server {
         daemon,
         grants: Scope::AGENT.to_vec(),
         cwd: None,
-        session: None,
         client: None,
         release: RELEASE,
     };
@@ -62,7 +61,7 @@ fn named() -> String {
 async fn through_a_door_it_lists_what_a_chat_here_is_listed_but_the_simulators_and_agent_desktop() {
     let dir = scratch("door-list");
     let (door, _terminals) = stand_in(&dir, acting(&dir));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(contained(door.path())).await;
     let tools = session.peer().list_all_tools().await.unwrap();
     let listed = |name: &str| tools.iter().any(|tool| tool.name == name);
 
@@ -78,7 +77,7 @@ async fn through_a_door_it_lists_what_a_chat_here_is_listed_but_the_simulators_a
     let instructions = (session.peer().peer_info())
         .and_then(|info| info.instructions.clone())
         .unwrap();
-    assert!(instructions.contains("container"), "{instructions}");
+    assert!(!instructions.contains(APP_LAUNCH), "{instructions}");
     assert!(door.asked_nothing(), "listing calls nothing through the door");
 }
 
@@ -87,7 +86,7 @@ async fn each_leg_calls_through_the_door_the_apps_calls_naming_its_chat() {
     let dir = scratch("door-legs");
     let app = App::start(&common::folder(&dir), answering());
     let (door, terminals) = stand_in(&dir, acting(&dir));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(contained(door.path())).await;
 
     let listed = call(&session, "tab_list", json!({})).await;
     assert_ne!(listed.is_error, Some(true), "{listed:?}");
@@ -116,7 +115,7 @@ async fn each_leg_calls_through_the_door_the_apps_calls_naming_its_chat() {
 async fn a_name_it_doesnt_list_is_an_unknown_tool_and_reaches_nothing() {
     let dir = scratch("door-unlisted");
     let (door, terminals) = stand_in(&dir, acting(&dir));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(contained(door.path())).await;
     for name in ["device_list", "desktop_open", "app_launch"] {
         let request = CallToolRequestParams::new(name).with_arguments(serde_json::Map::new());
         let refused = session.peer().call_tool(request).await.unwrap_err();
@@ -139,7 +138,7 @@ async fn a_refusal_comes_back_with_its_code_its_words_and_whether_its_retryable(
         Arc::new(move |_| Err(ControlError::new(AppCode::Unsupported, words))),
     );
     let (door, _terminals) = stand_in(&dir, acting(&dir));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(contained(door.path())).await;
     let opened = call(&session, "tab_open", json!({ "kind": "terminal" })).await;
     let refused = failure(&opened);
     assert_eq!(refused["code"], "unsupported");
@@ -152,7 +151,7 @@ async fn with_no_window_acting_the_agent_is_told_so_and_the_terminals_still_work
     let dir = scratch("door-none");
     let none = "No Mac with this chat open is connected to this server: Koyo's window tools act in a window that shows the chat. Its terminal tools work without one.";
     let (door, terminals) = stand_in(&dir, Window::None(none.to_owned()));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(contained(door.path())).await;
     let refused = failure(&call(&session, "tab_list", json!({})).await);
     assert_eq!(refused["code"], "app_not_running");
     assert_eq!(refused["message"], none);
@@ -181,11 +180,7 @@ async fn the_doors_connection_ending_mid_session_is_lost_and_the_next_call_conne
         }),
     );
     let (door, _terminals) = stand_in(&dir, acting(&dir));
-    let (session, _) = connect(contained(door.path()), ProtocolVersion::V_2025_11_25).await;
-    legacy(&session, "koyo://tabs", true).await;
-    assert_eq!(app.next_follow(), "tab_list");
-    assert_eq!(door.next_at("/koyo.app.v1.").chat, Some(named()));
-
+    let session = connect(contained(door.path())).await;
     let waiting = {
         let peer = session.peer().clone();
         tokio::spawn(async move {
@@ -195,6 +190,7 @@ async fn the_doors_connection_ending_mid_session_is_lost_and_the_next_call_conne
         })
     };
     waits.recv_timeout(common::HEARING).unwrap();
+    assert_eq!(door.next_at("/koyo.app.v1.").chat, Some(named()));
     door.end_windows();
     let lost = waiting.await.unwrap();
     let lost = failure(&lost);
@@ -206,22 +202,17 @@ async fn the_doors_connection_ending_mid_session_is_lost_and_the_next_call_conne
     drop(release);
     assert_eq!(app.next_call().operation, "chat_read");
 
-    let again = door.next_at("/koyo.app.v1.AppService/OpenSession");
-    assert_eq!(again.chat, Some(named()), "the resources are followed again");
-    assert_eq!(app.next_follow(), "tab_list");
     let listed = call(&session, "tab_list", json!({})).await;
     assert_ne!(listed.is_error, Some(true), "{listed:?}");
+    let again = door.next_at("/koyo.app.v1.AppService/OpenSession");
+    assert_eq!(again.chat, Some(named()), "the next call opens a session anew");
     assert_eq!(app.next_call().operation, "tab_list");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn in_container_where_no_door_answers_it_gets_nothing() {
     let dir = scratch("door-nothing");
-    let (session, _) = connect(
-        contained(&dir.join("door.sock")),
-        ProtocolVersion::V_2025_11_25,
-    )
-    .await;
+    let session = connect(contained(&dir.join("door.sock"))).await;
     for name in ["tab_list", "terminal_list"] {
         let refused = failure(&call(&session, name, json!({})).await);
         assert_eq!(refused["code"], "internal", "{name}: {refused}");

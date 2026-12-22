@@ -6,11 +6,11 @@ use crate::browser::profiles::By;
 use crate::launcher::Launcher;
 use crate::model::Win;
 use crate::model::tests::chat;
-use crate::model::{Browser, Content, Edge, NewPane, Pane, Tab, Unloaded};
+use crate::model::{Browser, Content, Edge, Pane, Tab, Unloaded};
 use crate::navigation::SettingsPage;
 use crate::shell::Shell;
 use crate::test_support::{
-    click_pane, dialog, draw, keyboard_at_window, keyboard_in, open_page, tabs,
+    click_pane, dialog, draw, keyboard_at_window, keyboard_in, open_page, tabs, terminal_pane,
 };
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, Modifiers, TestAppContext, VisualTestContext,
@@ -37,7 +37,13 @@ fn the_address_bar_says_what_is_shown(cx: &mut TestAppContext) {
     let shown = [
         (Tab::Single(page), "example.com"),
         (chat("Plan the release"), "Plan the release"),
-        (Tab::Single(Pane::new(NewPane::Terminal)), "zsh"),
+        (
+            Tab::Single(Pane {
+                title: "zsh".into(),
+                ..terminal_pane("term_1")
+            }),
+            "zsh",
+        ),
         (Tab::Single(Pane::of(Content::Editor(None))), "Editor"),
         (
             Tab::Single(Pane::of_unopened_viewer("/src/app/shot.png".into())),

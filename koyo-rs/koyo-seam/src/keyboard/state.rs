@@ -76,8 +76,10 @@ pub enum Intent {
     Switcher,
     /// The launcher's pick of an open tab.
     Launcher,
-    /// An app control client's `pane_focus`, which moves the person's keyboard as they would.
+    /// An app control client's `tab_select`, which moves the person's keyboard as they would.
     PaneFocus,
+    /// A terminal picked in its terminal group's list.
+    GroupedTerminal,
 }
 
 /// Why the keyboard moved.

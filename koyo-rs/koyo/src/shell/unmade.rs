@@ -7,18 +7,23 @@
 use std::path::PathBuf;
 
 use gpui_kit::{AppContext as _, Context, Window};
+use koyo_term_control::CliChat;
 
 use super::{Shared, Shell};
 use crate::agent_desktop::DeskView;
 use crate::browser::profiles::By;
 use crate::devices::Chosen;
-use crate::model::{ChatPane, Content, Device, Tab, Unloaded, ViewerFile, Win};
+use crate::model::{ChatPane, Content, Device, Tab, TermRef, Unloaded, ViewerFile, Win};
 
-/// What the shown tab's panes don't have yet, by their panes' ids; a terminal by the number
-/// `crate::terminals` knows it by.
+/// What the shown tab's panes don't have yet, by their panes' ids; a terminal by its host and its
+/// handle.
 #[derive(Default)]
 struct Unmade {
-    terminals: Vec<u64>,
+    terminals: Vec<TermRef>,
+    /// The terminals that ended for good, whose panes show a new shell each once it's open.
+    renewals: Vec<TermRef>,
+    /// The chats in their providers' own CLIs whose terminals aren't open yet.
+    cli_chats: Vec<CliChat>,
     /// The chat panes without their views; none when no pane is a chat's.
     chats: Option<Vec<(u64, ChatPane)>>,
     pages: Vec<(u64, Unloaded, By)>,
@@ -40,8 +45,14 @@ impl Shell {
         }
         let unmade = self.shared.read(cx).unmade(by);
         self.make_launchers(unmade.launchers, window, cx);
-        for id in unmade.terminals {
-            self.terminal_view(id, cx);
+        for terminal in &unmade.terminals {
+            self.terminal_view(terminal, cx);
+        }
+        if !unmade.renewals.is_empty() {
+            (self.shared).update(cx, |shared, cx| shared.renew_terminals(unmade.renewals, cx));
+        }
+        for chat in &unmade.cli_chats {
+            (self.shared).update(cx, |shared, cx| shared.open_chat_terminal(chat, cx));
         }
         if let Some(chats) = unmade.chats {
             self.make_chats(chats, window, cx);
@@ -92,8 +103,17 @@ impl Shared {
                         chats.push((id, chat.clone()));
                     }
                 }
-                Content::Terminal(terminal) => unmade.terminals.extend(*terminal),
-                Content::CliChat(chat) => unmade.terminals.push(chat.terminal),
+                Content::Terminal(terminal) => self.unmade_terminal(terminal, true, &mut unmade),
+                Content::TerminalGroup(group) => {
+                    for held in group.held() {
+                        let shown = *held == group.shown().terminal;
+                        self.unmade_terminal(held, shown, &mut unmade);
+                    }
+                }
+                Content::CliChat(chat) => match &chat.terminal {
+                    Some(terminal) => unmade.terminals.push(terminal.clone()),
+                    None => unmade.cli_chats.push(chat.chat.clone()),
+                },
                 Content::Browser(browser) => {
                     let page = browser.unloaded().map(|page| (id, page.clone(), browser.by));
                     unmade.pages.extend(page);
@@ -115,5 +135,15 @@ impl Shared {
             }
         }
         unmade
+    }
+
+    /// What `terminal`, drawn when `shown`, makes: a new shell, shown or not, when it ended for
+    /// good; its view, once it's drawn.
+    fn unmade_terminal(&self, terminal: &TermRef, shown: bool, unmade: &mut Unmade) {
+        if self.terminals.renews(terminal) {
+            unmade.renewals.push(terminal.clone());
+        } else if shown {
+            unmade.terminals.push(terminal.clone());
+        }
     }
 }

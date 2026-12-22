@@ -22,7 +22,10 @@ impl Shared {
                 log::warn!("couldn't stop the other build's terminal daemon: {error}");
             }
             this.update(cx, |this, cx| {
-                for made in this.terminals.views.values().filter(|made| made.host.is_this()) {
+                let own = (this.terminals.views.iter())
+                    .filter(|(terminal, _)| terminal.host.is_this())
+                    .map(|(_, made)| made);
+                for made in own {
                     made.view.update(cx, |view, cx| match &replaced {
                         Ok(()) => view.try_again(cx),
                         Err(error) => view.replace_failed(error, cx),

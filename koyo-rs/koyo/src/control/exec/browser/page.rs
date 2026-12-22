@@ -76,7 +76,7 @@ pub(super) fn refused(refused: Refused) -> ControlError {
         } => ControlError::person_using_page(),
         Refused::PersonHasControl { .. } => ControlError::person_has_control(),
         Refused::ControlRequired { holder } => ControlError::control_required(format!(
-            "{} holds this page; browser_claim with takeover takes it over.",
+            "{} holds this page: open another of your own.",
             holder.label
         )),
     }

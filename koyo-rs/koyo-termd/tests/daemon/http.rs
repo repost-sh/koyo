@@ -147,21 +147,16 @@ fn unchunked(mut body: &[u8]) -> Vec<u8> {
 
 /// Pins a terminal from `session` at 100x30, and the person watching it sees the pin: the
 /// terminal, and the person's view of it.
-fn pin_from(
-    session: &mut Session,
-    person: &Client,
-    name: &str,
-    cwd: &Path,
-) -> (Handle, Attachment) {
+fn pin_from(session: &mut Session, person: &Client, cwd: &Path) -> (Handle, Attachment) {
     let opened = session.call(
         "terminal_open",
-        &json!({ "name": name, "command": ["/bin/sh", "-c", "read line"], "cwd": cwd }),
+        &json!({ "command": ["/bin/sh", "-c", "read line"], "cwd": cwd }),
     );
     let handle = Handle(opened["terminal"]["terminal"].as_str().unwrap().to_owned());
     let watching = person.attach(&handle, None);
     let resized = session.call(
         "terminal_resize",
-        &json!({ "terminal": handle.0, "cols": 100, "rows": 30, "then": {} }),
+        &json!({ "terminal": handle.0, "cols": 100, "rows": 30 }),
     );
     assert_eq!(resized["pinned"]["by"]["kind"], "agent", "{resized}");
     person.event_until(&handle, |kind| {
@@ -204,7 +199,6 @@ fn an_http_sessions_pin_goes_when_its_client_ends_it_or_the_server_stops() {
         daemon: Reach::Own(super::own(&dir)),
         grants: Scope::AGENT.to_vec(),
         cwd: Some(checkout),
-        session: None,
         client: None,
         release: "0",
     };
@@ -213,13 +207,13 @@ fn an_http_sessions_pin_goes_when_its_client_ends_it_or_the_server_stops() {
     let server = HttpServer::start(0, config, connect).unwrap();
 
     let mut session = Session::start(server.port());
-    let (handle, _watching) = pin_from(&mut session, &person, "ended", &cwd);
+    let (handle, _watching) = pin_from(&mut session, &person, &cwd);
     let ended = session.send("DELETE", None);
     assert!((200..300).contains(&ended.status), "{}", ended.body);
     unpinned(&person, &handle);
 
     let mut session = Session::start(server.port());
-    let (handle, _watching) = pin_from(&mut session, &person, "stopped", &cwd);
+    let (handle, _watching) = pin_from(&mut session, &person, &cwd);
     drop(server);
     unpinned(&person, &handle);
 }

@@ -11,6 +11,9 @@
     clippy::panic,
     reason = "a test fails loudly at the step that broke"
 )]
+#[expect(dead_code, reason = "each test crate builds what it needs of these")]
+#[path = "../support/daemons.rs"]
+mod daemons;
 #[path = "../support/program.rs"]
 mod program;
 #[path = "../support/release.rs"]
@@ -59,7 +62,8 @@ fn new_build() -> String {
 }
 
 /// An install of Koyo 0.1.0, its data folder and home, the release of 0.2.0, and the service
-/// manager of its daemons' jobs. Removed when dropped, with the terminal daemon it started.
+/// manager of its daemons' jobs. Removed when dropped, with the terminal daemon it started and
+/// every terminal it opened there.
 struct Host {
     root: PathBuf,
     daemons: All,
@@ -184,9 +188,9 @@ impl Host {
         names(&self.install().versions())
     }
 
-    /// Starts the terminal daemon of the data folder, and opens a terminal called `name` in it
-    /// whose process runs a while.
-    fn run_terminal(&mut self, name: &str) {
+    /// Starts the terminal daemon of the data folder, and opens a terminal in it whose process
+    /// runs a while.
+    fn run_terminal(&mut self) {
         let terminals = self.daemons.terminals();
         let mut termd = Command::new(PROGRAM);
         termd
@@ -195,7 +199,7 @@ impl Host {
             .env("HOME", self.root.join("h"))
             .env("SHELL", "/bin/sh");
         terminals::start(&terminals, termd);
-        terminals::open(&terminals, name, &self.root.join("h"));
+        terminals::open(&terminals, &self.root.join("h"));
         self.terminals = Some(terminals);
     }
 }
@@ -203,7 +207,7 @@ impl Host {
 impl Drop for Host {
     fn drop(&mut self) {
         if let Some(terminals) = &self.terminals {
-            let _ = koyo_daemon::stop(&terminals.daemon(), |_| false);
+            daemons::end_terminals(terminals);
         }
         let _ = std::fs::remove_dir_all(&self.root);
     }
@@ -301,15 +305,15 @@ fn an_update_holds_while_a_terminal_runs_unless_told_to_end_it() {
     let mut host = Host::new("update-terminals");
     let (sha256, bytes) = host.publish();
     let bytes = bytes.to_string();
-    host.run_terminal("build");
+    host.run_terminal();
 
     let (said, ran) = host.update(&["0.2.0", NEW_COMMIT, ADDRESS, &sha256, &bytes]);
     let home = host.root.join("h");
     assert_eq!(
         ran,
         Err(Halt::Held(format!(
-            "Updating Koyo ends the terminals running here:\n  build  {}\nAdd --end-terminals to \
-             go ahead.",
+            "Updating Koyo ends the terminals running here:\n  /bin/sleep 60  {}\nAdd \
+             --end-terminals to go ahead.",
             home.display()
         )))
     );

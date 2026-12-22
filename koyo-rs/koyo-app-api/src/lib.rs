@@ -9,6 +9,7 @@
 //! Adding an operation is its types in `ops/<domain>.rs`, its messages in `proto/koyo/app/v1`
 //! and `convert`, and one line in the registry (`command.rs`).
 
+pub mod accounts;
 mod call_error;
 #[cfg(feature = "folder")]
 pub mod cli;

@@ -23,16 +23,14 @@ pub(super) fn stop(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     })?;
     let second = shown(drawn).ok_or("the second terminal isn't known")?;
     control::holds(drawn, "the second shell at its prompt", |state| {
-        state.status == Status::Idle && state.reason == "prompt"
+        state.status == Status::Prompt
     })?;
     act(drawn, Box::new(StopTerminal))?;
     let shell = drawn.shell.clone();
     wait_until(drawn, "the stopped terminal's tab to go", |drawn| {
         Ok(drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let shared = shell.shared.read(cx);
-            let id = shared.terminals.tab_of(HostId::This, &second);
-            !id.is_some_and(|id| shared.workspace.terminal_tabs().any(|(_, tab)| tab == id))
+            shell.shared.read(cx).terminal_tab(HostId::This, &second).is_none()
         }))
     })?;
     wait_until(drawn, "the first shell shown again", |drawn| {
@@ -55,14 +53,14 @@ fn closed(drawn: &mut Drawn, first: &Handle, said: &mut Vec<String>) -> Result<(
     })?;
     let handle = shown(drawn).ok_or("the shell to close isn't known")?;
     control::holds(drawn, "the shell to close at its prompt", |state| {
-        state.status == Status::Idle && state.reason == "prompt"
+        state.status == Status::Prompt
     })?;
     type_line(drawn, &format!("echo {MARK}"))?;
     wait(drawn, "the shell's output", |text| {
         text.lines().any(|line| line == MARK)
     })?;
     control::holds(drawn, "the shell back at its prompt", |state| {
-        state.status == Status::Idle && state.reason == "prompt"
+        state.status == Status::Prompt
     })?;
 
     act(drawn, Box::new(CloseTab))?;
@@ -77,7 +75,7 @@ fn closed(drawn: &mut Drawn, first: &Handle, said: &mut Vec<String>) -> Result<(
     let tabs = |drawn: &mut Drawn| {
         drawn.cx.read(|cx| {
             (shell.read(cx).shared.read(cx).workspace)
-                .terminal_tabs()
+                .terminals_held()
                 .count()
         })
     };
@@ -97,7 +95,7 @@ fn closed(drawn: &mut Drawn, first: &Handle, said: &mut Vec<String>) -> Result<(
         Ok(shown(drawn).is_some_and(|shown| shown != *first && shown != handle))
     })?;
     control::holds(drawn, "the new shell at its prompt", |state| {
-        state.status == Status::Idle && state.reason == "prompt"
+        state.status == Status::Prompt
     })?;
     if text(drawn)?.contains(MARK) {
         return Err("the reopened tab shows the closed shell's screen".into());
@@ -125,7 +123,7 @@ pub(super) fn end_everything(drawn: &mut Drawn, said: &mut Vec<String>) -> Resul
         .update(|cx| shell.read(cx).shared.read(cx).own_terminals(cx))
         .ok_or("the app has no terminal client")?;
     let terminals = (own.client.connection_now())
-        .and_then(|session| session.list_terminals(None, &[]))
+        .and_then(|session| session.list_terminals(None))
         .map_err(|error| format!("listing: {error}"))?;
     let handles = terminals
         .into_iter()
@@ -178,7 +176,7 @@ fn in_the_daemon(drawn: &mut Drawn, handle: &Handle) -> Result<bool> {
         .cx
         .update(|cx| shell.read(cx).shared.read(cx).own_terminals(cx));
     let terminals = (own.ok_or("the app has no terminal client")?.client.connection_now())
-        .and_then(|session| session.list_terminals(None, &[]))
+        .and_then(|session| session.list_terminals(None))
         .map_err(|error| format!("listing: {error}"))?;
     Ok((terminals.iter()).any(|summary| summary.record.handle == *handle))
 }
@@ -188,7 +186,6 @@ fn shown(drawn: &mut Drawn) -> Option<Handle> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shared.read(cx).shown(shell.win)?.0;
-        shell.shared.read(cx).terminals.handle_of(id).cloned()
+        Some(shell.shared.read(cx).shown(shell.win)?.0.handle)
     })
 }

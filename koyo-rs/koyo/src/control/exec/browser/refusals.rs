@@ -126,7 +126,7 @@ pub(super) fn unshown(pane: u64) -> ControlError {
         "Pane {pane}'s page isn't loaded: a tab brought back at launch, or one never shown, \
          loads its page only once Koyo's window shows its tab, which is the person's to decide. \
          Open a page of your own with tab_open, or ask the person to show this one; show it \
-         yourself (tab_select, pane_focus) only if they asked to see it."
+         yourself (tab_select) only if they asked to see it."
     ))
     .retryable(false)
 }
@@ -177,10 +177,6 @@ mod tests {
         assert!(restored.message.contains("Pane 7"));
         assert!(restored.message.contains("tab_open"));
         assert!(restored.message.contains("ask the person"));
-        assert!(
-            !restored.message.contains("app_focus"),
-            "the window is the person's"
-        );
         assert!(!restored.message.contains("Try again"));
         assert_eq!(
             failed(AgentError::NotOpen(NotOpen::Unshown), 7),

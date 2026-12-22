@@ -10,14 +10,16 @@
 //! which the keeper then runs the exchange on. One dial at a time per host, so the phone keeps one
 //! connection to it. A keeper ends when its host is removed, or the phone is. From a connection's
 //! end until the dial after it fails, the host is being reconnected to: it stands offline only
-//! once a dial failed.
+//! once a dial failed. Each connection to a host is numbered, from 1 for the first: what the phone
+//! hears of a host is of the connection it heard it on (`Reach`), so what it heard on one that
+//! ended is heard again on the next before the home takes the host's answers again (`home`).
 //!
 //! A host that proves another key than the pool's was set up again; one that refuses this phone's
 //! key with the alert `certificate_revoked` removed it, which the phone believes of any member, as
 //! any member may remove one. On the exchange the phone says its own entry, keeping none of the
 //! pool's records, and takes in each pool the host sends.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,7 +40,7 @@ use tonic::Streaming;
 use tonic::transport::Channel;
 
 use crate::error::PhoneError;
-use crate::lists;
+use crate::follows;
 use crate::shared::Shared;
 
 /// The longest a keeper waits between dials of a host it can't reach, in heartbeats.
@@ -86,14 +88,38 @@ impl Up {
     }
 }
 
+/// How a host of the pool stands from the phone, as far as what's heard of it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Its connection is up: the one numbered so.
+    Up(u64),
+    /// It's being dialed, for the first time since the phone started or again since its
+    /// connection ended, and no dial failed yet.
+    Calling,
+    /// The last dial of it failed: out of reach, it has said all it will until it's reached.
+    Unreached,
+}
+
+/// How a host with no connection up went out of the phone's reach, since its last connection or
+/// the phone started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Away {
+    /// Its connection ended, and its keeper is dialing it again, not yet failing.
+    Lost,
+    /// The last dial of it failed.
+    DialFailed,
+}
+
 /// The connections up, and the hosts kept.
 #[derive(Default)]
 pub struct Connections {
     up: Mutex<HashMap<DeviceId, Up>>,
+    /// The number of each host's connection up now or last, from 1 for the first.
+    numbers: Mutex<HashMap<DeviceId, u64>>,
+    /// The hosts lost or out of reach; none of one never dialed, or whose connection is up.
+    away: Mutex<HashMap<DeviceId, Away>>,
     /// The hosts a keeper runs for, each with what wakes it to dial at once.
     kept: Mutex<HashMap<DeviceId, Sender<()>>>,
-    /// The hosts whose connection ended and whose keeper hasn't yet failed to dial them again.
-    reconnecting: Mutex<HashSet<DeviceId>>,
     /// What each host's dial holds while it runs, so it runs once at a time.
     dialing: Mutex<HashMap<DeviceId, Arc<Mutex<()>>>>,
 }
@@ -112,21 +138,43 @@ impl Connections {
 
     /// Whether `host`'s connection ended and its keeper is dialing it again, not yet failing.
     pub fn is_reconnecting(&self, host: &DeviceId) -> bool {
-        self.reconnecting.lock().contains(host)
+        self.away.lock().get(host) == Some(&Away::Lost)
     }
 
-    /// Keeps `up` as the connection to `host`; one it replaces is let go.
+    /// How `host` stands from the phone: its connection up, and its number; being dialed; or out
+    /// of reach.
+    pub fn reach(&self, host: &DeviceId) -> Reach {
+        if let Some(number) = self.number_up(host) {
+            return Reach::Up(number);
+        }
+        match self.away.lock().get(host) {
+            Some(Away::DialFailed) => Reach::Unreached,
+            Some(Away::Lost) | None => Reach::Calling,
+        }
+    }
+
+    /// The number of `host`'s connection, while it's up.
+    pub fn number_up(&self, host: &DeviceId) -> Option<u64> {
+        let up = self.up.lock();
+        let live = up.get(host).is_some_and(|up| !up.ended.is_ended());
+        live.then(|| self.numbers.lock().get(host).copied().unwrap_or_default())
+    }
+
+    /// Keeps `up` as the connection to `host`, numbered after the one before it; one it replaces
+    /// is let go.
     pub fn register(&self, host: DeviceId, up: Up) {
-        self.reconnecting.lock().remove(&host);
-        if let Some(replaced) = self.up.lock().insert(host, up) {
+        self.away.lock().remove(&host);
+        let mut kept = self.up.lock();
+        *self.numbers.lock().entry(host).or_default() += 1;
+        if let Some(replaced) = kept.insert(host, up) {
             replaced.let_go();
         }
     }
 
-    /// Whether `host` was being reconnected to, which it is no longer: a dial failed, or it's no
-    /// host of the pool any more.
-    fn stop_reconnecting(&self, host: &DeviceId) -> bool {
-        self.reconnecting.lock().remove(host)
+    /// A dial of `host` failed: it's out of reach, and no longer being reconnected to. Whether
+    /// that changed how it stands.
+    fn dial_failed(&self, host: DeviceId) -> bool {
+        self.away.lock().insert(host, Away::DialFailed) != Some(Away::DialFailed)
     }
 
     /// Forgets `up`, `host`'s connection, which ended, if it's still the one kept: the host is
@@ -137,20 +185,20 @@ impl Connections {
             return false;
         }
         kept.remove(&host);
-        self.reconnecting.lock().insert(host);
+        self.away.lock().insert(host, Away::Lost);
         true
     }
 
     /// Lets go of the connection to `host`, which isn't being reconnected to any more.
     pub fn close(&self, host: &DeviceId) {
-        self.reconnecting.lock().remove(host);
+        self.away.lock().remove(host);
         if let Some(up) = self.up.lock().remove(host) {
             up.let_go();
         }
     }
 
     pub fn close_all(&self) {
-        self.reconnecting.lock().clear();
+        self.away.lock().clear();
         let closing: Vec<Up> = self.up.lock().drain().map(|(_, up)| up).collect();
         for up in closing {
             up.let_go();
@@ -201,7 +249,7 @@ pub fn connect(shared: &Arc<Shared>, host: DeviceId) -> Result<Up, PhoneError> {
     }
     log::info!("connection to {host} up");
     shared.connections.wake(&host);
-    lists::resume(shared, host);
+    follows::wake(shared, |followed| followed.host() == host);
     Ok(up)
 }
 
@@ -270,7 +318,7 @@ fn goes_on(shared: &Shared, host: DeviceId) -> bool {
     let on = !shared.is_stopped() && shared.is_host(host);
     if !on {
         kept.remove(&host);
-        shared.connections.stop_reconnecting(&host);
+        shared.connections.away.lock().remove(&host);
     }
     on
 }
@@ -305,7 +353,7 @@ fn run(shared: &Arc<Shared>, host: DeviceId, wake: &Receiver<()>) -> bool {
             }
             Err(error) => {
                 log::debug!("couldn't reach {host}: {error}");
-                if shared.connections.stop_reconnecting(&host) {
+                if shared.connections.dial_failed(host) {
                     shared.feed.changed();
                 }
                 if !shared.pause(wait, wake) {
@@ -368,13 +416,15 @@ fn exchange(shared: &Arc<Shared>, host: DeviceId, up: &Up) {
     }
 }
 
-/// Takes in what `host` said on the exchange: a pool, merged with the one held.
+/// Takes in what `host` said on the exchange: a pool, merged with the one held; that its app
+/// started, so what's followed of it is followed again at once.
 fn take(shared: &Arc<Shared>, host: DeviceId, answer: pb::ExchangeResponse) {
     match answer.kind {
         Some(pb::exchange_response::Kind::Pool(pool)) => match Pool::try_from(pool) {
             Ok(pool) => shared.merge(&pool),
             Err(invalid) => log::warn!("{host} sent a pool that doesn't read: {invalid}"),
         },
+        Some(pb::exchange_response::Kind::AppStarted(_)) => shared.app_started(host),
         Some(pb::exchange_response::Kind::Records(_)) => {
             log::debug!("{host} sent records to a phone, which keeps none");
         }

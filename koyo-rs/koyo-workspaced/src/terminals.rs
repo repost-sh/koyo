@@ -11,8 +11,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::Receiver;
 use koyo_term_control::{
-    ClientKind, Connection, Event, Hello, Naming, OpenRequest, Place, Program, Selector,
-    TerminalRecord,
+    ClientKind, Connection, Event, Hello, OpenRequest, Place, Program, Selector, TerminalRecord,
 };
 use koyo_workspace_control::{Code, Failure, Terminal};
 
@@ -33,13 +32,13 @@ impl Terminals {
         Terminals { socket, release }
     }
 
-    /// The terminals that run in the worktree at `path`, by name.
+    /// The terminals that run in the worktree at `path`, by title.
     pub fn running_in(&self, path: &Path) -> Result<Vec<Terminal>, Failure> {
         let Some((daemon, _)) = self.connect()? else {
             return Ok(Vec::new());
         };
         let mut terminals: Vec<Terminal> = (daemon.list(path)?.iter()).map(terminal).collect();
-        terminals.sort_by(|a, b| a.name.cmp(&b.name));
+        terminals.sort_by(|a, b| a.title.cmp(&b.title));
         Ok(terminals)
     }
 
@@ -51,16 +50,17 @@ impl Terminals {
         };
         for record in daemon.list(path)? {
             daemon.0.close_terminal(&record.handle).map_err(|error| {
-                failure(format!("Couldn't stop the terminal {}: {error}", record.name))
+                failure(format!("Couldn't stop the terminal {}: {error}", record.display_title()
+                ))
             })?;
         }
         Ok(())
     }
 
     /// Runs each of `processes`, by its name, in the worktree at `path`, in a terminal of its own
-    /// called by that name: its command, a line run there by the login shell. A terminal whose
-    /// process runs is left as it is, and one whose process ended runs again, its command as
-    /// asked now. That the terminals aren't running, when no daemon listens and there's a
+    /// that runs that process: its command, a line run there by the login shell. A terminal
+    /// whose process runs is left as it is, and one whose process ended runs again, its command
+    /// as asked now. That the terminals aren't running, when no daemon listens and there's a
     /// process.
     pub fn run_processes(&self, path: &Path, processes: &[(&str, &str)]) -> Result<(), Failure> {
         if processes.is_empty() {
@@ -68,14 +68,11 @@ impl Terminals {
         }
         let (daemon, _) = (self.connect()?).ok_or_else(|| failure(NOT_RUNNING.to_owned()))?;
         for (name, command) in processes {
-            let open = OpenRequest {
-                respawn: true,
-                ..OpenRequest::new(
-                    Place::worktree(Selector::Path(path.to_owned())),
-                    Naming::Exactly((*name).to_owned()),
-                    Program::Line((*command).to_owned()),
-                )
+            let process = Program::Process {
+                process: (*name).to_owned(),
+                line: (*command).to_owned(),
             };
+            let open = OpenRequest::new(Place::worktree(Selector::Path(path.to_owned())), process);
             (daemon.0.open(&open))
                 .map_err(|error| failure(format!("Couldn't run {name}: {error}")))?;
         }
@@ -133,7 +130,7 @@ impl Daemon {
     /// The records of the terminals that run in the worktree at `path`.
     fn list(&self, path: &Path) -> Result<Vec<TerminalRecord>, Failure> {
         let worktree = Selector::Path(path.to_owned());
-        match self.0.list_terminals(Some(&worktree), &[]) {
+        match self.0.list_terminals(Some(&worktree)) {
             Ok(terminals) => Ok(terminals.into_iter().map(|summary| summary.record).collect()),
             Err(error) => Err(failure(format!(
                 "Couldn't list the terminals in {}: {error}",
@@ -147,7 +144,7 @@ impl Daemon {
 /// harness this build doesn't run is told as the terminal it is.
 fn terminal(record: &TerminalRecord) -> Terminal {
     Terminal {
-        name: record.name.clone(),
+        title: record.display_title().to_owned(),
         status: record.status,
         reason: record.status_reason.clone(),
         chat: record.chat.as_ref().and_then(|chat| chat.provider.parse().ok()),

@@ -25,7 +25,8 @@ extension ScreenTests {
         try await made(listed: .after, shown: .terminals) { navigator, chat in
             #expect(navigator.shown == .terminals, "the home's filter changed")
             navigator.stack.removeAll()
-            #expect(navigator.directory.place(of: chat) == nil, "the list lists a chat")
+            let listed = navigator.directory.repos.flatMap(\.places).flatMap(\.sessions)
+            #expect(!listed.contains { $0.id == chat }, "the list lists a chat")
         }
     }
 
@@ -44,7 +45,7 @@ extension ScreenTests {
             throw Given.Unexpected(file: "update-layout-split")
         }
         let newPane = try #require(
-            splitLayout.tabs.first?.panes.first { ![1, 2].contains($0.pane) }?.pane
+            splitLayout.tabs.first?.pages.first { ![1, 2].contains($0.pane) }?.pane
         )
 
         try await Screen.host(harness.root, look: .dark) { window in
@@ -60,7 +61,7 @@ extension ScreenTests {
             let width = scroll.bounds.width
             #expect(scroll.contentOffset.x < 1, "expected pager at initial pane 0")
 
-            harness.navigator.panes.show(newPane, of: harness.layoutKey)
+            harness.navigator.panes.show(.pane(newPane), of: harness.layoutKey)
             try await Task.sleep(for: .milliseconds(200))
             harness.phone.take(.update(splitUpdate))
 
@@ -86,8 +87,10 @@ extension ScreenTests {
     ) async throws {
         let phone = Given.phone(taking: try Given.home())
         let host = try Given.macbook()
-        let before = try #require(phone.threads[host])
-        let quiet = try #require(phone.projects.first { $0.name == "site" }?.worktrees.first)
+        let before = try Given.listed()
+        let quiet = try #require(
+            Given.projects(of: before).first { $0.name == "site" }?.worktrees.first
+        )
         let chat = ThreadSummary(
             id: "made",
             cwd: quiet.path,
@@ -96,7 +99,11 @@ extension ScreenTests {
             unread: false,
             tabOpen: true
         )
-        let list = Update.threads(host: host, threads: [chat] + before)
+        let list = Update.home(
+            Given.rearranged(before) { id, rows in
+                id == quiet.id ? [.session(.chat(host: host, chat), toGroup: nil)] + rows : rows
+            }
+        )
         let navigator = Navigator(phone: phone)
         navigator.shown = shown
         let home = HomeStack(navigator: navigator).environment(phone)

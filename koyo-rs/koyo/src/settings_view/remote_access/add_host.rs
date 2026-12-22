@@ -392,7 +392,7 @@ impl AddHost {
     ) -> impl IntoElement {
         let p = theme::palette(cx);
         if self.closing {
-            let running = (self.terminal.as_ref()).map_or_else(String::new, |held| held.name(cx));
+            let running = (self.terminal.as_ref()).map_or_else(String::new, Held::name);
             let ids = ["remote-access-add-host-keep", "remote-access-add-host-end"];
             let keeps = cx.listener(|this, _, _, cx| {
                 this.closing = false;

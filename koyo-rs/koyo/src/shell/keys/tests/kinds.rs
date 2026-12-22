@@ -61,7 +61,8 @@ fn a_terminal_asked_for_takes_the_keyboard_into_its_view(cx: &mut TestAppContext
     no_daemon(&shell, cx);
     terminals_listed(&shell, &root, &[("term_keys", "zsh")], cx);
     let terminal = shell.read_with(cx, |shell, cx| {
-        let found = (shell.shared.read(cx).workspace).find_pane(|pane| pane.terminal().is_some());
+        let found =
+            (shell.shared.read(cx).workspace).find_pane(|pane| pane.drawn_terminal().is_some());
         found.map(|(_, pane)| pane).expect("the terminal's tab")
     });
     draw(window, cx);

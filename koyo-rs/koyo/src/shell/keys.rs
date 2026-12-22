@@ -65,7 +65,7 @@ impl Shell {
         self.follow_selection(window, cx);
         self.make_shown(window, cx);
         let shared = self.shared.read(cx);
-        let terminal = shared.workspace.pane(id).and_then(Pane::terminal);
+        let terminal = shared.workspace.pane(id).and_then(Pane::drawn_terminal);
         let keys = (shared.workspace.pane(id))
             .filter(|pane| !pane.is_hosted_chat())
             .and_then(|pane| Some((shared.keys_of(pane, cx)?, surface_of(pane, cx))));
@@ -295,8 +295,10 @@ impl Shared {
     fn keys_of(&self, pane: &Pane, cx: &App) -> Option<FocusHandle> {
         Some(match &pane.content {
             Content::Chat(_) => self.chat_tabs.view(pane.id)?.focus_handle(cx),
-            Content::Terminal(id) => self.terminals.view((*id)?)?.focus_handle(cx),
-            Content::CliChat(chat) => self.terminals.view(chat.terminal)?.focus_handle(cx),
+            Content::Terminal(_) | Content::TerminalGroup(_) | Content::CliChat(_) => self
+                .terminals
+                .view(pane.drawn_terminal()?)?
+                .focus_handle(cx),
             Content::Browser(browser) => browser.view()?.focus_handle(cx),
             Content::Desktop(view) => view.as_ref()?.read(cx).focus_handle().clone(),
             Content::Device(device) => device.view()?.read(cx).focus_handle().clone(),
@@ -343,7 +345,7 @@ impl Shared {
 /// viewer and the agent desktop take it only as the pane the person was in.
 fn takes_keys_after(kind: PaneKind) -> Option<u8> {
     match kind {
-        PaneKind::Launcher | PaneKind::Terminal => Some(0),
+        PaneKind::Launcher | PaneKind::Terminal | PaneKind::TerminalGroup => Some(0),
         PaneKind::Chat => Some(1),
         PaneKind::Browser => Some(2),
         PaneKind::Device => Some(3),

@@ -21,6 +21,7 @@ fn tab(pane: u64, title: &str, url: &str) -> OpenTab {
         url: url.to_owned(),
         device: None,
         favicon: None,
+        terminal: None,
     }
 }
 

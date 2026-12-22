@@ -631,12 +631,13 @@ message UploadToPageResponse {
 
 // Take a page's lease.
 message ClaimPageRequest {
+  reserved 2;
+  reserved "takeover";
+
   // The page; never, by 0, one of the person's own, which is claimed only by its pane.
   uint64 pane = 1;
-  // Take it from another agent. Never takes it from the person.
-  bool takeover = 2;
-  // Why, shown to whoever loses the page, and on the person's own page in the question they're
-  // asked, as the caller's own words; empty for none.
+  // Why, shown to the person, on their own page in the question they're asked, as the caller's own
+  // words; empty for none.
   string reason = 3;
 }
 

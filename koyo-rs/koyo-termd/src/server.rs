@@ -2,19 +2,20 @@
 //! the terminals' sessions. Its life, the accept loops and the signals, are `listen`'s.
 
 mod clients;
+mod closed;
 mod reads;
 mod stopping;
+mod without;
 
-use std::collections::{BTreeSet, HashMap};
-use std::io;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
 use koyo_daemon::Stopper;
 use bytes::Bytes;
 use koyo_term_control::{
-    ErrorCode, EventKind, Exit, Handle, ProtocolError, Selector, Size, Status, TermDir,
-    TerminalRecord, TerminalSummary, now_ms,
+    ErrorCode, EventKind, Exit, FoundTerminal, Handle, ProtocolError, Selector, Size, Status,
+    TermDir, TerminalRecord, TerminalSummary,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
 
@@ -23,9 +24,12 @@ use crate::host::Host;
 use crate::outbound::Lane;
 use crate::registry::Registry;
 use crate::request::{Reply, RequestBody};
-use crate::resolve::{self, Terminal};
+use crate::resolve::{self, Reached, Terminal};
 use crate::route::{OnTerminal, Route, Whole, route};
 use crate::session::{Cmd, Ended, SessionHandle};
+use closed::Closed;
+pub use closed::Found;
+pub(crate) use closed::no_longer_kept;
 pub(crate) use stopping::Starting;
 use stopping::Sessions;
 
@@ -36,16 +40,19 @@ pub struct Daemon {
     pub registry: Mutex<Registry>,
     clients: Mutex<HashMap<u32, Arc<Client>>>,
     sessions: Mutex<Sessions>,
+    /// What terminals closed a moment ago left, read a while yet.
+    closed: Mutex<Closed>,
     /// Told as the last session starting is added or fails.
     started: Condvar,
     next_client: AtomicU32,
     next_lane: AtomicU64,
+    /// The version of the last event said, which the next takes one past (`Daemon::next_version`).
+    version: AtomicU64,
     stopping: AtomicBool,
     /// Held shared by each request being answered, and by the daemon's stop at last alone.
     answering: RwLock<()>,
     /// Stops the accept loop.
     stopper: Stopper,
-    started_ms: u64,
 }
 
 impl Daemon {
@@ -58,13 +65,14 @@ impl Daemon {
             registry: Mutex::new(registry),
             clients: Mutex::default(),
             sessions: Mutex::default(),
+            closed: Mutex::default(),
             started: Condvar::new(),
             next_client: AtomicU32::new(1),
             next_lane: AtomicU64::new(1),
+            version: AtomicU64::new(0),
             stopping: AtomicBool::new(false),
             answering: RwLock::new(()),
             stopper,
-            started_ms: now_ms(),
         }
     }
 
@@ -97,17 +105,8 @@ impl Daemon {
                 self.on_terminal(client, &terminal, on)
             }
             Route::Open { open, reply } => crate::open::open(self, open, reply),
-            Route::Terminals {
-                worktree,
-                status,
-                reply,
-            } => {
-                reply.ok(self.list(client, worktree.as_ref(), status.as_deref())?);
-                Ok(())
-            }
-            Route::Worktrees(reply) => {
-                let seen = |record: &TerminalRecord| resolve::sees(client, record);
-                reply.ok(self.registry.lock().worktrees(seen));
+            Route::Terminals { worktree, reply } => {
+                reply.ok(self.list(client, worktree.as_ref())?);
                 Ok(())
             }
             Route::Daemon(whole) => {
@@ -118,20 +117,41 @@ impl Daemon {
         }
     }
 
+    /// Carries out what's asked of `terminal`; one closed a moment ago answers from what it left
+    /// (`closed`).
     fn on_terminal(
-        &self,
-        client: &Client,
+        self: &Arc<Self>,
+        client: &Arc<Client>,
         terminal: &Terminal,
         on: OnTerminal,
     ) -> Result<(), ProtocolError> {
+        let summary = match terminal.reached() {
+            Reached::Open(summary) => summary,
+            Reached::Closed(remains) => {
+                closed::answer(terminal.handle(), remains, on);
+                return Ok(());
+            }
+        };
         match on {
-            OnTerminal::Session(cmd) => self.to_session(terminal, cmd),
-            OnTerminal::Rename {
-                name,
-                title,
-                labels,
+            OnTerminal::Get(reply) => {
+                reply.ok(FoundTerminal {
+                    summary: (**summary).clone(),
+                    closed_ms: None,
+                });
+                Ok(())
+            }
+            OnTerminal::Session(cmd) => {
+                self.to_session(terminal, cmd);
+                Ok(())
+            }
+            OnTerminal::Respawn {
+                program,
+                close_after_exit,
                 reply,
-            } => self.rename(client, terminal, (name, title, labels), reply),
+            } => {
+                let record = summary.record.clone();
+                crate::open::respawn(self, (client, record), (program, close_after_exit), reply)
+            }
             OnTerminal::Close(reply) => self.close(terminal, reply),
             OnTerminal::ReadLog {
                 kind,
@@ -140,10 +160,6 @@ impl Daemon {
                 reply,
             } => {
                 reply.ok(self.read_log(terminal, kind, from, max_bytes)?);
-                Ok(())
-            }
-            OnTerminal::ReadScreenshot { path, reply } => {
-                reply.ok(self.read_screenshot(terminal, &path)?);
                 Ok(())
             }
         }
@@ -155,7 +171,6 @@ impl Daemon {
                 self.set_theme(client, theme);
                 reply.ok(());
             }
-            Whole::Diagnostics { log_bytes, reply } => reply.send(self.diagnostics(log_bytes)),
             Whole::Shutdown(reply) => {
                 log::info!("client {} asked the daemon to shut down", client.id);
                 self.stop();
@@ -164,81 +179,36 @@ impl Daemon {
         }
     }
 
-    /// Renames a terminal, its session if it runs, else the registry's record of it; a name
-    /// another terminal of the worktree has is refused.
-    fn rename(
-        &self,
-        client: &Client,
-        terminal: &Terminal,
-        (name, title, labels): (Option<String>, Option<String>, Option<BTreeSet<String>>),
-        reply: Reply<()>,
-    ) -> Result<(), ProtocolError> {
-        let handle = terminal.handle();
-        if let Some(name) = &name {
-            self.check_name(client, handle, name)?;
-        }
-        if self.session(handle).is_none() {
-            self.rename_remembered(handle, name, title, labels)?;
-            reply.ok(());
-            return Ok(());
-        }
-        let cmd = Cmd::Rename {
-            reply,
-            name,
-            title,
-            labels,
-        };
-        self.to_session(terminal, cmd)
-    }
-
-    /// Closes a running terminal through its session; forgets one that isn't running.
+    /// Closes a running terminal through its session, and one that isn't running at once.
     fn close(&self, terminal: &Terminal, reply: Reply<()>) -> Result<(), ProtocolError> {
         if self.session(terminal.handle()).is_none() {
             self.forget(terminal.handle())?;
             reply.ok(());
             return Ok(());
         }
-        self.to_session(terminal, Cmd::Close { reply })
-    }
-
-    /// Hands `cmd` to the session of `terminal`, which answers it itself; says why not when
-    /// there's no session to hand it to, but for a screen read, which the screen the terminal
-    /// kept answers.
-    fn to_session(&self, terminal: &Terminal, cmd: Cmd) -> Result<(), ProtocolError> {
-        let handle = terminal.handle();
-        let error = match self.live_session(handle) {
-            Ok(session) => {
-                return session.tx.send(cmd).map_err(|_gone| {
-                    ProtocolError::new(ErrorCode::Internal, "the terminal's thread is gone")
-                });
-            }
-            Err(error) => error,
-        };
-        let Cmd::ReadScreen { reply } = cmd else {
-            return Err(error);
-        };
-        let record = self.registry.lock().get(handle).cloned();
-        let dir = self.dir.terminal(handle);
-        let screen = record.and_then(|record| crate::session::kept_screen(&dir, &record));
-        reply.ok(screen.ok_or(error)?);
+        self.to_session(terminal, Cmd::Close { reply });
         Ok(())
     }
 
-    /// A session to send to; a remembered terminal without one is `exited`.
-    fn live_session(&self, handle: &Handle) -> Result<Arc<SessionHandle>, ProtocolError> {
-        if let Some(session) = self.session(handle) {
-            return Ok(session);
+    /// Hands `cmd` to the session of `terminal`, which answers it itself; one that has none,
+    /// its session ended a moment ago or with a daemon before, is answered as it is then
+    /// ([`Daemon::without_session`]).
+    fn to_session(&self, terminal: &Terminal, cmd: Cmd) {
+        let handle = terminal.handle();
+        if let Some(cmd) = self.send_to(handle, cmd) {
+            self.without_session(handle, cmd);
         }
-        if self.registry.lock().get(handle).is_some() {
-            return Err(ProtocolError::new(
-                ErrorCode::Exited,
-                "the terminal's program ended with the daemon it ran under; open it again with respawn",
-            ));
+    }
+
+    /// Sends `cmd` to the session of `handle`, under the lock its session is let go under
+    /// (`Daemon::put_away`), so what's sent before it's let go is in its queue as it goes, which
+    /// it answers then (`Session::run`): `cmd` back, unsent, when it has none.
+    pub(crate) fn send_to(&self, handle: &Handle, cmd: Cmd) -> Option<Cmd> {
+        let sessions = self.sessions.lock();
+        match sessions.live.get(handle) {
+            Some(session) => session.tx.send(cmd).err().map(|unsent| unsent.0),
+            None => Some(cmd),
         }
-        Err(ProtocolError::new(
-            ErrorCode::TerminalNotFound,
-            format!("no terminal {handle}"),
-        ))
     }
 
     /// The terminal's record as the session keeps it, else as the registry remembers it.
@@ -255,13 +225,12 @@ impl Daemon {
         &self,
         client: &Client,
         worktree: Option<&Selector>,
-        status: Option<&[Status]>,
     ) -> Result<Vec<TerminalSummary>, ProtocolError> {
         let path = resolve::listed(self, client, worktree)?;
         let registry = self.registry.lock();
         let sessions = self.sessions.lock();
         let terminals = registry
-            .list(path.as_deref(), None)
+            .list(path.as_deref())
             .into_iter()
             .map(|record| match sessions.live.get(&record.handle) {
                 Some(session) => TerminalSummary {
@@ -273,98 +242,9 @@ impl Daemon {
                     preview: String::new(),
                 },
             })
-            .filter(|summary| status.is_none_or(|wanted| wanted.contains(&summary.record.status)))
             .filter(|summary| resolve::sees(client, &summary.record))
             .collect();
         Ok(terminals)
-    }
-
-    /// Whether `name` is free in the terminal's worktree, or already this terminal's: one that
-    /// another terminal has is refused as an open by that name is, `client` told of that
-    /// terminal only where it sees it (`resolve::named`).
-    fn check_name(&self, client: &Client, handle: &Handle, name: &str) -> Result<(), ProtocolError> {
-        crate::open::valid_name(name)?;
-        let record = self.record(handle).ok_or_else(|| {
-            ProtocolError::new(ErrorCode::TerminalNotFound, format!("no terminal {handle}"))
-        })?;
-        let registry = self.registry.lock();
-        let worktree = record
-            .worktree
-            .as_ref()
-            .map(|worktree| worktree.path.as_path());
-        match registry.by_name(worktree, name) {
-            Some(other) if other.handle != *handle => {
-                resolve::named(client, other)?;
-                Err(ProtocolError::new(
-                    ErrorCode::NameTaken,
-                    format!("{name} is {}", other.handle),
-                )
-                .with_details(koyo_term_control::ErrorDetails::Existing {
-                    handle: other.handle.clone(),
-                }))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    fn rename_remembered(
-        &self,
-        handle: &Handle,
-        name: Option<String>,
-        title: Option<String>,
-        labels: Option<BTreeSet<String>>,
-    ) -> Result<(), ProtocolError> {
-        let mut registry = self.registry.lock();
-        let mut record = registry.get(handle).cloned().ok_or_else(|| {
-            ProtocolError::new(ErrorCode::TerminalNotFound, format!("no terminal {handle}"))
-        })?;
-        if let Some(name) = name {
-            record.give_name(name);
-        }
-        if let Some(title) = title {
-            record.title = Some(title);
-        }
-        if let Some(labels) = labels {
-            record.labels = labels;
-        }
-        let event = EventKind::Renamed {
-            name: record.name.clone(),
-            title: record.title.clone(),
-            labels: record.labels.clone(),
-        };
-        registry.put(record.clone());
-        drop(registry);
-        self.persist();
-        self.broadcast(&record, &event);
-        Ok(())
-    }
-
-    /// Drops a remembered terminal that has no session.
-    fn forget(&self, handle: &Handle) -> Result<(), ProtocolError> {
-        let Some(record) = self.registry.lock().remove(handle) else {
-            return Err(ProtocolError::new(
-                ErrorCode::TerminalNotFound,
-                format!("no terminal {handle}"),
-            ));
-        };
-        self.gone(&record);
-        Ok(())
-    }
-
-    /// The terminal `handle` was closed and left the registry: its folder goes with all it
-    /// kept, its screen, its scrollback and its logs, which are read only of a terminal the
-    /// registry has, so nothing it printed outlives it; then the registry is written out and the
-    /// clients told.
-    fn gone(&self, record: &TerminalRecord) {
-        let handle = &record.handle;
-        let folder = self.dir.terminal(handle);
-        if let Err(error) = std::fs::remove_dir_all(&folder)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            log::warn!("{handle}: couldn't remove {}: {error}", folder.display());
-        }
-        self.persist();
-        self.broadcast(record, &EventKind::Closed);
     }
 
     pub fn persist(&self) {
@@ -376,25 +256,20 @@ impl Daemon {
     /// Called by a session's thread as it ends. A program the daemon's stop ended is kept as
     /// ended by it, and the daemon writes its registry out last, so the daemon started next
     /// tells it from one whose daemon died under it, which records nothing (`Registry::load`).
-    pub fn session_ended(&self, handle: &Handle, ended: &Ended) {
-        self.sessions.lock().live.remove(handle);
+    /// What a closed terminal leaves is kept to read a while ([`Daemon::put_away`]).
+    pub fn session_ended(&self, handle: &Handle, ended: Ended) {
         match ended {
-            Ended::Closed => {
-                let record = self.registry.lock().remove(handle);
-                if let Some(record) = record {
-                    self.gone(&record);
-                }
+            Ended::Closed(remains) => {
+                self.put_away(handle, *remains);
                 log::info!("{handle} closed");
             }
             Ended::Crashed => {
-                let exit = Exit {
-                    code: None,
-                    signal: None,
-                    daemon_restart: false,
-                };
+                self.sessions.lock().live.remove(handle);
+                let exit = Exit::now(None, None, false);
                 let mut registry = self.registry.lock();
-                let record = (registry.get(handle).cloned()).map(|record| {
-                    ended_by_daemon(record, exit, "the daemon lost the terminal's thread")
+                let record = (registry.get(handle).cloned()).map(|record| TerminalRecord {
+                    version: self.next_version(),
+                    ..ended_by_daemon(record, exit, "the daemon lost the terminal's thread")
                 });
                 if let Some(record) = &record {
                     registry.put(record.clone());
@@ -406,11 +281,8 @@ impl Daemon {
                 }
             }
             Ended::Shutdown => {
-                let exit = Exit {
-                    code: None,
-                    signal: None,
-                    daemon_restart: true,
-                };
+                self.sessions.lock().live.remove(handle);
+                let exit = Exit::now(None, None, true);
                 let mut registry = self.registry.lock();
                 let running =
                     (registry.get(handle).cloned()).filter(|record| record.exit.is_none());
@@ -419,6 +291,7 @@ impl Daemon {
                 }
             }
             Ended::Left => {
+                self.sessions.lock().live.remove(handle);
                 log::info!("{handle}: left to its holder");
             }
         }

@@ -20,7 +20,18 @@ pub enum Show {
     Changes,
 }
 
-actions!(editor, [ShowEditor, ShowChanges]);
+actions!(
+    editor,
+    [
+        /// The worktree's Editor as it is, where the person asks for it: ⌘⇧E.
+        ShowEditor,
+        /// What changed, in the Editor where the person asks for it: View › Changes.
+        ShowChanges,
+        /// What changed, in the Editor in a tab of its own wherever the person is: the chat
+        /// details card's changes row.
+        ShowChangesInTab
+    ]
+);
 
 /// The key context of the Editor's workbench, which its page and its pane carry.
 pub const WORKBENCH: &str = "Editor";

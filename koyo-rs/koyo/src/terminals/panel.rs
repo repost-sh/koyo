@@ -1,23 +1,23 @@
 //! The activity panel beside a terminal (`docs/terminals.md` 7.4): its logs, read on by
-//! offset while the panel is open, in the tabs agent-terminal's dashboard has: Activity,
-//! Commands, Screenshots, Output and Info. Closed, it's dropped, so nothing reads and nothing
-//! listens. Out of sight, its Output tab reads nothing, and reads what came meanwhile once seen.
-//! Everything it shows it asks the daemon through the client, logs and screenshots too, as the
-//! daemon may run on another machine (`docs/remote.md` 6.6).
+//! offset while the panel is open, in tabs after agent-terminal's dashboard: Activity, Commands,
+//! Output and Info. Closed, it's dropped, so nothing reads and nothing listens. Out of sight, its
+//! Output tab reads nothing, and reads what came meanwhile once seen. Everything it shows it asks
+//! the daemon through the client, its logs too, as the daemon may run on another machine
+//! (`docs/remote.md` 6.6).
 
 mod log;
 mod rows;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures::StreamExt as _;
-use gpui_kit::{AppContext as _, Context, Image, ImageFormat, ScrollHandle, Task};
+use gpui_kit::{AppContext as _, Context, ScrollHandle, Task};
 use koyo_term::{Notice, TermClient};
 use koyo_term_control::{
     ActivityEntry, ClientError, CommandRecord, EventKind, Handle, LogFrom, LogKind, LogRead,
-    ScreenshotEntry, StreamRead, TerminalRecord,
+    StreamRead, TerminalRecord,
 };
 use log::{Log, ReadFrom};
 
@@ -32,16 +32,14 @@ const OUTPUT_BYTES: usize = 256 * 1024;
 pub enum PanelTab {
     Activity,
     Commands,
-    Screenshots,
     Output,
     Info,
 }
 
 impl PanelTab {
-    pub const ALL: [PanelTab; 5] = [
+    pub const ALL: [PanelTab; 4] = [
         PanelTab::Activity,
         PanelTab::Commands,
-        PanelTab::Screenshots,
         PanelTab::Output,
         PanelTab::Info,
     ];
@@ -50,7 +48,6 @@ impl PanelTab {
         match self {
             PanelTab::Activity => "Activity",
             PanelTab::Commands => "Commands",
-            PanelTab::Screenshots => "Screenshots",
             PanelTab::Output => "Output",
             PanelTab::Info => "Info",
         }
@@ -85,10 +82,6 @@ pub struct ActivityPanel {
     tab: PanelTab,
     activity: Log<ActivityEntry>,
     commands: Log<CommandRecord>,
-    screenshots: Log<ScreenshotEntry>,
-    /// The screenshots asked of the daemon, by their path: `None` until one comes, or when it
-    /// couldn't be read.
-    images: HashMap<String, Option<Arc<Image>>>,
     /// The number of the first activity row Clear left shown, in this view only.
     cleared: usize,
     following: bool,
@@ -139,8 +132,6 @@ impl ActivityPanel {
             tab: PanelTab::Activity,
             activity: Log::default(),
             commands: Log::default(),
-            screenshots: Log::default(),
-            images: HashMap::new(),
             cleared: 0,
             following: true,
             expanded: HashSet::new(),
@@ -162,7 +153,6 @@ impl ActivityPanel {
         let start = match kind {
             LogKind::Activity => self.activity.start(),
             LogKind::Commands => self.commands.start(),
-            LogKind::Screenshots => self.screenshots.start(),
         };
         let Some(next) = start else {
             return;
@@ -180,13 +170,9 @@ impl ActivityPanel {
                 let (more, again) = match kind {
                     LogKind::Activity => this.activity.finish(read),
                     LogKind::Commands => this.commands.finish(read),
-                    LogKind::Screenshots => this.screenshots.finish(read),
                 };
                 if again {
                     this.read(kind, cx);
-                }
-                if kind == LogKind::Screenshots {
-                    this.fetch_screenshots(cx);
                 }
                 if more {
                     if this.following {
@@ -200,34 +186,6 @@ impl ActivityPanel {
         .detach();
     }
 
-    /// Asks the daemon for the screenshots the log names that the panel hasn't yet, each once.
-    fn fetch_screenshots(&mut self, cx: &mut Context<Self>) {
-        let wanted: Vec<String> = (self.screenshots.rows().iter())
-            .map(|shot| shot.path.clone())
-            .filter(|path| !self.images.contains_key(path))
-            .collect();
-        for path in wanted {
-            self.images.insert(path.clone(), None);
-            let (client, handle) = (Arc::clone(&self.client), self.handle.clone());
-            cx.spawn(async move |this, cx| {
-                let asked = path.clone();
-                let read = cx
-                    .background_spawn(async move { client.screenshot(&handle, &asked) })
-                    .await;
-                let image = read
-                    .inspect_err(|error| ::log::warn!("couldn't read screenshot {path}: {error}"))
-                    .ok()
-                    .map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Png, bytes)));
-                this.update(cx, |this, cx| {
-                    this.images.insert(path, image);
-                    cx.notify();
-                })
-                .ok();
-            })
-            .detach();
-        }
-    }
-
     /// The terminal's record, for the Info tab.
     fn refresh_info(&mut self, cx: &mut Context<Self>) {
         let client = Arc::clone(&self.client);
@@ -237,7 +195,7 @@ impl ActivityPanel {
                 .background_spawn(async move {
                     client
                         .connection_now()
-                        .and_then(|session| session.list_terminals(None, &[]))
+                        .and_then(|session| session.list_terminals(None))
                 })
                 .await;
             let Ok(terminals) = listed else {
@@ -377,14 +335,14 @@ fn read_all(
 #[cfg(feature = "visual-check")]
 impl ActivityPanel {
     pub fn actions(&self) -> Vec<String> {
-        (self.activity.rows().iter())
-            .map(|entry| entry.action.clone())
+        (self.activity.numbered(0))
+            .map(|(_, entry)| entry.action.clone())
             .collect()
     }
 
     pub fn commands(&self) -> Vec<(String, Option<i32>)> {
-        (self.commands.rows().iter())
-            .map(|record| (record.command.clone(), record.exit_code))
+        (self.commands.numbered(0))
+            .map(|(_, record)| (record.command.clone(), record.exit_code))
             .collect()
     }
 

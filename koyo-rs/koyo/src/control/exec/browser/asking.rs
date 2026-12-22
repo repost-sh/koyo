@@ -13,7 +13,7 @@ use koyo_app_api::{ControlError, Scope};
 
 use super::super::super::activity::{ActivityKind, Decision};
 use super::super::super::confirm::{self, Question};
-use super::super::super::{Control, gate, policy};
+use super::super::super::{Control, gate};
 use super::super::{
     Caller, Exec, beside, info, main_shell, open, try_update_shell, window_closed,
 };
@@ -31,24 +31,24 @@ pub(crate) fn claim(
     input: &BrowserClaimInput,
     cx: &mut App,
 ) -> Result<Exec<Lease>, ControlError> {
-    let wish = (input.takeover.unwrap_or(false), input.reason.clone());
+    let reason = input.reason.clone();
     let persons = match pages::find(caller, input.pane, cx)? {
         Found::Page(page) => {
-            let (actor, (takeover, reason)) = (caller.actor(), wish);
-            (page.view()?.update(cx, |view, cx| {
-                view.agent_claims(actor, takeover, reason, cx)
-            }))
+            let actor = caller.actor();
+            (page
+                .view()?
+                .update(cx, |view, cx| view.agent_claims(actor, reason, cx)))
             .map_err(refused)?;
             acted(caller, page.pane(), cx);
             return Ok(Exec::Ready(Ok(lease(page.pane(), true))));
         }
         Found::Persons(persons) => persons,
     };
-    if persons.renew(caller, wish.clone(), cx)? {
+    if persons.renew(caller, reason.clone(), cx)? {
         return Ok(Exec::Ready(Ok(lease(persons.pane, true))));
     }
-    persons.may_ask(caller, wish.0, cx)?;
-    let question = to_use(caller, &persons, (wish.0, wish.1.as_deref()), cx)?;
+    persons.may_ask(caller, cx)?;
+    let question = to_use(caller, &persons, reason.as_deref(), cx)?;
     let asking = ask(caller, (persons.pane, &question), "browser_claim", cx)?;
     let caller = caller.clone();
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
@@ -56,7 +56,7 @@ pub(crate) fn claim(
         cx.update(|cx| {
             allowed(&caller, persons.pane, decision, (&question, &[Scope::Browser]), cx)?;
             match pages::find(&caller, Some(persons.pane), cx)? {
-                Found::Persons(now) if now.same(&persons) => now.grant(&caller, wish, cx)?,
+                Found::Persons(now) if now.same(&persons) => now.grant(&caller, reason, cx)?,
                 _ => return Err(moved(persons.pane)),
             }
             acted(&caller, persons.pane, cx);
@@ -168,16 +168,13 @@ fn copy(
         line: None,
         column: None,
         terminal: None,
-        name: None,
-        command: None,
         chat: None,
         viewport: None,
     };
     let mode = open::page_mode(caller, &spec, window, cx)?;
-    let shown = policy::shows(None, cx);
     let own = (beside::own_tab(shell, caller, cx))
         .filter(|&(project, branch, _)| (project, branch) == at);
-    let opened = open::on_checkout(shell, at, shown, window, cx, |shell, _, window, cx| {
+    let opened = open::on_checkout(shell, at, false, window, cx, |shell, _, window, cx| {
         if let Some((project, branch, tab)) = own {
             let by = shell.win;
             shell.shared.update(cx, |shared, cx| {
@@ -277,17 +274,13 @@ fn allowed(
 fn to_use(
     caller: &Caller,
     persons: &Persons,
-    (takeover, reason): (bool, Option<&str>),
+    reason: Option<&str>,
     cx: &App,
 ) -> Result<Question, ControlError> {
     let (_, shell) = main_shell(cx).ok_or_else(window_closed)?;
     let asker = asker::named(caller, shell.read(cx), cx);
     let (title, site) = shown_as(persons);
-    let what = if takeover {
-        "It can read the page, run script in it, click, type and navigate it, signed in as you, until it lets go, you take the page back, or 10 minutes pass without it acting. If another agent uses the page now, it takes the page from that agent."
-    } else {
-        "It can read the page, run script in it, click, type and navigate it, signed in as you, until it lets go, you take the page back, or 10 minutes pass without it acting."
-    };
+    let what = "It can read the page, run script in it, click, type and navigate it, signed in as you, until it lets go, you take the page back, or 10 minutes pass without it acting.";
     Ok(Question {
         message: format!("{asker} wants to use your page “{title}” ({site})"),
         detail: Some(said(what, reason)),

@@ -331,7 +331,7 @@ fn the_terminals_running_here_outlive_each_switch_and_nothing_asks_first() {
     let terminals = alpha.daemons.terminals();
     let termd = || super::program(&alpha.root, &["termd"]);
     super::terminals::start(&terminals, termd());
-    open(&terminals, "build", &alpha.home());
+    let build = open(&terminals, &alpha.home());
 
     assert_eq!(alpha.said(&["on"]), format!("On at {}.\n", alpha.address()));
     let State::On(status) = state() else {
@@ -339,13 +339,17 @@ fn the_terminals_running_here_outlive_each_switch_and_nothing_asks_first() {
     };
     assert_eq!(status.listening, Listening::At(vec![alpha.address()]));
     assert_eq!(alpha.registered(), 4);
-    assert_eq!(running(&terminals), ["build"], "the terminal outlived the switch on");
+    let outlived = "the terminal outlived the switch on";
+    assert_eq!(running(&terminals),
+        std::slice::from_ref(&build),
+        "{outlived}"
+    );
 
     assert_eq!(alpha.said(&["off"]), format!("{OFF}\n"));
     assert_eq!(alpha.registered(), 0);
     assert_eq!(state(), State::Off);
     super::terminals::start(&terminals, termd());
-    assert_eq!(running(&terminals), ["build"], "the terminal outlived the switch off");
+    assert_eq!(running(&terminals), [build], "the terminal outlived the switch off");
 }
 
 /// Whether `device` is among `members` and connected.

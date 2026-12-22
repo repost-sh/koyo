@@ -60,6 +60,11 @@ impl Journal {
         Ok(file.metadata()?.len())
     }
 
+    /// Where the log `kind` ends now: none yet ends at 0.
+    pub fn end(&self, kind: LogKind) -> u64 {
+        std::fs::metadata(self.dir.join(kind.file_name())).map_or(0, |metadata| metadata.len())
+    }
+
     /// The log's last complete line, for counting on from it.
     pub fn last_line(&self, kind: LogKind) -> Option<String> {
         let mut file = File::open(self.dir.join(kind.file_name())).ok()?;

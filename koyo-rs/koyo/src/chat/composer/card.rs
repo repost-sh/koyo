@@ -1,6 +1,7 @@
 //! The composer's card (`docs/chat.md` 5.3): what's asked, held, attached and typed, and the
 //! footer, on a pane of Liquid Glass as the phone's composer is (`shell/glass.rs`), its chips on
-//! capsules of glass of their own; or, with no glass, on a frosted card GPUI draws.
+//! capsules of glass of their own; or, with no glass, on a card GPUI draws
+//! (`theme::card::floating`).
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::input::Textarea;
@@ -26,14 +27,15 @@ impl ChatComposer {
             .pt_3()
             .pb_2()
             .px_3()
+            .rounded(px(RADIUS))
             .debug_selector(|| "chat-composer".to_owned())
             .children(crate::marks::mark("chat-composer"))
             .occlude();
         let pane = glass::Pane::new("chat-composer-glass", RADIUS, window, cx);
         let surface = if pane.on_glass() {
-            surface.rounded(px(RADIUS))
+            surface
         } else {
-            theme::frosted::card(surface, px(RADIUS), p)
+            theme::card::floating(surface, p)
         };
         let surface = Self::takes_drops(surface, p, cx)
             .children(self.drawer(typed, p, cx))

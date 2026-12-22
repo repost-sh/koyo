@@ -10,7 +10,7 @@ use koyo_agent::ids::ThreadId;
 
 use super::Opens;
 use crate::history::{self, Place};
-use crate::model::{Front, PaneKind};
+use crate::model::{Front, Pane, PaneKind, TermRef};
 use crate::place::HostId;
 use crate::shell::Shell;
 
@@ -37,6 +37,41 @@ pub struct OpenTab {
     /// A device pane's device, by its id.
     pub device: Option<String>,
     pub favicon: Option<Arc<Image>>,
+    /// The terminal it stands for, when it's one of a terminal group's, each listed as a tab.
+    pub terminal: Option<TermRef>,
+}
+
+/// What `pane` lists as among the open tabs, those of the tab `shown` aside: itself, or each
+/// terminal of its terminal group but the one shown there; nothing for a page's `DevTools`.
+fn open_tabs(pane: &Pane, shown: &[u64], cx: &App) -> Vec<OpenTab> {
+    let showing = shown.contains(&pane.id);
+    if let Some(group) = pane.terminal_group() {
+        return (group.terminals().iter())
+            .filter(|grouped| !(showing && grouped.terminal == group.shown().terminal))
+            .map(|grouped| OpenTab {
+                pane: pane.id,
+                kind: PaneKind::Terminal,
+                title: grouped.title.clone(),
+                url: String::new(),
+                device: None,
+                favicon: None,
+                terminal: Some(grouped.terminal.clone()),
+            })
+            .collect();
+    }
+    if showing || pane.is_inspector() {
+        return Vec::new();
+    }
+    let device = (pane.device_view()).and_then(|view| Some(view.read(cx).chosen()?.udid.clone()));
+    vec![OpenTab {
+        pane: pane.id,
+        kind: pane.kind(),
+        title: pane.title.clone(),
+        url: pane.address().unwrap_or_default().to_owned(),
+        device,
+        favicon: pane.favicon(),
+        terminal: None,
+    }]
 }
 
 impl Here {
@@ -66,24 +101,7 @@ impl Here {
         .unwrap_or_default();
         let tabs = (unit.tabs().iter())
             .flat_map(|tab| tab.panes())
-            .filter(|pane| !shown.contains(&pane.id))
-            .filter_map(|pane| {
-                if pane.is_inspector() {
-                    return None;
-                }
-                let (url, favicon) = (pane.address().unwrap_or_default().to_owned(), pane.favicon());
-                let title = pane.title.clone();
-                let device = (pane.device_view())
-                    .and_then(|view| Some(view.read(cx).chosen()?.udid.clone()));
-                Some(OpenTab {
-                    pane: pane.id,
-                    kind: pane.kind(),
-                    title,
-                    url,
-                    device,
-                    favicon,
-                })
-            })
+            .flat_map(|pane| open_tabs(pane, &shown, cx))
             .collect();
         let chats = (shell.shared.read(cx)).chats_without_tabs(&unit.seat(), cx);
         Here {

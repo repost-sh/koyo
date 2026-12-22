@@ -1,56 +1,37 @@
 //! What the engine reports as it parses the program's output, acted on by the session: query
-//! replies back to the program when no client answers them, the title and working directory
-//! into the record, bells and notifications out to the clients.
+//! replies back to the program, the title and working directory into the record, bells and
+//! notifications into its status.
 
-use koyo_term_control::EventKind;
+use koyo_term_control::{EventKind, titled};
 use koyo_term_engine::Effect;
 
 use super::Session;
 
 impl Session {
     pub(super) fn effects(&mut self) {
-        let answers = self
-            .views
-            .values()
-            .any(|attached| attached.client.answers_queries());
         for effect in self.engine.take_effects() {
             match effect {
-                Effect::WriteBack(bytes) => {
-                    if !answers {
-                        self.write_pty(&bytes);
-                    }
-                }
-                Effect::Title(title) => {
-                    self.record.title = Some(title.clone());
-                    self.publish(false);
-                    self.daemon
-                        .broadcast(&self.record, &EventKind::Title { title });
+                Effect::WriteBack(bytes) => self.write_pty(&bytes),
+                Effect::Title(said) => {
+                    self.record.title = titled(said);
+                    let title = self.record.title.clone();
+                    self.tell(&EventKind::Title { title }, false);
                 }
                 Effect::Pwd(uri) => {
                     if let Some(path) = file_uri_path(&uri) {
                         self.record.cwd.clone_from(&path);
-                        let outside = self.record.outside_worktree();
-                        self.publish(false);
-                        self.daemon.broadcast(
-                            &self.record,
+                        let outside_worktree = self.record.outside_worktree();
+                        self.tell(
                             &EventKind::Cwd {
                                 cwd: path,
-                                outside_worktree: outside,
+                                outside_worktree,
                             },
+                            false,
                         );
                     }
                 }
-                Effect::Bell => {
-                    self.status.bell(std::time::Instant::now());
-                    self.daemon.broadcast(&self.record, &EventKind::Bell);
-                }
-                Effect::Notification { title, body } => {
-                    self.status.notification(&title, &body);
-                    self.daemon.broadcast(
-                        &self.record,
-                        &EventKind::Notification { title, body },
-                    );
-                }
+                Effect::Bell => self.status.bell(std::time::Instant::now()),
+                Effect::Notification { title, body } => self.status.notification(&title, &body),
                 Effect::Progress(progress) => {
                     self.record.progress = match progress {
                         koyo_term_engine::Progress::Remove => None,

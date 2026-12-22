@@ -15,6 +15,7 @@ pub enum SettingsPage {
     Accounts,
     Appearance,
     Browser,
+    Terminal,
     KeyboardShortcuts,
     McpServer,
     AgentDesktop,

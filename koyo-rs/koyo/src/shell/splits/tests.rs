@@ -44,7 +44,8 @@ fn a_tab_dragged_onto_a_side_of_the_shown_one_splits_with_it_and_leaves_again(
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
             shared.workspace.new_tab(by, NewPane::Chat);
-            shared.workspace.new_tab(by, NewPane::Terminal);
+            let terminal = crate::test_support::terminal_pane("term_1");
+            shared.workspace.push_tab(by, Tab::Single(terminal));
             cx.notify();
         });
     });
@@ -287,7 +288,8 @@ fn the_divider_of_a_split_shares_its_room_as_dragged(cx: &mut TestAppContext) {
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
             shared.workspace.new_tab(by, NewPane::Chat);
-            shared.workspace.new_tab(by, NewPane::Terminal);
+            let terminal = crate::test_support::terminal_pane("term_1");
+            shared.workspace.push_tab(by, Tab::Single(terminal));
             let unit = shared.workspace.branch_mut(by).unwrap();
             let target = unit.tabs()[1].panes()[0].id;
             assert!(unit.drop_tab(by, 0, target, Edge::Bottom));

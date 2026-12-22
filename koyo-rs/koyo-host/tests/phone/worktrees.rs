@@ -10,7 +10,7 @@ use std::fs;
 use koyo_phone::{Answer, NewWorktree, On, PhoneError, Project, Request, Update};
 use koyo_workspace_control::{Head, Prefix, Ref, Start, WorktreeId};
 
-use super::{TestPhone, host, repository, started};
+use super::{TestPhone, homes, host, repository, started};
 
 #[test]
 fn a_phone_makes_a_worktree_of_a_hosts_project_and_deletes_it_as_the_mac_does() {
@@ -25,8 +25,8 @@ fn a_phone_makes_a_worktree_of_a_hosts_project_and_deletes_it_as_the_mac_does() 
     let phone = TestPhone::new();
     phone.join(&alpha);
     let host = alpha.device().unwrap();
-    assert_eq!(phone.phone().request(Request::Projects { host }), Ok(Answer::Done));
-    let app = phone.until("the host's project in the pool's list", |update| {
+    assert_eq!(phone.phone().request(Request::Home { host }), Ok(Answer::Done));
+    let app = phone.until("the host's project in the home", |update| {
         listed_with(update, &project)
     });
     let asked = Request::Branches {
@@ -74,7 +74,7 @@ fn a_phone_makes_a_worktree_of_a_hosts_project_and_deletes_it_as_the_mac_does() 
     assert_eq!(Some(&made.checkout.path), preview.folder.as_ref(), "where the preview said");
     assert_eq!(made.checkout.head.branch(), Some(preview.branch.as_str()));
     let id = made.checkout.id.clone();
-    phone.until("the new worktree in the pool's list", |update| listed(update, &id).filter(|on| *on));
+    phone.until("the new worktree in the home", |update| listed(update, &id).filter(|on| *on));
 
     let inspect = || Request::InspectWorktree {
         host,
@@ -109,28 +109,24 @@ fn a_phone_makes_a_worktree_of_a_hosts_project_and_deletes_it_as_the_mac_does() 
     let deleted = phone.phone().request(delete(shown.loss));
     assert_eq!(deleted, Ok(Answer::Deleted { branch_kept: None }));
     assert!(!made.checkout.path.exists(), "its folder gone");
-    phone.until("the worktree gone from the pool's list", |update| {
+    phone.until("the worktree gone from the home", |update| {
         listed(update, &id).filter(|on| !*on)
     });
 }
 
-/// The project of the pool's list `update` gives whose main checkout is `main`; none for
-/// another update, or one without it.
+/// The project of the home `update` gives whose main checkout is `main`; none for another
+/// update, or one without it.
 fn listed_with(update: &Update, main: &std::path::Path) -> Option<Project> {
-    let Update::Projects(projects) = update else {
-        return None;
-    };
-    let mut projects = projects.iter();
-    projects
-        .find(|project| project.worktrees.iter().any(|worktree| worktree.checkout.path == main))
-        .cloned()
+    let home = homes::of(update)?;
+    let listed = home.projects().find(|listed| {
+        (listed.worktrees.iter()).any(|listed| listed.worktree.checkout.path == main)
+    });
+    listed.map(koyo_phone::HomeProject::project)
 }
 
-/// Whether the pool's list `update` gives shows the worktree `id`; none for another update.
+/// Whether the home `update` gives shows the worktree `id`; none for another update.
 fn listed(update: &Update, id: &WorktreeId) -> Option<bool> {
-    let Update::Projects(projects) = update else {
-        return None;
-    };
-    let worktrees = projects.iter().flat_map(|project| &project.worktrees);
-    Some(worktrees.map(|worktree| &worktree.checkout.id).any(|listed| listed == id))
+    let home = homes::of(update)?;
+    Some(
+        home.worktrees().any(|listed| listed.worktree.checkout.id == *id))
 }

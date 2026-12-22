@@ -45,7 +45,7 @@ fn said(client: &Client, theme: Theme) {
 }
 
 fn attach(client: &Client, handle: &Handle, cols: u16, rows: u16, lead: bool) -> Attachment {
-    let options = AttachOptions::control(Some(Size::cells(cols, rows)), None).with_lead(lead);
+    let options = AttachOptions::new(Some(Size::cells(cols, rows)), None).with_lead(lead);
     client.connection.attach(handle, options).unwrap()
 }
 
@@ -63,7 +63,6 @@ fn ask(writer: &Client, handle: &Handle) {
         paste: None,
         keys: Vec::new(),
         enter: false,
-        interrupt: false,
     };
     writer.connection.send(&send).unwrap();
 }
@@ -74,12 +73,12 @@ fn the_size_and_theme_follow_the_view_last_focused_and_stay_after_it_leaves() {
     let _stop = StopOnDrop(dir.clone());
     let mac = device(&dir, ClientKind::App);
     let phone = device(&dir, ClientKind::Mobile);
-    let cli = connect(&dir, ClientKind::Cli);
+    let cli = connect(&dir, ClientKind::App);
     let relay = connect(&dir, ClientKind::Relay);
     said(&mac, theme(false));
     said(&phone, theme(true));
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let (terminal, _) = mac.open("devices", &cwd, &["/bin/sh", "-c", ASKS], false);
+    let terminal = mac.open(&cwd, &["/bin/sh", "-c", ASKS]);
     let handle = terminal.handle;
     let at_mac = attach(&mac, &handle, 100, 30, false);
     at_mac.ready();
@@ -94,17 +93,10 @@ fn the_size_and_theme_follow_the_view_last_focused_and_stay_after_it_leaves() {
 
     at_phone.typist.lead().unwrap();
     wait_until("mobile focusing takes size", || size(&mac, &handle) == (40, 20));
-    assert!(
-        mac.record(&handle)
-            .lead
-            .as_ref()
-            .is_some_and(koyo_term_control::Actor::is_mobile),
-        "mobile is reported as leading"
-    );
 
     drop(at_phone);
-    wait_until("departed leader clears active lead", || {
-        mac.record(&handle).lead.is_none()
+    wait_until("the departed leader's view to go", || {
+        mac.record(&handle).attached_clients == 1
     });
     assert_eq!(
         size(&mac, &handle),
@@ -124,7 +116,7 @@ fn the_size_and_theme_follow_the_view_last_focused_and_stay_after_it_leaves() {
     wait_until("desktop focusing restores its latest size", || {
         size(&mac, &handle) == (120, 35)
     });
-    relay.connection.claim(&handle, false, None).unwrap();
+    relay.connection.claim(&handle).unwrap();
     ask(&relay, &handle);
     at_mac.output_until("scheme=[?997;2n size=35 120");
     assert_eq!(size(&mac, &handle), (120, 35), "a relay's send doesn't lead");
@@ -168,7 +160,7 @@ fn a_reconnecting_leader_resumes_unless_another_view_focused_meanwhile() {
     let mac = device(&dir, ClientKind::App);
     let phone = device(&dir, ClientKind::Mobile);
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let (terminal, _) = mac.open("reconnect", &cwd, &["/bin/sh", "-c", ASKS], false);
+    let terminal = mac.open(&cwd, &["/bin/sh", "-c", ASKS]);
     let handle = terminal.handle;
     let at_mac = attach(&mac, &handle, 100, 30, false);
     at_mac.ready();
@@ -176,7 +168,7 @@ fn a_reconnecting_leader_resumes_unless_another_view_focused_meanwhile() {
     assert_eq!(size(&mac, &handle), (40, 20));
 
     drop(at_phone);
-    wait_until("mobile detached", || mac.record(&handle).lead.is_none());
+    wait_until("mobile detached", || mac.record(&handle).attached_clients == 1);
     let at_phone = attach(&phone, &handle, 50, 22, false);
     assert_eq!(
         size(&mac, &handle),
@@ -192,7 +184,7 @@ fn a_reconnecting_leader_resumes_unless_another_view_focused_meanwhile() {
     assert_eq!(size(&mac, &handle), (70, 15));
     drop(at_phone);
     wait_until("mobile detached while pinned", || {
-        mac.record(&handle).lead.is_none()
+        mac.record(&handle).attached_clients == 1
     });
     mac.connection.pin(&handle, None).unwrap();
     assert_eq!(

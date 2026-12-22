@@ -7,7 +7,8 @@ use std::time::Duration;
 use futures::FutureExt as _;
 use gpui_kit::{AppContext as _, Entity, EntityId, Task, TestAppContext};
 use koyo_desk_wire::link::{
-    Answer, Ask, Button, DesktopState, FromHost, Input, Lent, RefusalCode, ToHost, Window,
+    Answer, Ask, Button, DesktopState, FromHost, Input, Lent, Recording, RefusalCode, ToHost,
+    Window,
 };
 use koyo_desk_wire::{Point, Rect, Size};
 
@@ -21,7 +22,7 @@ use crate::sight::Showable as _;
 /// What a host that has both grants says it holds.
 const GRANTED: Grants = Grants {
     accessibility: true,
-    screen_recording: true,
+    screen_recording: Recording::Given,
 };
 
 /// A desk whose host stands in, with both grants: what it's told comes out of the channel.
@@ -71,7 +72,7 @@ fn window(id: u32) -> Window {
 fn what_the_host_says_is_how_the_desk_stands(cx: &mut TestAppContext) {
     let grants = Grants {
         accessibility: true,
-        screen_recording: false,
+        screen_recording: Recording::Missing,
     };
     let (desk, _told) = running_with(grants, cx);
     let size = Size {
@@ -86,7 +87,7 @@ fn what_the_host_says_is_how_the_desk_stands(cx: &mut TestAppContext) {
     desk.read_with(cx, |desk, _| {
         assert_eq!(desk.state, State::Running);
         let grants = desk.grants.unwrap();
-        assert!(grants.accessibility && !grants.screen_recording);
+        assert!(grants.accessibility && grants.screen_recording == Recording::Missing);
         assert_eq!(desk.size(), Some(size));
         assert_eq!(desk.windows.len(), 2);
     });
@@ -423,7 +424,7 @@ fn the_desktop_is_an_agents_while_it_acts_and_the_persons_only_once_they_take_it
 fn the_setup_takes_the_grants_one_at_a_time_as_the_host_reports_them(cx: &mut TestAppContext) {
     let none = Grants {
         accessibility: false,
-        screen_recording: false,
+        screen_recording: Recording::Missing,
     };
     let (desk, told) = running_with(none, cx);
     desk.update(cx, |desk, cx| {
@@ -438,7 +439,7 @@ fn the_setup_takes_the_grants_one_at_a_time_as_the_host_reports_them(cx: &mut Te
 
     let grants = FromHost::Grants {
         accessibility: true,
-        screen_recording: false,
+        screen_recording: Recording::Missing,
     };
     says(&desk, grants, cx);
     desk.read_with(cx, |desk, _| {
@@ -447,7 +448,7 @@ fn the_setup_takes_the_grants_one_at_a_time_as_the_host_reports_them(cx: &mut Te
 
     let grants = FromHost::Grants {
         accessibility: true,
-        screen_recording: true,
+        screen_recording: Recording::Given,
     };
     says(&desk, grants, cx);
     desk.read_with(cx, |desk, _| assert_eq!(desk.step(), Step::Starting));

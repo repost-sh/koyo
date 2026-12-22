@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use koyo_daemon::DaemonDir;
 
-use crate::terminal::Handle;
+use crate::Handle;
 
 /// The daemon's folder and the files in it.
 #[derive(Clone, Debug, PartialEq, Eq)]

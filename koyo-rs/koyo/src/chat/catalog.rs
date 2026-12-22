@@ -83,12 +83,6 @@ impl Chats {
         &self.providers
     }
 
-    /// What the host last said of the provider it knows as `id`, under the settings it had
-    /// then: none before it said anything.
-    pub fn provider_status<'a>(&self, id: &str, cx: &'a App) -> Option<&'a ProviderStatus> {
-        (self.providers.read(cx).iter()).find(|status| status.provider == id)
-    }
-
     /// Returns the first registered provider when `provider` isn't registered by the host
     /// (for instance when `KOYO_AGENT_PROVIDER=fake` runs only `"fake"`).
     pub(super) fn fallback_provider(&self, provider: &str, cx: &App) -> Option<String> {

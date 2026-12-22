@@ -2,7 +2,7 @@
 //! program ends. Piped, its three standard streams, each its own way: this input to its input,
 //! which ends as this one does; its output and error output here, each to its end. With a
 //! terminal, this terminal's keys to its terminal, as they're typed, this terminal raw meanwhile
-//! as `koyo-term` makes it, and its terminal's screen here; its terminal starts this one's size.
+//! (`Raw`), and its terminal's screen here; its terminal starts this one's size.
 //! Its signals pass from their own thread ([`super::signals`]).
 
 use std::io::{self, Read, Write};

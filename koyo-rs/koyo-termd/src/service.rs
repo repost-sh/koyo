@@ -132,9 +132,9 @@ impl Service {
             ));
         };
         let handle = Handle(start.handle);
+        attach_mode(start.mode)?;
         let options = AttachOptions {
             size: start.size.map(TryInto::try_into).transpose()?,
-            mode: attach_mode(start.mode)?,
             since: start.since_offset,
             lead: start.lead,
         };

@@ -1,9 +1,9 @@
 //! A host's chats through the phone (`docs/chat.md` 5): a thread made, opened and followed
 //! row by row as the agent answers, its answer streaming in as only its text, a message sent
 //! with a file larger than two of the pieces it goes up in (`docs/remote.md` 6.4), a chat set
-//! to a model, an effort and a mode its agent offers, what goes on in a chat said in the hosts'
-//! lists until a person has seen it, and a chat closed on one phone told to another that has it
-//! open (D13).
+//! to a model, an effort and a mode its agent offers, what goes on in a chat said in the home
+//! until a person has seen it, and a chat closed on one phone told to another that has it open
+//! (D13).
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -14,9 +14,9 @@ use koyo_agent::methods::UpdateParams;
 use koyo_agent::model::{Effort, Item, ItemBody, Mode, UserMessage};
 use koyo_agent::ATTACHMENT_PIECE_BYTES;
 use koyo_gateway_control::DeviceId;
-use koyo_phone::{Answer, FileToSend, Request, ThreadView, Update};
+use koyo_phone::{Answer, FileToSend, HomeSession, Request, ThreadView, Update};
 
-use super::{TestPhone, started};
+use super::{TestPhone, homes, started};
 
 /// A file of `len` bytes, each byte its offset's remainder by 251.
 fn file_of(path: &Path, len: usize) {
@@ -134,7 +134,7 @@ fn a_chat_left_working_in_the_background_is_unread_on_every_phone_until_one_has_
     first.join(&alpha);
     second.join(&alpha);
     let host = alpha.device().unwrap();
-    let cwd = alpha.root().display().to_string();
+    let cwd = alpha.project("koyo").unwrap().display().to_string();
     let made = first
         .phone()
         .request(Request::CreateThread { host, cwd })
@@ -143,19 +143,19 @@ fn a_chat_left_working_in_the_background_is_unread_on_every_phone_until_one_has_
         panic!("a new thread was answered {made:?}");
     };
     for phone in [&first, &second] {
-        let listed = phone.phone().request(Request::Threads { host });
-        assert!(matches!(listed, Ok(Answer::Threads(_))), "{listed:?}");
+        assert_eq!(phone.phone().request(Request::Home { host }), Ok(Answer::Done));
     }
     open(&first, host, &thread.id);
     let listed = |update: &Update, attention: Option<Attention>| -> Option<Activity> {
-        match update {
-            Update::Threads { threads, .. } => (threads.iter())
-                .find(|listed| listed.summary.id == thread.id)
-                .map(|listed| listed.activity)
-                .filter(|says| says.work.beside.tasks == 1 && !says.work.turn)
-                .filter(|says| says.attention == attention),
+        let sessions = homes::sessions(homes::of(update)?);
+        let chat = (sessions.into_iter()).find_map(|(session, _)| match session {
+            HomeSession::Chat { thread: listed, .. } if listed.summary.id == thread.id => {
+                Some(listed.activity)
+            }
             _ => None,
-        }
+        });
+        chat.filter(|says| says.work.beside.tasks == 1 && !says.work.turn)
+            .filter(|says| says.attention == attention)
     };
     let says = |phone: &TestPhone, what: &str, attention: Option<Attention>| -> Activity {
         phone.until(what, |update| listed(update, attention))

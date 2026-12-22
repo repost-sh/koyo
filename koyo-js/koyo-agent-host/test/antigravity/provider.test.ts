@@ -322,7 +322,7 @@ describe("AntigravityProvider", () => {
     }]);
     const metaText = JSON.stringify(sessionNew?.params?.["_meta"]);
     expect(metaText).toContain("Koyo shows your replies as Markdown");
-    expect(metaText).toContain("mcp__koyo__chat_create");
+    expect(metaText).toContain("Prefer Koyo's own tools");
     expect(metaText).toContain("koyo_<hex>");
     expect(sink.asked[0]?.payload.kind).toBe("question");
     sink.asked[0]?.answer({ kind: "question", answers: { "Pick framework": ["React"] } });

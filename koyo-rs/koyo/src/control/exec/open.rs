@@ -1,22 +1,16 @@
-//! Opening a pane of any kind on a checkout, as the New Tab menu would, for `tab_open`,
-//! `pane_split`, `file_open` and `changes_open`: a terminal, new or one the daemon runs
-//! already; a browser page, in responsive mode at the size its call or the person's default
+//! Opening a pane of any kind on a checkout, as the New Tab menu would, for `tab_open` and
+//! `changes_open`: a terminal the daemon runs; a browser page, in responsive mode at the size its call or the person's default
 //! says (`page_mode`); the checkout's Editor, on a file at a line and column, or on what changed
 //! in its Source Control, a picture, a drawing or a PDF in a viewer's tab instead; a chat, new
 //! or one the checkout's host runs already.
 //! Shown, or out of sight with the window kept where it was (`kept`).
 
 use std::path::Path;
-use std::sync::Arc;
 
-use gpui_kit::{App, AsyncApp, Context, Task, Window};
+use gpui_kit::{App, Context, Task, Window};
 use koyo_agent::ids::ThreadId;
+use koyo_app_api::ControlError;
 use koyo_app_api::ops::shared::{OpenKind, PaneSpec};
-use koyo_app_api::{ControlError, ErrorCode};
-use koyo_term::TermClient;
-use koyo_term_control::Handle;
-use koyo_term_control::terminal::is_terminal_name;
-use koyo_term_control::{Naming, Program};
 use koyo_workspace_control::{ClientError, Code};
 
 use super::super::{Caller, policy};
@@ -27,9 +21,17 @@ use crate::browser::Responsive;
 use crate::browser::agent::{self, SetBy};
 use crate::browser::profiles::By;
 use crate::editor::{At, Place, Show};
-use crate::model::{ChatPane, Content, NewPane, Pane, Tab};
-use crate::place::{HostId, Seat};
+use crate::model::{ChatPane, Content, Pane, Tab};
+use crate::place::Seat;
 use crate::shell::{Shared, Shell};
+
+mod terminal;
+
+use terminal::terminal;
+pub(crate) use terminal::{Placed, hear, unheard};
+
+/// What a remote worktree's host says of a file it was asked to show.
+pub(crate) type Said = Task<Result<(), ClientError>>;
 
 /// Selects the checkout at `(project, branch)` in the window and shows it: where it is.
 pub(crate) fn show_worktree(
@@ -79,84 +81,23 @@ pub(crate) fn on_checkout<T>(
 
 /// Opens the pane `spec` describes for `caller` on the checkout at `at`, as [`open`] does:
 /// shown, the window switching to it, or out of sight, the window kept where it was; a page
-/// in the mode its `viewport` or the person's default for agents' pages says. Fields its kind
-/// doesn't take, or a `viewport` no page takes, are refused before anything opens.
+/// in the mode its `viewport` or the person's default for agents' pages says. Its pane, and what
+/// showing its file came to, when a remote worktree's host shows it. Fields its kind doesn't
+/// take, or a `viewport` no page takes, are refused before anything opens.
 pub(crate) fn open_on(
     shell: &mut Shell,
     caller: &Caller,
     at: (usize, usize),
     spec: &PaneSpec,
-    (beside, shown): (bool, bool),
+    (placed, shown): (Placed, bool),
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Result<u64, ControlError> {
+) -> Result<(u64, Option<Said>), ControlError> {
     check(spec)?;
     let mode = page_mode(caller, spec, window, cx)?;
     on_checkout(shell, at, shown, window, cx, |shell, seat, window, cx| {
-        open(shell, seat, spec, mode, (beside, shown), window, cx)
+        open(shell, seat, spec, mode, (placed, shown), window, cx)
     })
-}
-
-/// If `spec` names an existing terminal on the worktree at `at` whose state the shell hasn't
-/// heard yet (because its `Opened` event hasn't arrived or the daemon wasn't being watched),
-/// returns its host, handle and client so the caller can fetch it off the main thread first.
-pub(crate) fn missing_terminal(
-    shell: &Shell,
-    at: (usize, usize),
-    spec: &PaneSpec,
-    cx: &App,
-) -> Option<(HostId, Handle, Arc<TermClient>)> {
-    if spec.kind != OpenKind::Terminal {
-        return None;
-    }
-    let handle = Handle(spec.terminal.as_ref()?.clone());
-    let shared = shell.shared.read(cx);
-    let unit = shared.workspace.projects.get(at.0)?.branches.get(at.1)?;
-    let host = unit.host;
-    if shared.terminals.state(&host, &handle).is_some() {
-        return None;
-    }
-    let client = shared.terminals.client(&host)?;
-    Some((host, handle, client))
-}
-
-/// Runs `run` immediately when `missing` is `None`, or fetches the unknown terminal from its
-/// host's daemon first and then runs `run` on the app thread.
-pub(crate) fn with_terminal<T: 'static>(
-    missing: Option<(HostId, Handle, Arc<TermClient>)>,
-    cx: &mut App,
-    run: impl FnOnce(&mut App) -> Result<T, ControlError> + 'static,
-) -> super::Exec<T> {
-    let Some((host, handle, client)) = missing else {
-        return super::Exec::Ready(run(cx));
-    };
-    super::Exec::Later(cx.spawn(async move |cx| {
-        fetch_terminal(host, handle, client, cx).await;
-        cx.update(run)
-    }))
-}
-
-/// Fetches `handle` from `client` on a background thread and teaches the shell about it so a
-/// subsequent reveal finds it even before the daemon's `Opened` event lands.
-async fn fetch_terminal(host: HostId, handle: Handle, client: Arc<TermClient>, cx: &mut AsyncApp) {
-    let found = cx
-        .background_executor()
-        .spawn(async move {
-            let session = client.connection_now().ok()?;
-            let listed = session.list_terminals(None, &[]).ok()?;
-            listed
-                .into_iter()
-                .map(|summary| summary.record)
-                .find(|record| record.handle == handle)
-        })
-        .await;
-    if let Some(record) = found {
-        cx.update(|cx| {
-            let _ = super::update_shell(cx, |shell, _, cx| {
-                (shell.shared).update(cx, |shared, cx| shared.terminal_heard(host, &record, cx));
-            });
-        });
-    }
 }
 
 /// The responsive mode the page `spec` opens for `caller` starts in, in `window`: as its
@@ -232,17 +173,16 @@ pub(crate) fn open_agents_page(
 
 /// Refuses fields of `spec` its kind doesn't take.
 fn check(spec: &PaneSpec) -> Result<(), ControlError> {
-    let terminal = spec.terminal.is_some() || spec.name.is_some() || spec.command.is_some();
+    let terminal = spec.terminal.is_some();
     let file = spec.file.is_some() || spec.line.is_some() || spec.column.is_some();
     let page = spec.url.is_some() || spec.viewport.is_some();
     let chat = spec.chat.is_some();
     let stray = match spec.kind {
         OpenKind::Chat => (terminal || file || page).then_some("terminal, file or browser fields"),
         _ if chat => Some("`chat`"),
-        OpenKind::Terminal => (spec.terminal.is_some()
-            && (spec.name.is_some() || spec.command.is_some()))
-        .then_some("`terminal` (an existing terminal) with `name` or `command` (a new one)")
-        .or_else(|| (page || file).then_some("`url`, `viewport`, `file`, `line` or `column`")),
+        OpenKind::Terminal => {
+            (page || file).then_some("`url`, `viewport`, `file`, `line` or `column`")
+        }
         OpenKind::Browser => (terminal || file).then_some("terminal or file fields"),
         OpenKind::Editor => (terminal || page).then_some("terminal fields, `url` or `viewport`"),
         OpenKind::Desktop | OpenKind::Device | OpenKind::Launcher => {
@@ -258,19 +198,14 @@ fn check(spec: &PaneSpec) -> Result<(), ControlError> {
         None if positional => Err(ControlError::invalid_input(
             "`line` and `column` need a `file`.",
         )),
-        None => match &spec.name {
-            Some(name) if !is_terminal_name(name) => Err(ControlError::invalid_input(format!(
-                "“{name}” isn't a terminal name: lowercase letters, digits and dashes, up to 32, \
-                 starting with a letter or digit."
-            ))),
-            _ => Ok(()),
-        },
+        None => Ok(()),
     }
 }
 
 /// Opens the pane `spec` describes on the selected checkout, at `seat`, in a tab of its own, a
 /// terminal it names by its handle being one of `seat.host`'s: after the shown tab when
-/// `beside`, else after the last; a page starting in `mode`; the checkout's one Editor, or one
+/// `placed` beside it, else after the last, a terminal in its checkout's terminal group unless
+/// it's to be placed in a split; a page starting in `mode`; the checkout's one Editor, or one
 /// viewer's tab for each file, where they are. Unless `shown`, a terminal's or the Editor's tab
 /// comes without being shown and without the keyboard, the window being put back by whoever
 /// opens it out of sight.
@@ -279,39 +214,24 @@ fn open(
     seat: &Seat,
     spec: &PaneSpec,
     mode: Option<Responsive>,
-    (beside, shown): (bool, bool),
+    (placed, shown): (Placed, bool),
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Result<u64, ControlError> {
-    match spec.kind {
-        OpenKind::Terminal => terminal(shell, seat, spec, shown, cx),
+) -> Result<(u64, Option<Said>), ControlError> {
+    if let (OpenKind::Editor, Some(file)) = (spec.kind, &spec.file) {
+        return open_file(shell, seat, file, (spec.line, spec.column), shown, window, cx);
+    }
+    let beside = placed == Placed::Beside;
+    let pane = match spec.kind {
+        OpenKind::Terminal => terminal(shell, seat, spec, (placed, shown), cx),
         OpenKind::Browser => shell
             .open_browser_tab(spec.url.clone(), (false, beside), mode, window, cx)
             .ok_or_else(|| ControlError::not_found("No checkout is selected to open a page on.")),
         OpenKind::Editor => {
-            if let Some(file) = &spec.file {
-                let (pane, said) = open_file(
-                    shell,
-                    seat,
-                    file,
-                    (spec.line, spec.column),
-                    shown,
-                    window,
-                    cx,
-                )?;
-                cx.spawn(async move |_, _| {
-                    if let Err(error) = refusal_of(said.await) {
-                        log::warn!("the Editor didn't show the file: {error}");
-                    }
-                })
-                .detach();
-                Ok(pane)
-            } else {
-                let at = shell.shared.read(cx).place(shell.win, shown);
-                (shell.editor_pane_at(at, cx)).ok_or_else(|| {
-                    ControlError::not_found("No checkout is selected to open the Editor on.")
-                })
-            }
+            let at = shell.shared.read(cx).place(shell.win, shown);
+            (shell.editor_pane_at(at, cx)).ok_or_else(|| {
+                ControlError::not_found("No checkout is selected to open the Editor on.")
+            })
         }
         OpenKind::Desktop => {
             let by = shell.win;
@@ -323,7 +243,7 @@ fn open(
         OpenKind::Chat => {
             let Some(chat) = &spec.chat else {
                 let pane = shell.shared.update(cx, Shared::chat_pane);
-                return Ok(push(shell, pane, beside, cx));
+                return Ok((push(shell, pane, beside, cx), None));
             };
             let thread = ThreadId(chat.clone());
             let workspace = &shell.shared.read(cx).workspace;
@@ -332,7 +252,7 @@ fn open(
                     .branch(shell.win)
                     .is_some_and(|unit| unit.tab_with(existing).is_some())
             {
-                return Ok(existing);
+                return Ok((existing, None));
             }
             let pane = shown_chat(shell, seat, chat, cx)?;
             let pane = push(shell, pane, beside, cx);
@@ -340,7 +260,7 @@ fn open(
             Ok(pane)
         }
         OpenKind::Launcher => {
-            let pane = Pane::new(NewPane::Launcher);
+            let pane = Pane::of(Content::Launcher);
             Ok(push(shell, pane, beside, cx))
         }
         OpenKind::Device => {
@@ -354,49 +274,8 @@ fn open(
                 ControlError::not_found("No checkout is selected to open a device's tab on.")
             })
         }
-    }
-}
-
-/// Opens the terminal `spec` names in a tab of the selected checkout, at `seat`, as [`open`]
-/// does: the one it names, which `seat.host`'s daemon runs, or a new one running its command.
-fn terminal(
-    shell: &mut Shell,
-    seat: &Seat,
-    spec: &PaneSpec,
-    shown: bool,
-    cx: &mut Context<Shell>,
-) -> Result<u64, ControlError> {
-    if let Some(named) = &spec.terminal {
-        let (by, host, handle) = (shell.win, seat.host, Handle(named.clone()));
-        let revealed = (shell.shared).update(cx, |shared, cx| {
-            shared.reveal_terminal(by, host, &handle, shown, cx)
-        });
-        return revealed.ok_or_else(|| {
-            ControlError::new(
-                ErrorCode::TerminalNotFound,
-                format!("Koyo runs no terminal {named}; terminal_list lists them."),
-            )
-        });
-    }
-    let name = (spec.name.clone()).map_or(Naming::Shell, Naming::Exactly);
-    let program = (spec.command.clone()).map_or(Program::Shell, Program::Line);
-    let opened = shell.open_terminal(seat, name, program, None, shown, cx);
-    let pane = opened.ok_or_else(|| {
-        ControlError::new(
-            ErrorCode::Unsupported,
-            "Koyo couldn't reach its terminal daemon to open a terminal.",
-        )
-    })?;
-    let workspace = &shell.shared.read(cx).workspace;
-    let terminal = (workspace.find_pane(|found| found.id == pane)).and_then(|(at, _)| {
-        workspace.projects[at.0].branches[at.1]
-            .pane(pane)?
-            .terminal()
-    });
-    if let Some(terminal) = terminal {
-        shell.terminal_view(terminal, cx);
-    }
-    Ok(pane)
+    }?;
+    Ok((pane, None))
 }
 
 /// A pane showing chat `id`, one the host of the checkout at `seat` runs in that checkout.
@@ -441,9 +320,9 @@ fn push(shell: &mut Shell, pane: Pane, beside: bool, cx: &mut Context<Shell>) ->
 /// Opens the file at `file`, relative to the selected checkout at `seat` unless it's
 /// absolute, at a line and a column counted from 1 (`Shell::open_file`): in the checkout's
 /// Editor, or a picture, a drawing or a PDF in a viewer's tab; shown with the keyboard when
-/// `shown`, else out of sight. Its pane, and what showing it came to: a remote worktree's file
-/// opens in its Editor there, whose host checks it's there.
-pub(crate) fn open_file(
+/// `shown`, else out of sight. Its pane, and for a remote worktree's file, which opens in its
+/// Editor there, what its host says of it.
+fn open_file(
     shell: &mut Shell,
     seat: &Seat,
     file: &str,
@@ -451,7 +330,7 @@ pub(crate) fn open_file(
     shown: bool,
     window: &mut Window,
     cx: &mut Context<Shell>,
-) -> Result<(u64, Task<Result<(), ClientError>>), ControlError> {
+) -> Result<(u64, Option<Said>), ControlError> {
     let path = seat.path.join(file);
     let place = Place {
         path: path.clone(),
@@ -460,6 +339,7 @@ pub(crate) fn open_file(
     let at = shell.shared.read(cx).place(shell.win, shown);
     if seat.local().is_none() {
         return (shell.edit_showing(Some(Show::File(place)), at, shown, window, cx))
+            .map(|(pane, said)| (pane, Some(said)))
             .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())));
     }
     if !path.is_file() {
@@ -470,7 +350,7 @@ pub(crate) fn open_file(
     }
     let pane = (shell.open_file_at(place, at, shown, window, cx))
         .ok_or_else(|| ControlError::internal(format!("{} didn't open.", path.display())))?;
-    Ok((pane, Task::ready(Ok(()))))
+    Ok((pane, None))
 }
 
 /// What a remote worktree's host said of a file shown in its Editor, as a tool's refusal.

@@ -9,14 +9,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::settings;
 
-mod kit;
 pub mod card;
 pub mod fonts;
-pub mod frosted;
 pub mod header;
 pub mod held;
 pub mod hover;
-pub mod into_focus;
+mod kit;
 pub mod terminal;
 mod text;
 
@@ -49,13 +47,10 @@ pub const SETTINGS_PAGE_WIDTH: f32 = 680.;
 pub struct Palette {
     /// The family code is in, which goes wherever colours for it do.
     pub mono: &'static str,
-    /// A shade off the theme's ground, which the window's blur shows through as much as the
-    /// settings' transparency leaves it.
+    /// What the window's ground is, round the islands: the theme's rail, a shade off its ground.
     pub rail_tint: Hsla,
-    /// Painted over `rail_tint`, which covers the whole window, so the two alphas stack; and
-    /// only by the card itself, as what's in it painting it again would stack a third. The
-    /// theme's ground, as transparent as the rails: a terminal, which paints no ground of its own,
-    /// stands on it, so at solid it's the theme's ground exactly, as on a phone.
+    /// The islands, and what floats over them: the theme's ground. A terminal, which paints no
+    /// ground of its own, stands on it, so it's the theme's ground exactly, as on a phone.
     pub card: Hsla,
     pub sunken: Hsla,
     pub raised: Hsla,
@@ -77,6 +72,8 @@ pub struct Palette {
     /// bar.
     pub wash_line: Hsla,
     pub text: Hsla,
+    /// The caret in a field being typed in: the theme's cursor, as a terminal draws it.
+    pub caret: Hsla,
     /// Solid, for marks drawn on a `text`-colored fill.
     pub on_text: Hsla,
     pub muted: Hsla,
@@ -109,13 +106,6 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The fill of what floats over the panes, and of the floating windows (`theme::card::floating`):
-    /// the card's colour, solid, as what's under it is no blurred glass that `card`'s tint would
-    /// read on.
-    pub fn floating(self) -> Hsla {
-        Hsla { a: 1., ..self.card }
-    }
-
     /// The fade laid over a pane the person isn't in, `strength` times as strong as `away`.
     pub fn away_by(self, strength: f32) -> Hsla {
         Hsla { a: (self.away.a * strength).min(1.), ..self.away }
@@ -143,15 +133,15 @@ pub const fn gray(lightness: f32, alpha: f32) -> Hsla {
     }
 }
 
-/// The palette of `theme`, its ground lying `opacity` over the window's blur, code in `mono`.
-pub fn palette_of(theme: &koyo_themes::Theme, opacity: f32, mono: &'static str) -> Palette {
+/// The palette of `theme`, code in `mono`.
+pub fn palette_of(theme: &koyo_themes::Theme, mono: &'static str) -> Palette {
     let ui = theme.ui();
     let dark = theme.dark;
     let code = ui.code;
     Palette {
         mono,
-        rail_tint: thin(ui.rail, opacity),
-        card: thin(ui.canvas, opacity),
+        rail_tint: solid(ui.rail),
+        card: solid(ui.canvas),
         sunken: gray(0., if dark { 0.2 } else { 0.03 }),
         raised: thin(ui.text, 0.05),
         hairline: shade(ui.hairline),
@@ -161,6 +151,7 @@ pub fn palette_of(theme: &koyo_themes::Theme, opacity: f32, mono: &'static str) 
         faint_wash: shade(ui.faint_wash),
         wash_line: shade(ui.wash_line),
         text: solid(ui.text),
+        caret: solid(theme.colors.cursor),
         on_text: solid(ui.on_text),
         muted: shade(ui.muted),
         hover: shade(ui.hover),
@@ -296,7 +287,7 @@ pub fn follow_window_appearance(window: &Window) {
 pub fn palette(cx: &App) -> Palette {
     let themes = &settings::get(cx).themes;
     let theme = themes.theme(cx.theme().mode.is_dark());
-    palette_of(theme, themes.opacity(), fonts::code(cx))
+    palette_of(theme, fonts::code(cx))
 }
 
 /// The colour theme of the appearance on screen.
@@ -308,7 +299,7 @@ pub fn preference(cx: &App) -> ThemePreference {
     settings::get(cx).appearance
 }
 
-/// Forcing the native appearance too keeps the window frame and blur on the theme.
+/// Forcing the native appearance too keeps the window frame on the theme.
 fn set_preference(preference: ThemePreference, cx: &mut App) {
     settings::update(cx, |settings| settings.appearance = preference);
     let forced = preference.forced_appearance();

@@ -33,6 +33,7 @@
 //! what it keeps, and the gRPC runtime (`koyo_rpc::runtime`) for what it serves and calls.
 
 mod accounts;
+mod app_starts;
 mod awake;
 mod codes;
 mod config;

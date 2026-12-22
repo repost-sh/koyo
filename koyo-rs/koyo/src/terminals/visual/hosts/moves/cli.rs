@@ -9,7 +9,7 @@ use gpui_kit::{Entity, Focusable as _};
 use koyo_term::TerminalView;
 
 use super::super::super::drive::type_line;
-use super::super::{PATIENCE, host_named, in_focus};
+use super::super::{PATIENCE, host_named};
 use crate::model::CliChatPane;
 use crate::place::HostId;
 use crate::visual::{Drawn, Result};
@@ -44,7 +44,6 @@ pub(super) fn opened(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<(CliCh
         return Err(format!("both chats' CLIs said they're in {conversation}"));
     }
     say(drawn, &chat, BEFORE)?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("cli-chat-before.png")?.display()));
     said.push(format!(
         "a chat in the fake CLI opened in the worktree, in conversation {conversation}, after \
@@ -64,7 +63,7 @@ pub(super) fn resumed(
     if !drawn.show_pane(|pane| pane.cli_chat().is_some_and(|shown| shown.chat == chat.chat)) {
         return Err("the CLI chat's tab didn't follow the worktree".into());
     }
-    let on = host_of(drawn, chat);
+    let on = host_of(chat);
     if on != Some(to) {
         return Err(format!("the CLI chat's terminal is on {on:?}, not {to:?}"));
     }
@@ -73,7 +72,6 @@ pub(super) fn resumed(
         return Err(format!("the CLI chat's new CLI is in {now}, not {conversation}"));
     }
     say(drawn, chat, AFTER)?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("cli-chat-moved.png")?.display()));
     let name = drawn.cx.read(|cx| host_named(to, cx));
     said.push(format!(
@@ -99,15 +97,15 @@ fn open(drawn: &mut Drawn) -> Result<CliChatPane> {
 }
 
 /// The host the terminal that draws `chat` runs on, once it's opened.
-fn host_of(drawn: &Drawn, chat: &CliChatPane) -> Option<HostId> {
-    let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.host_of_tab(chat.terminal))
+fn host_of(chat: &CliChatPane) -> Option<HostId> {
+    chat.terminal.as_ref().map(|terminal| terminal.host)
 }
 
 /// The view of the terminal that draws `chat`, once it's made.
 fn view(drawn: &Drawn, chat: &CliChatPane) -> Option<Entity<TerminalView>> {
     let shell = drawn.shell.clone();
-    drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.view(chat.terminal))
+    let terminal = chat.terminal.as_ref()?;
+    drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.view(terminal))
 }
 
 /// What the terminal that draws `chat` shows, a line per row from the top.

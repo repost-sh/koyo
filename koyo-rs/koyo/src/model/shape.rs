@@ -4,7 +4,7 @@
 
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
-use super::{Spot, Workspace};
+use super::{Pane, Spot, Workspace};
 
 impl Workspace {
     /// The checkouts there are, by their hosts and folders, as a number.
@@ -28,16 +28,25 @@ impl Workspace {
                 let unit = &self.projects[project].branches[branch];
                 (unit.host, unit.worktree.path.as_os_str(), unit.is_moving()).hash(&mut shape);
             }
-            visited.tab.each_pane(&mut |pane| (pane.id, pane.terminal(), pane.chat()).hash(&mut shape));
+            visited.tab.each_pane(&mut |pane| hash_pane(pane, &mut shape));
         }
         for (_, kept) in &self.closed {
             true.hash(&mut shape);
             for pane in kept.panes() {
-                (pane.id, pane.terminal(), pane.chat()).hash(&mut shape);
+                hash_pane(pane, &mut shape);
             }
         }
         shape.finish()
     }
+}
+
+/// Pane `pane` into `shape`: which it is, the terminals it holds and its chat's thread.
+fn hash_pane(pane: &Pane, shape: &mut DefaultHasher) {
+    pane.id.hash(shape);
+    for terminal in pane.terminals() {
+        terminal.hash(shape);
+    }
+    pane.chat().hash(shape);
 }
 
 #[cfg(test)]

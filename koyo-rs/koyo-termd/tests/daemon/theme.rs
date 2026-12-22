@@ -29,7 +29,7 @@ fn a_program_is_told_the_apps_theme() {
     ]
     .join("; ");
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let (terminal, _) = client.open("theme", &cwd, &["/bin/sh", "-c", &script], false);
+    let terminal = client.open(&cwd, &["/bin/sh", "-c", &script]);
     let screen = || client.screen(&terminal.handle).lines.join("\n");
     wait_until("the program's answer", || screen().contains("scheme="));
     let shown = screen();
@@ -48,7 +48,7 @@ fn a_program_started_again_is_told_its_terminals_theme() {
     opener.connection.set_theme(light()).unwrap();
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let says = ["/bin/sh", "-c", r#"echo "fgbg=$COLORFGBG""#];
-    let (terminal, _) = opener.open("again", &cwd, &says, false);
+    let terminal = opener.open(&cwd, &says);
     wait_until("the program to end", || {
         opener.record(&terminal.handle).status == Status::Exited
     });
@@ -58,8 +58,8 @@ fn a_program_started_again_is_told_its_terminals_theme() {
         ..light()
     };
     asking.connection.set_theme(dark).unwrap();
-    let (again, existed) = asking.open("again", &cwd, &says, true);
-    assert_eq!((existed, again.incarnation), (true, 2));
+    let again = asking.respawn(&terminal.handle, &says);
+    assert_eq!(again.incarnation, 2);
     let lines = || opener.screen(&terminal.handle).lines;
     wait_until("the program to say its theme again", || {
         lines().iter().filter(|line| line.starts_with("fgbg=")).count() == 2

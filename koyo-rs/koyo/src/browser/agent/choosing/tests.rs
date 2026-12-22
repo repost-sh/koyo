@@ -40,7 +40,7 @@ fn page(
     });
     draw(window, cx);
     if held {
-        view.update(cx, |view, cx| view.agent_claims(agent(), false, None, cx))
+        view.update(cx, |view, cx| view.agent_claims(agent(), None, cx))
             .expect("free");
     }
     let pane = view.read_with(cx, |view, _| view.pane);
@@ -132,7 +132,7 @@ fn an_agents_chooser_is_cancelled_when_it_says_so_lets_go_or_the_person_takes_th
         "let go with the page"
     );
 
-    view.update(cx, |view, cx| view.agent_claims(agent(), false, None, cx))
+    view.update(cx, |view, cx| view.agent_claims(agent(), None, cx))
         .expect("free");
     asks_files(&host, pane, 3, FileMode::Open, cx);
     view.update(cx, BrowserView::take_control);
@@ -144,7 +144,7 @@ fn an_agents_chooser_is_cancelled_when_it_says_so_lets_go_or_the_person_takes_th
 
     view.update(cx, |view, cx| {
         view.nobody_has_it(cx);
-        view.agent_claims(agent(), false, None, cx)
+        view.agent_claims(agent(), None, cx)
     })
     .expect("given back");
     asks_files(&host, pane, 4, FileMode::Open, cx);

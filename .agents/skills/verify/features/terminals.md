@@ -19,7 +19,8 @@ terminals through the `terminal_*` tools.
 
 - ⌘T, then the terminal kind. Or the sidebar's new-terminal button.
 - Typing in a shown terminal, scrolling, ⌘K / ⌘F where bound.
-- App control: `tab_open {"kind":"terminal"}`. The `koyo mcp` tools: `terminal_open`,
+- App control shows one that's open, by its handle: `tab_open {"kind":"terminal","terminal":"term_…"}`.
+  The `koyo mcp` tools: `terminal_open`,
   `terminal_send`, `terminal_read`, `terminal_wait`, `terminal_list`, `terminal_close`.
 
 ## Driving it with koyo-verify
@@ -27,11 +28,12 @@ terminals through the `terminal_*` tools.
 Preconditions: the baseline. Always give a command: `/bin/zsh -f` reads no rc file and saves
 no history. `terminal_open` takes a command as an array, run as it is, or as a string. A string
 is a command line, run by the login shell as `$SHELL -lc <command>`, so the login shell's rc
-files run first. `tab_open` takes only a string, so it gets `exec /bin/zsh -f`.
+files run first.
 
-- **Open.** `$B mcp terminal_open '{"name":"verify","command":["/bin/zsh","-f"]}'` answers with
-  the terminal's handle. `$B app tab_list '{}'` lists its tab. Alternatively,
-  `$B app tab_open '{"kind":"terminal","command":"exec /bin/zsh -f","select":true}'`.
+- **Open.** `$B mcp terminal_open '{"command":["/bin/zsh","-f"]}'` answers with
+  the terminal's handle. It joins its worktree's terminal group, which
+  `$B app tab_list '{}'` lists; `$B app tab_open '{"kind":"terminal","terminal":"<handle>","select":true}'`
+  shows it.
 - **Send and read as an agent.**
   `$B mcp terminal_send '{"terminal":"<handle>","text":"echo verify-$((6*7))","enter":true,"then":{"wait":{"for":"text","pattern":"verify-42"},"read":{"mode":"screen"}}}'`.
   The screen holds `verify-42`.
@@ -55,6 +57,3 @@ files run first. `tab_open` takes only a string, so it gets `exec /bin/zsh -f`.
 - The daemon outlives the app. `$B stop` stops the processes that carry the instance's data
   folder, the daemon among them. Its log is under `.superpowers/v/d/term/`, and `stop` copies
   it into the run.
-- Not proven by a run yet: whether `koyo mcp`'s terminal tools ask for the client's approval
-  the way `koyo app` does. If `$B mcp` answers `control_disabled` or `user_declined`, record
-  the answer in this file.

@@ -2,7 +2,8 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A page of the home's list: the space's name, as the Mac calls it, then its repositories in the
+/// A page of the home's list: the space's name, as the Mac calls it, with what the list keeps at
+/// the end of its line (`HomeFilter`), then its repositories in the
 /// order the Mac's sidebar lists them (`RepoSection`), or "No projects"; scrolling up and down
 /// under the status bar on its own, as the bar floats over its foot.
 struct SpacePage: View {
@@ -12,22 +13,26 @@ struct SpacePage: View {
     let status: CGFloat
     /// What asking each host something last failed with, in the phone's words.
     let failures: [DeviceKey: String]
-    /// Told what making a session on a host came to: its failure, or nil.
-    let made: (DeviceKey, PhoneFailure?) -> Void
+    /// Told what asking a host something came to: its failure, or nil.
+    let asked: (DeviceKey, PhoneFailure?) -> Void
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Metrics.Home.hostSpacing) {
-                if let name = page.name {
-                    Text(name)
-                        .font(Metrics.Home.spaceName)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .padding(.leading, Metrics.Home.inset)
-                        .padding(.bottom, Metrics.Home.spaceGap - Metrics.Home.hostSpacing)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("space-\(name)")
+                HStack(spacing: 0) {
+                    if let name = page.name {
+                        Text(name)
+                            .font(Metrics.Home.spaceName)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("space-\(name)")
+                    }
+                    Spacer(minLength: 0)
+                    HomeFilter()
                 }
+                .padding(.leading, Metrics.Home.inset)
+                .padding(.bottom, Metrics.Home.spaceGap - Metrics.Home.hostSpacing)
                 if page.repos.isEmpty {
                     Text(Words.noProjects)
                         .font(Metrics.Home.title)
@@ -35,14 +40,13 @@ struct SpacePage: View {
                         .padding(.leading, Metrics.Home.inset)
                 }
                 ForEach(page.repos) { repo in
-                    RepoSection(repo: repo, failures: failures, made: made)
+                    RepoSection(repo: repo, failures: failures, asked: asked)
                 }
             }
             .padding(.horizontal, Metrics.Home.side)
             .padding(.top, Metrics.Home.top)
             .padding(.bottom, 24)
         }
-        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
             Color.clear.frame(height: status)
         }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use koyo_proto::term::v1 as pb;
 use koyo_term_control::{
-    ActorKind, AttachMode, AttachOptions, ErrorCode, ProtocolError, Size,
+    ActorKind, AttachOptions, Size,
 };
 use koyo_term_engine::snapshot_format;
 
@@ -37,11 +37,10 @@ impl Session {
         let missed = self.missed(options.since);
         client.attach(lane);
         log::info!(
-            "{}: client {} attached on lane {}, {:?} (lead={}) at {:?}",
+            "{}: client {} attached on lane {} (lead={}) at {:?}",
             self.record.handle,
             client.id,
             lane.id,
-            options.mode,
             options.lead,
             options.size,
         );
@@ -50,12 +49,10 @@ impl Session {
             Attached {
                 client,
                 lane: Arc::clone(lane),
-                mode: options.mode,
                 size: options.size,
                 lagging: false,
             },
         );
-        self.refresh_observers();
         self.attached_view(lane.id, options.lead);
         self.publish(false);
         if self.record.size == size_before
@@ -89,7 +86,6 @@ impl Session {
                 attached.client.id
             );
             attached.lane.end();
-            self.refresh_observers();
             self.detached_view(lane, &attached);
             self.publish(false);
         }
@@ -119,16 +115,7 @@ impl Session {
             log::debug!("{}: input on lane {lane}, which isn't attached", self.record.handle);
             return;
         };
-        let refused = if attached.mode != AttachMode::Control {
-            Some(ProtocolError::new(
-                ErrorCode::ControlRequired,
-                "observers don't type; attach in control mode",
-            ))
-        } else if self.pty.is_none() {
-            Some(exited())
-        } else {
-            None
-        };
+        let refused = self.pty.is_none().then(exited);
         let (client, view) = (Arc::clone(&attached.client), Arc::clone(&attached.lane));
         let passive = client.actor.kind == ActorKind::Human && control::is_passive(bytes);
         let refused = refused.or_else(|| {
@@ -154,23 +141,14 @@ impl Session {
         self.write_pty(bytes);
     }
 
-    /// Text pasted in a view attached in control, refused as its input would be.
+    /// Text pasted in a view, refused as its input would be.
     pub(super) fn paste(&mut self, lane: u64, text: &str) {
         let Some(attached) = self.views.get(&lane) else {
             log::debug!("{}: a paste on lane {lane}, which isn't attached", self.record.handle);
             return;
         };
-        let (mode, client, view) = (
-            attached.mode,
-            Arc::clone(&attached.client),
-            Arc::clone(&attached.lane),
-        );
-        let refused = if mode != AttachMode::Control {
-            Some(ProtocolError::new(
-                ErrorCode::ControlRequired,
-                "observers don't paste; attach in control mode",
-            ))
-        } else if self.pty.is_none() {
+        let (client, view) = (Arc::clone(&attached.client), Arc::clone(&attached.lane));
+        let refused = if self.pty.is_none() {
             Some(exited())
         } else if let Err(error) = self.may_act(&client.actor) {
             self.log_paste(&client.actor, text, Err(&error));
@@ -190,27 +168,16 @@ impl Session {
         self.write_pty(&bytes);
     }
 
-    /// Keeps the size of a view attached in control, which sizes the terminal while it leads;
-    /// a person's resize takes nothing from an agent. What's refused is said on the view.
+    /// Keeps the size of a view, which sizes the terminal while it leads; a person's resize takes
+    /// nothing from an agent. What's refused is said on the view.
     pub(super) fn resize(&mut self, lane: u64, size: Size) {
         let Some(attached) = self.views.get(&lane) else {
             log::debug!("{}: a size on lane {lane}, which isn't attached", self.record.handle);
             return;
         };
-        let (mode, actor, view) = (
-            attached.mode,
-            attached.client.actor.clone(),
-            Arc::clone(&attached.lane),
-        );
+        let (actor, view) = (attached.client.actor.clone(), Arc::clone(&attached.lane));
         let refused = super::pin::sized(size)
-            .and_then(|()| self.may_resize(&actor, Some((size.cols, size.rows))))
-            .and_then(|()| match mode {
-                AttachMode::Control => Ok(()),
-                AttachMode::Observe => Err(ProtocolError::new(
-                    ErrorCode::ControlRequired,
-                    "observers don't size the terminal",
-                )),
-            });
+            .and_then(|()| self.may_resize(&actor, Some((size.cols, size.rows))));
         if let Err(error) = refused {
             return view.refused(&error);
         }

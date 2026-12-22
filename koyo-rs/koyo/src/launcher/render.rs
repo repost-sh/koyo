@@ -151,10 +151,9 @@ impl Launcher {
             .rounded(px(8.))
             .child(glyph(row, p, cx))
             .child(text(row, p))
-            .children(
-                row.hint
-                    .map(|hint| hint_of(hint, matches!(row.act, Act::Switch(_)), selected, p)),
-            )
+            .children(row.hint.map(|hint| {
+                hint_of(hint, matches!(row.act, Act::Switch(_) | Act::ShowTerminal(_)), selected, p)
+            }))
             .when(removable, |line| {
                 line.child(self.remove_button(at, row, p, cx))
             })

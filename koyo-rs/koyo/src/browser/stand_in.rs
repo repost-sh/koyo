@@ -5,14 +5,11 @@
 //! a page shown again after a while has nothing of itself to show until its next frame is on
 //! screen. The engine shows the page's view only from then, fading it in over the settings'
 //! `focus_fade_ms` (`AppRequest::FadeIn`), and the app draws the page's picture in its place
-//! until that's done: under the view, in the window's own drawing, at the page's corners, and
-//! blurred by the renderer (`set_surface_blur`) by the settings' `focus_blur_pt`. However long
-//! the page takes, its place shows the picture, never a blank: the picture goes only once the
-//! page has said a frame of it is on screen (`HostEvent::Presented`) and its view has faded in
-//! over it. As the view fades in, the picture under it comes sharp over the same length, easing
-//! out as the fade does (`theme::into_focus`), so the page comes in from blurred to sharp and
-//! not only from transparent. A page with no picture yet shows the island's card there, until
-//! its view has faded in, whatever colour it says its canvas is meanwhile.
+//! until that's done: under the view, in the window's own drawing, at the page's corners. However
+//! long the page takes, its place shows the picture, never a blank: the picture goes only once
+//! the page has said a frame of it is on screen (`HostEvent::Presented`) and its view has faded
+//! in over it. A page with no picture yet shows the island's card there, until its view has
+//! faded in, whatever colour it says its canvas is meanwhile.
 //!
 //! A page comes back as the person sees it again after the engine had it hidden: its tab shown
 //! again, its window uncovered or brought back from another space, a notice over it taken
@@ -34,13 +31,9 @@ use gpui_kit::{App, Bounds, Context, Pixels, RenderImage, Task, Window};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{ImageFormat, Rgba};
-use objc2_core_foundation::CFRetained;
-use objc2_core_video::CVPixelBuffer;
 
 use super::view::BrowserView;
 use crate::settings;
-use crate::surfaces::marker;
-use crate::theme::{card::INSIDE_RADIUS, into_focus};
 
 /// How long after the page came into sight, loaded, was scrolled or changed its picture is
 /// taken, so it shows the page settled.
@@ -59,9 +52,9 @@ const QUALITY: u8 = 80;
 /// A page coming back into sight: its picture in its place, if it has one.
 struct Reveal {
     image: Option<Arc<RenderImage>>,
-    /// From the page saying a frame of it is on screen: when its view began fading in over the
-    /// picture, which comes sharp meanwhile, and what lets the picture go once it has.
-    fading: Option<(Instant, Task<()>)>,
+    /// From the page saying a frame of it is on screen, as its view fades in over the picture:
+    /// what lets the picture go once it has.
+    fading: Option<Task<()>>,
 }
 
 /// A page's picture, and its showing in the page's place as it comes back.
@@ -70,9 +63,6 @@ pub struct StandIn {
     /// The page's picture, a JPEG.
     picture: Option<Box<[u8]>>,
     reveal: Option<Reveal>,
-    /// The buffer that stands for the picture's blur (`set_surface_blur`), made the first time
-    /// the picture is shown; none where there can't be one, and the picture shows sharp.
-    blur: Option<CFRetained<CVPixelBuffer>>,
     /// The next picture's taking, once it's due.
     taking: Option<Task<()>>,
     /// When the last picture was captured.
@@ -116,9 +106,6 @@ impl BrowserView {
                 .ok()
         });
         self.uncover(cx);
-        if image.is_some() && self.stand_in.blur.is_none() {
-            self.stand_in.blur = marker();
-        }
         self.stand_in.reveal = Some(Reveal { image, fading: None });
     }
 
@@ -142,13 +129,12 @@ impl BrowserView {
     }
 
     /// A frame of the page is on screen since it came back into sight: its view fades in over
-    /// the settings' `focus_fade_ms` as its picture comes sharp, and the picture goes once it has.
+    /// the settings' `focus_fade_ms`, and the picture goes once it has.
     pub(super) fn presented(&mut self, cx: &mut Context<Self>) {
         let Some(reveal) = &mut self.stand_in.reveal else {
             return;
         };
         let length = settings::get(cx).focus_fade();
-        let began = cx.background_executor().now();
         let gone = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(length).await;
             let _ = this.update(cx, |view, cx| {
@@ -156,14 +142,13 @@ impl BrowserView {
                 cx.notify();
             });
         });
-        reveal.fading = Some((began, gone));
+        reveal.fading = Some(gone);
         cx.notify();
     }
 
-    /// Paints the page's picture in its place `bounds`, under its view, at its corners and
-    /// blurred by the settings' `focus_blur_pt`, while it comes back, the blur easing to none as
-    /// the view fades in over it, a frame asked for at each step; nothing once it's gone.
-    pub(super) fn paint_stand_in(&self, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) {
+    /// Paints the page's picture in its place `bounds`, under its view, at its corners, while it
+    /// comes back; nothing once it's gone.
+    pub(super) fn paint_stand_in(&self, bounds: Bounds<Pixels>, window: &mut Window) {
         let Some(reveal) = &self.stand_in.reveal else {
             return;
         };
@@ -174,20 +159,6 @@ impl BrowserView {
         if let Err(why) = window.paint_image(bounds, bounds, radii, image.clone(), 0, false) {
             log::warn!("a page's picture didn't paint: {why}");
         }
-        let Some(buffer) = &self.stand_in.blur else {
-            return;
-        };
-        let left = reveal.fading.as_ref().map_or(1., |(began, _)| {
-            let since = cx.background_executor().now().saturating_duration_since(*began);
-            into_focus::left_after(since, settings::get(cx).focus_fade())
-        });
-        if reveal.fading.is_some() && left > 0. {
-            window.request_animation_frame();
-        }
-        let round = self.rounded;
-        let all = round.top_left && round.top_right && round.bottom_left && round.bottom_right;
-        let corner = if all { INSIDE_RADIUS } else { 0. };
-        into_focus::paint(bounds, buffer, left, corner, window, cx);
     }
 
     /// Takes the page's picture [`SETTLE`] from now, while it's in sight, unless one is due

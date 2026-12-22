@@ -1,7 +1,7 @@
 //! Each host's terminals as the app follows them (`docs/remote.md` 6.1, 6.8): its daemon's
 //! client, as the hosts registry gives it, what its daemon says of them, the task that keeps that
 //! current (`watch.rs`), the checkouts whose terminals were brought back from its list
-//! (`restore.rs`), its chats' terminals being closed (`chat.rs`), and the theme on its way to it.
+//! (`restore.rs`), its terminals being closed (`chat.rs`), and the theme on its way to it.
 //! The app follows the registry: a member is reached as it's registered, so its link is known,
 //! and let go of as it leaves. This machine's terminals are reached when a window first needs
 //! them, as a daemon only starts then.
@@ -14,11 +14,12 @@ use std::time::Duration;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::{App, Context, Entity, SharedString, Task};
 use koyo_term::{TermClient, TerminalView};
-use koyo_term_control::{Handle, Theme};
+use koyo_term_control::{Handle, TerminalRecord, Theme};
 
-use super::states::{State, States};
+use super::states::States;
 use super::Terminals;
 use crate::hosts::{Host, Hosts};
+use crate::model::TermRef;
 use crate::place::HostId;
 use crate::shell::Shared;
 use crate::theme;
@@ -37,7 +38,8 @@ pub(crate) struct OfHost {
     /// Its checkouts whose terminals were brought back from a list it gave, so they're brought
     /// back once.
     pub(super) restored: HashSet<PathBuf>,
-    /// The chats' terminals being closed there, until it says each is gone.
+    /// The terminals being closed there as their chats' tabs or their closes went, until it says
+    /// each is gone.
     pub(super) ending: HashSet<Handle>,
     /// The theme's send to its daemon, waiting for the theme to settle.
     theme_send: Option<Task<()>>,
@@ -63,14 +65,13 @@ impl Terminals {
     }
 
     /// What `host`'s daemon says of terminal `handle`.
-    pub(crate) fn state(&self, host: &HostId, handle: &Handle) -> Option<&State> {
+    pub(crate) fn state(&self, host: &HostId, handle: &Handle) -> Option<&TerminalRecord> {
         self.states(host)?.get(handle)
     }
 
-    /// What the daemon says of the terminal tab `id` shows.
-    pub(super) fn state_of(&self, id: u64) -> Option<&State> {
-        let (host, handle) = self.terminal_of(id)?;
-        self.state(&host, handle)
+    /// What its daemon says of `terminal`.
+    pub(super) fn state_of(&self, terminal: &TermRef) -> Option<&TerminalRecord> {
+        self.state(&terminal.host, &terminal.handle)
     }
 
     /// Whether what `host`'s daemon says of its terminals is caught up (`states.rs`).
@@ -110,9 +111,11 @@ impl Terminals {
     /// `Host::unreached`, as its chats say it; nothing on this machine, whose own daemon the view
     /// speaks of.
     pub(super) fn tell_unreached(&self, cx: &mut App) {
-        let said: Vec<(Entity<TerminalView>, Option<SharedString>)> = (self.views.values())
-            .map(|made| {
-                let said = Hosts::global(cx).get(&made.host).and_then(Host::unreached);
+        let said: Vec<(Entity<TerminalView>, Option<SharedString>)> = (self.views.iter())
+            .map(|(terminal, made)| {
+                let said = Hosts::global(cx)
+                    .get(&terminal.host)
+                    .and_then(Host::unreached);
                 (made.view.clone(), said)
             })
             .collect();

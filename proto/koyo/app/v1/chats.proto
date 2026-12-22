@@ -246,8 +246,8 @@ message CreateChatRequest {
   bool fast = 7;
   // Have the agent plan first, and ask a person to accept the plan before it acts.
   bool plan = 8;
-  // Whether to show the chat's tab, switching the window to its worktree; when not said, the
-  // person's choice in Settings → MCP server decides.
+  // Whether to show the chat's tab, switching the window to its worktree; when not said, it
+  // isn't.
   optional bool select = 9;
 }
 

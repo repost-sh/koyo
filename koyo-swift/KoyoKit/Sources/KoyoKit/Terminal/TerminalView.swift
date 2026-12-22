@@ -188,8 +188,9 @@ final class TerminalView: TerminalCanvas, UIKeyInput, UIScrollViewDelegate,
         session.layOut(metrics.grid(fitting: bounds.size, scale: traitCollection.displayScale))
     }
 
-    /// Shown taking the keys, it has the keyboard: a terminal is for typing into. Gone from the
-    /// screen, it glides no more.
+    /// Shown as the pane the person is on, it has the keyboard while they want it up
+    /// (`TerminalInput.takesKeyboard`): carried to it as they move between panes with it up, never
+    /// raised by a terminal opening. Gone from the screen, it glides no more.
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {

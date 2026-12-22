@@ -57,15 +57,13 @@ pub enum ErrorCode {
     GitFailed,
     /// Anything else; the message says what broke.
     Internal,
-    /// The terminal named doesn't exist.
-    TerminalNotFound,
-    /// The terminal daemon doesn't do this.
+    /// The device doesn't do this.
     Unsupported,
 }
 
 impl ErrorCode {
     /// Every code, in declaration order.
-    pub const ALL: [ErrorCode; 20] = [
+    pub const ALL: [ErrorCode; 19] = [
         ErrorCode::InvalidInput,
         ErrorCode::NotFound,
         ErrorCode::Ambiguous,
@@ -84,7 +82,6 @@ impl ErrorCode {
         ErrorCode::DeviceNeedsPerson,
         ErrorCode::GitFailed,
         ErrorCode::Internal,
-        ErrorCode::TerminalNotFound,
         ErrorCode::Unsupported,
     ];
 
@@ -109,7 +106,6 @@ impl ErrorCode {
             ErrorCode::DeviceNeedsPerson => "device_needs_person",
             ErrorCode::GitFailed => "git_failed",
             ErrorCode::Internal => "internal",
-            ErrorCode::TerminalNotFound => "terminal_not_found",
             ErrorCode::Unsupported => "unsupported",
         }
     }

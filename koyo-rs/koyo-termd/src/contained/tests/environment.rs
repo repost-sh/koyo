@@ -19,7 +19,7 @@ fn a_held_clients_environment_never_reaches_a_process_on_the_server() {
         .collect();
     let request = OpenRequest {
         env,
-        ..waiting("environment", of(Selector::Current))
+        ..waiting(of(Selector::Current))
     };
     held.open(&request).unwrap();
     let helper = server.seen.join("helper");

@@ -4,14 +4,9 @@ import Foundation
 /// screen comes packed instead (`TerminalFrame`).
 package enum Update: Decodable, Hashable, Sendable {
     case state(PhoneState)
-    /// The pool's projects as one list, with the worktrees of each, as they are now: a host whose
-    /// projects were followed listed them again or a project's worktrees, one added, removed or
-    /// changed there by any device, or the host was removed.
-    case projects([Project])
-    /// A host's chats, watched since they were asked for, as they are now.
-    case threads(host: DeviceKey, threads: [ThreadSummary])
-    /// A host's terminals, followed since they were asked for, as they are now.
-    case terminals(host: DeviceKey, terminals: [TerminalSummary])
+    /// The home as it is now (`Home`), once every part of every host it's made of answered on the
+    /// connection up to it now, or the host is out of reach; then again each time it changes.
+    case home(Home)
     /// An open chat, as it is now: as it opens, and again each time anything of it changes but
     /// the text streaming into an item.
     case thread(host: DeviceKey, view: ThreadView)
@@ -22,9 +17,11 @@ package enum Update: Decodable, Hashable, Sendable {
     case terminalLink(host: DeviceKey, terminal: String, attached: Bool)
     /// An attached terminal was closed on its host, by any device (D13).
     case terminalClosed(host: DeviceKey, terminal: String)
-    /// The layout of the worktree `worktree`, by its id, current on `host`, followed since it
-    /// was asked for, as it is now: the Mac's tabs, or nil while it has none (no Mac holds its
-    /// project, or that Mac's app can't be reached), when its sessions stand alone.
+    /// The layout of the worktree `worktree`, by its id, current on `host`, which the core says
+    /// unasked of each worktree of the home, before the home that lists it, and again each time it
+    /// changes: the tabs of the Mac's app where its project lives, as it listed them last, none
+    /// where it lists none; or nil, when its sessions stand alone: no Mac holds its project, or
+    /// that Mac's app never answered.
     case layout(host: DeviceKey, worktree: String, layout: MacLayout?)
     /// What the checkout of the worktree `worktree`, by its id, on `host` has changed and how its
     /// branch stands, followed since it was asked for, as it is now: nil while it can't be
@@ -33,23 +30,16 @@ package enum Update: Decodable, Hashable, Sendable {
     /// What new branches go under on the Mac `host`, as it is now: nil while its app can't be
     /// reached, when New Worktree takes the default.
     case settings(host: DeviceKey, branchPrefix: BranchPrefix?, themes: PickedThemes?)
-    /// The colour theme of the Mac `host`, as it is now: nil while its app can't be reached.
-    case look(host: DeviceKey, look: MacTheme?)
-    /// The spaces of the Mac `host`'s sidebar, as they are now: nil while its app can't be
-    /// reached.
-    case sidebar(host: DeviceKey, sidebar: MacSidebar?)
+    /// The colour theme of the Mac `host`, as it is now: what its app said last stays while it
+    /// can't be reached.
+    case look(host: DeviceKey, look: MacTheme)
+    /// The accounts of the Mac `host`, Claude's first, with their usage as last read, as they are
+    /// now: what its app said last stays while it can't be reached.
+    case accounts(host: DeviceKey, accounts: [Account])
 
     private struct Thread: Decodable {
         let host: DeviceKey
         let thread: ThreadView
-    }
-    private struct Threads: Decodable {
-        let host: DeviceKey
-        let threads: [ThreadSummary]
-    }
-    private struct Terminals: Decodable {
-        let host: DeviceKey
-        let terminals: [TerminalSummary]
     }
     private struct Link: Decodable {
         let host: DeviceKey
@@ -80,26 +70,20 @@ package enum Update: Decodable, Hashable, Sendable {
             case branchPrefix = "branch_prefix"
         }
     }
+    private struct Accounts: Decodable {
+        let host: DeviceKey
+        let accounts: [Account]
+    }
     private struct Look: Decodable {
         let host: DeviceKey
-        let look: MacTheme?
-    }
-    private struct Spaces: Decodable {
-        let host: DeviceKey
-        let sidebar: MacSidebar?
+        let look: MacTheme
     }
 
     package init(from decoder: any Decoder) throws {
         let tagged = try Tagged(from: decoder)
         switch tagged.name {
         case "state": self = .state(try tagged.value())
-        case "projects": self = .projects(try tagged.value())
-        case "threads":
-            let fields = try tagged.value(Threads.self)
-            self = .threads(host: fields.host, threads: fields.threads)
-        case "terminals":
-            let fields = try tagged.value(Terminals.self)
-            self = .terminals(host: fields.host, terminals: fields.terminals)
+        case "home": self = .home(try tagged.value())
         case "thread":
             let fields = try tagged.value(Thread.self)
             self = .thread(host: fields.host, view: fields.thread)
@@ -134,9 +118,9 @@ package enum Update: Decodable, Hashable, Sendable {
         case "look":
             let fields = try tagged.value(Look.self)
             self = .look(host: fields.host, look: fields.look)
-        case "sidebar":
-            let fields = try tagged.value(Spaces.self)
-            self = .sidebar(host: fields.host, sidebar: fields.sidebar)
+        case "accounts":
+            let fields = try tagged.value(Accounts.self)
+            self = .accounts(host: fields.host, accounts: fields.accounts)
         default: throw tagged.unknown("update")
         }
     }

@@ -13,7 +13,8 @@ import "koyo/pool/v1/records.proto";
 service PoolService {
   // The pool and its records, both ways, for as long as the connection lasts: the caller's
   // `Opening` first, then each side's whole pool, then its records a page at a time where the
-  // caller keeps them, then each change. Merges are unions, so a change heard twice is nothing.
+  // caller keeps them, then each change; and to a phone, each time the host's app starts. Merges
+  // are unions, so a change heard twice is nothing.
   // Refused `PERMISSION_DENIED` `ERROR_CODE_NOT_IN_POOL` to a stranger.
   rpc Exchange(stream ExchangeRequest) returns (stream ExchangeResponse);
   // Joins the pool with a code, by SPAKE2 bound to this TLS session, whose exporter both ends draw:
@@ -70,8 +71,14 @@ message ExchangeResponse {
     // Some of its records, to a caller that keeps them: the whole set a page at a time after its
     // pool, then each change.
     RecordsPage records = 2;
+    // The host's app started, said to a caller that keeps no records, a phone: what it couldn't
+    // reach of the app while it was gone, it may reach again now.
+    AppStarted app_started = 3;
   }
 }
+
+// The host's app started.
+message AppStarted {}
 
 // What the joiner says on `Join`, in order.
 message JoinRequest {
@@ -256,7 +263,7 @@ message Held {
 
 // A terminal whose process runs on the host.
 message Terminal {
-  // Its name.
+  // What it's called: the title its program set, else what it runs.
   string name = 1;
   // Where its shell is, as it last said.
   string folder = 2;

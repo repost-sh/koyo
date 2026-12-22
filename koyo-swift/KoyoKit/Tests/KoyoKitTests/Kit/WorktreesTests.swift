@@ -1,6 +1,7 @@
 import Testing
 
 @testable import KoyoKit
+@testable import KoyoPhone
 @testable import KoyoWire
 
 /// New Worktree's form, as the Mac's dialog decides: what's typed is previewed in the host's
@@ -190,58 +191,13 @@ struct WorktreesTests {
             container: nil,
             said: nil
         )
-        let device = Device(
-            key: mac,
-            name: "koyo-macbook",
-            address: "100.1.1.2:6278",
-            build: Build(release: "1.0.0", commit: "c"),
-            system: .macOS,
-            state: .connected,
-            services: [:]
-        )
-        let projects = [
-            Project(
-                key: .remote("github.com/me/koyo"),
-                name: "koyo",
-                worktrees: [checkout, doomed, other]
-            )
+        let worktrees = [
+            (checkout, [chat("main", checkout.path)]),
+            (doomed, [chat("in-it", doomed.path + "/src"), terminal("t-in-it", doomed.path)]),
+            (other, [chat("beside", other.path), terminal("t-beside", other.path)]),
         ]
-        let chat = { (id: String, cwd: String, open: Bool) in
-            ThreadSummary(
-                id: id,
-                cwd: cwd,
-                title: id,
-                provider: .claude,
-                unread: false,
-                tabOpen: open
-            )
-        }
-        let terminal = { (handle: String, worktree: String) in
-            TerminalSummary(
-                record: TerminalRecord(
-                    status: .idle,
-                    statusReason: "prompt",
-                    handle: handle,
-                    worktree: .init(path: worktree),
-                    name: "zsh",
-                    title: nil,
-                    cwd: worktree
-                ),
-                preview: ""
-            )
-        }
-        let directory = Directory(
-            hosts: [device],
-            projects: projects,
-            threads: [
-                mac: [
-                    chat("in-it", doomed.path + "/src", true), chat("closed", doomed.path, false),
-                    chat("beside", other.path, true),
-                    chat("main", checkout.path, true),
-                ]
-            ],
-            terminals: [mac: [terminal("t-in-it", doomed.path), terminal("t-beside", other.path)]]
-        )
+        let (home, device) = home(worktrees)
+        let directory = Directory(home: home, hosts: [device])
         #expect(
             deleting.requests(deleting: doomed, of: checkout, deleteBranch: true, in: directory)
                 == [
@@ -256,6 +212,68 @@ struct WorktreesTests {
                     ),
                 ]
         )
+    }
+
+    /// The home of the project of `worktrees` on the Mac, each worktree with its sessions on rows
+    /// of their own, as the core lists them; and the Mac.
+    private func home(_ worktrees: [(Worktree, [Session])]) -> (Home, Device) {
+        let device = Device(
+            key: mac,
+            name: "koyo-macbook",
+            address: "100.1.1.2:6278",
+            build: Build(release: "1.0.0", commit: "c"),
+            system: .macOS,
+            state: .connected,
+            services: [:]
+        )
+        let project = Project(
+            key: .remote("github.com/me/koyo"),
+            name: "koyo",
+            worktrees: worktrees.map(\.0)
+        )
+        let listed = worktrees.map { worktree, sessions in
+            HomeWorktree(
+                worktree: worktree,
+                rows: sessions.map { .session($0, toGroup: nil) },
+                untold: Activity()
+            )
+        }
+        let shown = HomeProject(
+            key: project.key,
+            name: project.name,
+            worktrees: listed
+        )
+        let home = Home(
+            spaces: [HomeSpace(id: nil, name: nil, shown: true, projects: [shown])],
+            hosts: [HomeHost(key: device.key, chatsHeard: true, terminalsHeard: true, loose: [])]
+        )
+        return (home, device)
+    }
+
+    /// The chat `id` working in `cwd` on the Mac, a tab showing it.
+    private func chat(_ id: String, _ cwd: String) -> Session {
+        .chat(
+            host: mac,
+            ThreadSummary(
+                id: id,
+                cwd: cwd,
+                title: id,
+                provider: .claude,
+                unread: false,
+                tabOpen: true
+            )
+        )
+    }
+
+    /// The terminal `handle` of the worktree at `worktree` on the Mac.
+    private func terminal(_ handle: String, _ worktree: String) -> Session {
+        let record = TerminalRecord(
+            status: .prompt,
+            statusReason: "prompt",
+            handle: handle,
+            cwd: worktree
+        )
+        return .terminal(host: mac, TerminalSummary(record: record, title: "zsh"))
     }
 
     @Test func theFilterNarrowsTheBranchesInTheirOrder() {

@@ -3,7 +3,7 @@
 //! sample is wall time on the bench's own thread, from the input typed on the terminal's stream
 //! to the client's engine having taken what the program answered; the paint isn't in it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read as _;
 use std::path::Path;
@@ -14,7 +14,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use crossbeam_channel::RecvTimeoutError;
 use koyo_term_control::client::{Attachment, Frame, Output};
 use koyo_term_control::{
-    Account, AttachOptions, ClientKind, Connection, DaemonCommand, Hello, IfExists, Naming,
+    Account, AttachOptions, ClientKind, CloseAfterExit, Connection, DaemonCommand, Hello,
     OpenRequest, OwnDaemon, Place, Program, Selector, Size, TermDir,
 };
 use koyo_term_engine::{Engine, TextFormat};
@@ -246,18 +246,15 @@ impl Client {
                 selector: Selector::Current,
                 cwd: Some(checkout_root()),
             },
-            name: Naming::Exactly("bench".into()),
             program: Some(Program::argv(command)),
             env: BTreeMap::new(),
             account: Account::InUse,
             size: Some(Size::cells(COLS, ROWS)),
-            labels: BTreeSet::new(),
-            if_exists: IfExists::Attach,
-            respawn: false,
+            close_after_exit: CloseAfterExit::Never,
         };
-        let (terminal, _) = connection.open(&request).context("opening a terminal")?;
+        let terminal = connection.open(&request).context("opening a terminal")?;
         let size = Some(Size::cells(COLS, ROWS));
-        let shown = (connection.attach(&terminal.handle, AttachOptions::control(size, None)))
+        let shown = (connection.attach(&terminal.handle, AttachOptions::new(size, None)))
             .context("attaching to the terminal")?;
         let mut client = Client {
             _connection: connection,

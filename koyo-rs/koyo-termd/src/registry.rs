@@ -1,46 +1,79 @@
 //! Every terminal the daemon has, and the file that remembers them across a restart so the
 //! app and agents can offer to run them again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use koyo_term_control::{
-    CliChat, Control, Exit, Handle, Status, TerminalRecord, WorktreeRef, WorktreeSummary,
-};
+use koyo_term_control::{CliChat, Control, Exit, Handle, Status, TerminalRecord, WorktreeRef};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::host::runs_in;
+use crate::host::{Host, runs_in};
 
-const FORMAT: u32 = 1;
+/// The registry's format: 2 since a status word this build doesn't know is refused, and a
+/// process's terminal says which process it runs. A file of format 1 is read as it was written
+/// (`from_format_1`).
+const FORMAT: u32 = 2;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize)]
 struct Stored {
     format: u32,
     terminals: Vec<TerminalRecord>,
+}
+
+/// A registry file as read, its rows as its format wrote them.
+#[derive(Deserialize)]
+struct Read {
+    format: u32,
+    terminals: Vec<Value>,
+}
+
+/// A row of format 1, as format 2 has it. Its status is the one every terminal loaded gets,
+/// ended, as it may be a word since retired. A terminal Koyo itself opened (made by `system`),
+/// before terminals said what process they run, ran a process of its worktree's
+/// `.koyo/koyo.yml`, opened by the name the file gives it, which it kept: it's that process's
+/// terminal.
+fn from_format_1(mut row: Value) -> Value {
+    let Some(fields) = row.as_object_mut() else {
+        return row;
+    };
+    fields.insert("status".into(), Value::from("exited"));
+    let by_koyo = (fields.get("created_by").and_then(|by| by.get("kind")))
+        .is_some_and(|kind| kind == "system");
+    let named = fields
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if by_koyo
+        && !fields.contains_key("process")
+        && let Some(name) = named
+    {
+        fields.insert("process".into(), Value::from(name));
+    }
+    row
 }
 
 pub struct Registry {
     path: PathBuf,
     terminals: BTreeMap<Handle, TerminalRecord>,
     dirty: bool,
-    /// The names, by worktree, given to terminals still starting, which no other terminal
-    /// may be given meanwhile.
-    opening: BTreeSet<(Option<PathBuf>, String)>,
 }
 
 impl Registry {
-    /// Reads the file, marking every terminal in it as ended by the restart: one whose program
+    /// Reads the file, marking every terminal in it as ended by the restart, as of none of this
+    /// daemon's versions, which count from its start: one whose program
     /// the daemon's stop ended says so already, and one with no end recorded ran when its
     /// daemon died, so the daemon restarted under it. A record older than the folder it runs in
-    /// is given its worktree's, or the folder it was last in. A missing file is an empty
-    /// registry, an unreadable one is set aside and logged.
-    pub fn load(path: PathBuf) -> Registry {
+    /// is given its worktree's, or the folder it was last in, and one older than what it runs
+    /// what its command runs on `host` (`Host::ran`). A file of format 1 is read as format 2
+    /// has it (`from_format_1`). A missing file is an empty registry, an unreadable one is set
+    /// aside and logged.
+    pub fn load(path: PathBuf, host: &Host) -> Registry {
         let mut registry = Registry {
             path,
             terminals: BTreeMap::new(),
             dirty: false,
-            opening: BTreeSet::new(),
         };
         let text = match std::fs::read_to_string(&registry.path) {
             Ok(text) => text,
@@ -50,32 +83,44 @@ impl Registry {
                 return registry;
             }
         };
-        match serde_json::from_str::<Stored>(&text) {
-            Ok(stored) if stored.format == FORMAT => {
-                for mut record in stored.terminals {
+        let read = serde_json::from_str::<Read>(&text).and_then(|read| {
+            let rows = (read.terminals.into_iter()).map(|row| {
+                if read.format == 1 {
+                    from_format_1(row)
+                } else {
+                    row
+                }
+            });
+            let records = rows
+                .map(serde_json::from_value::<TerminalRecord>)
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((read.format, records))
+        });
+        match read {
+            Ok((format, terminals)) if format <= FORMAT => {
+                for mut record in terminals {
                     record.pid = None;
                     record.status = Status::Exited;
                     record.attached_clients = 0;
                     record.control = Control::default();
                     record.pinned = None;
+                    record.version = 0;
                     if record.runs_in.as_os_str().is_empty() {
                         record.runs_in = runs_in(record.worktree.as_ref(), &record.cwd);
                     }
+                    if record.runs.is_empty() {
+                        record.runs = host.ran(&record);
+                    }
                     if record.exit.is_none() {
-                        record.exit = Some(Exit {
-                            code: None,
-                            signal: None,
-                            daemon_restart: true,
-                        });
+                        record.exit = Some(Exit::now(None, None, true));
                         record.status_reason = "the daemon restarted under it".into();
                     }
                     registry.terminals.insert(record.handle.clone(), record);
                 }
             }
-            Ok(stored) => log::warn!(
-                "ignoring {}: format {} isn't {FORMAT}",
+            Ok((format, _)) => log::warn!(
+                "ignoring {}: format {format} is past {FORMAT}",
                 registry.path.display(),
-                stored.format
             ),
             Err(error) => {
                 let aside = registry.path.with_extension("json.unreadable");
@@ -98,52 +143,22 @@ impl Registry {
         self.terminals.values()
     }
 
-    /// The terminal called `name` in `worktree` (`None` for the group outside any checkout).
-    pub fn by_name(&self, worktree: Option<&Path>, name: &str) -> Option<&TerminalRecord> {
-        self.terminals.values().find(|record| {
-            record.name == name
-                && record
-                    .worktree
-                    .as_ref()
-                    .map(|worktree| worktree.path.as_path())
-                    == worktree
+    /// The terminals of `worktree` (`None` for those outside any checkout).
+    fn of_worktree(&self, worktree: Option<&Path>) -> impl Iterator<Item = &TerminalRecord> {
+        self.terminals.values().filter(move |record| {
+            record.worktree.as_ref().map(|worktree| worktree.path.as_path())
+                == worktree
         })
     }
 
-    /// `chat`'s terminal in `worktree`: the one called `name` that runs `chat`. One called so
-    /// that runs anything else, as another client may have named one, is never the chat's.
-    pub fn of_chat(
-        &self,
-        worktree: Option<&Path>,
-        name: &str,
-        chat: &CliChat,
-    ) -> Option<&TerminalRecord> {
-        (self.by_name(worktree, name)).filter(|record| record.chat.as_ref() == Some(chat))
+    /// `chat`'s terminal in `worktree`: the one that runs it.
+    pub fn of_chat(&self, worktree: Option<&Path>, chat: &CliChat) -> Option<&TerminalRecord> {
+        (self.of_worktree(worktree)).find(|record| record.chat.as_ref() == Some(chat))
     }
 
-    /// The first of `base`, `base-2`, `base-3` and on that no terminal of `worktree` has or
-    /// is being given, held for the terminal being opened until it's `put` or let go.
-    pub fn hold_free_name(&mut self, worktree: Option<&Path>, base: &str) -> String {
-        let place = worktree.map(Path::to_path_buf);
-        let taken: BTreeSet<String> = (self.terminals.values())
-            .filter(|record| {
-                record.worktree.as_ref().map(|worktree| &worktree.path) == place.as_ref()
-            })
-            .map(|record| record.name.clone())
-            .chain(
-                (self.opening.iter())
-                    .filter(|(held, _)| *held == place)
-                    .map(|(_, name)| name.clone()),
-            )
-            .collect();
-        let name = crate::host::free_name(base, &taken);
-        self.opening.insert((place, name.clone()));
-        name
-    }
-
-    /// Lets go of a name held for a terminal, once it's stored or didn't start.
-    pub fn let_go(&mut self, worktree: Option<&Path>, name: &str) {
-        (self.opening).remove(&(worktree.map(Path::to_path_buf), name.to_owned()));
+    /// The terminal of `worktree` that runs its process `process`.
+    pub fn of_process(&self, worktree: Option<&Path>, process: &str) -> Option<&TerminalRecord> {
+        (self.of_worktree(worktree)).find(|record| record.process.as_deref() == Some(process))
     }
 
     /// Stores a record, new or changed, to be written out at the next `persist`.
@@ -158,36 +173,17 @@ impl Registry {
         removed
     }
 
-    /// The worktrees with terminals that are `seen`, each with how many and how many want a
-    /// person.
-    pub fn worktrees(&self, seen: impl Fn(&TerminalRecord) -> bool) -> Vec<WorktreeSummary> {
-        let mut found: BTreeMap<&Path, WorktreeSummary> = BTreeMap::new();
-        for record in self.terminals.values().filter(|record| seen(record)) {
-            let Some(worktree) = &record.worktree else {
-                continue;
-            };
-            let summary = found
-                .entry(&worktree.path)
-                .or_insert_with(|| WorktreeSummary {
-                    worktree: worktree.clone(),
-                    terminals: 0,
-                    needs_input: 0,
-                });
-            summary.terminals += 1;
-            summary.needs_input += u32::from(record.status == Status::NeedsInput);
-        }
-        found.into_values().collect()
-    }
-
-    /// The distinct worktrees, for resolving selectors against.
+    /// The distinct worktrees with terminals, for resolving selectors against.
     pub fn known_worktrees(&self) -> Vec<WorktreeRef> {
-        self.worktrees(|_| true)
-            .into_iter()
-            .map(|summary| summary.worktree)
-            .collect()
+        let mut found: BTreeMap<&Path, &WorktreeRef> = BTreeMap::new();
+        for worktree in self.terminals.values().filter_map(|record| record.worktree.as_ref())
+        {
+            found.entry(&worktree.path).or_insert(worktree);
+        }
+        found.into_values().cloned().collect()
     }
 
-    pub fn list(&self, worktree: Option<&Path>, status: Option<&[Status]>) -> Vec<TerminalRecord> {
+    pub fn list(&self, worktree: Option<&Path>) -> Vec<TerminalRecord> {
         self.terminals
             .values()
             .filter(|record| {
@@ -198,7 +194,6 @@ impl Registry {
                         .is_some_and(|worktree| worktree.path == path)
                 })
             })
-            .filter(|record| status.is_none_or(|wanted| wanted.contains(&record.status)))
             .cloned()
             .collect()
     }
@@ -225,22 +220,23 @@ impl Registry {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::{BTreeMap, BTreeSet};
+pub(crate) mod tests {
+    use std::collections::BTreeMap;
 
-    use koyo_term_control::{Account, Actor, NameFrom, Size};
+    use koyo_term_control::{Account, Actor, Size};
 
     use super::*;
+    use crate::host::tests::host;
 
-    fn record(name: &str, worktree: &str) -> TerminalRecord {
+    /// A terminal of `worktree`, on `branch`, its login shell running.
+    pub(crate) fn record(branch: &str, worktree: &str) -> TerminalRecord {
         TerminalRecord {
             handle: Handle::generate(),
             worktree: Some(WorktreeRef {
                 path: worktree.into(),
                 repo_main: "/w/main".into(),
-                branch: Some(name.into()),
+                branch: Some(branch.into()),
             }),
-            name: name.into(),
             title: None,
             cwd: worktree.into(),
             runs_in: worktree.into(),
@@ -248,7 +244,6 @@ mod tests {
             env: BTreeMap::new(),
             account: Account::InUse,
             size: Size::default(),
-            labels: BTreeSet::new(),
             created_ms: 1,
             created_by: Actor::system(),
             incarnation: 1,
@@ -263,8 +258,10 @@ mod tests {
             last_output_ms: 1,
             pinned: None,
             chat: None,
-            name_from: NameFrom::Given,
-            lead: None,
+            runs: "zsh".into(),
+            process: None,
+            close_after_exit: koyo_term_control::CloseAfterExit::Never,
+            version: 0,
         }
     }
 
@@ -273,8 +270,10 @@ mod tests {
         let dir = Path::new(env!("KOYO_TARGET_DIR")).join("test-termd/registry");
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("registry.json");
-        let mut registry = Registry::load(path.clone());
+        let host = host("/bin/zsh");
+        let mut registry = Registry::load(path.clone(), &host);
         let a = TerminalRecord {
+            version: 7,
             pinned: Some(koyo_term_control::Pinned {
                 cols: 120,
                 rows: 40,
@@ -293,59 +292,89 @@ mod tests {
         registry.put(a.clone());
         registry.put(b.clone());
         registry.put(record("c", "/w/feat-c"));
-        assert_eq!(registry.worktrees(|_| true).len(), 2);
-        assert_eq!(registry.worktrees(|_| true)[0].terminals, 2);
-        assert_eq!(registry.list(Some(Path::new("/w/feat-c")), None).len(), 1);
+        assert_eq!(registry.known_worktrees().len(), 2);
+        assert_eq!(registry.list(Some(Path::new("/w/feat-c"))).len(), 1);
+        let feat_a = Some(Path::new("/w/feat-a"));
         assert_eq!(
-            registry
-                .by_name(Some(Path::new("/w/feat-a")), "a")
-                .map(|r| &r.handle),
-            Some(&a.handle)
+            registry.of_chat(feat_a, &chat).map(|r| &r.handle),
+            Some(&b.handle)
         );
+        assert_eq!(registry.of_chat(Some(Path::new("/w/feat-c")), &chat), None);
         registry.persist().unwrap();
 
-        let reloaded = Registry::load(path);
+        let reloaded = Registry::load(path, &host);
         assert_eq!(reloaded.iter().count(), 3);
         let a_again = reloaded.get(&a.handle).unwrap();
         assert_eq!(a_again.status, Status::Exited);
         assert_eq!(a_again.pid, None);
-        assert!(a_again.exit.is_some_and(|exit| exit.daemon_restart));
+        assert!(a_again.exit.is_some_and(|exit| exit.daemon_restart && exit.ended_ms.is_some()));
         assert_eq!(a_again.attached_clients, 0);
         assert_eq!(a_again.pinned, None);
+        assert_eq!(a_again.version, 0, "as of none of the next daemon's versions");
         assert_eq!(a_again.chat, None);
         assert_eq!(reloaded.get(&b.handle).unwrap().chat, Some(chat));
     }
 
-    /// A record kept before pins, chats and the folder a terminal runs in existed reads, and is
-    /// given the folder of its worktree, or of no worktree the folder it was last in.
+    /// A record of format 1, kept before pins, chats, the folder a terminal runs in, what it runs
+    /// and the process it runs existed, reads: a status since retired with it, given the folder of
+    /// its worktree, or of no worktree the folder it was last in, and what its command runs, a
+    /// line by the line alone. One Koyo itself opened ran the process it was named after, and is
+    /// that process's, so opening the process again finds it rather than running it twice.
     #[test]
-    fn a_record_kept_before_pins_chats_and_its_place_existed_still_reads() {
+    fn a_record_of_format_1_still_reads_a_process_koyo_opened_its_own() {
         let dir = Path::new(env!("KOYO_TARGET_DIR")).join("test-termd/older");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        let person = Actor {
+            kind: koyo_term_control::ActorKind::Human,
+            id: "human".into(),
+            label: "you".into(),
+        };
         let of_worktree = TerminalRecord {
             cwd: "/elsewhere".into(),
+            created_by: person.clone(),
             ..record("old", "/w/feat-a")
         };
         let of_none = TerminalRecord {
             worktree: None,
             cwd: "/home/me".into(),
+            command: vec!["make".into(), "test".into()],
+            created_by: person,
             ..record("none", "/w/feat-a")
         };
-        let older = [&of_worktree, &of_none].map(|record| {
-            let mut kept = serde_json::to_value(record).unwrap();
-            for field in ["pinned", "chat", "runs_in"] {
-                kept.as_object_mut().unwrap().remove(field);
-            }
-            kept
-        });
-        let stored = serde_json::json!({ "format": FORMAT, "terminals": older });
+        let web = TerminalRecord {
+            command: vec!["/bin/zsh".into(), "-lc".into(), "pnpm dev".into()],
+            ..record("web", "/w/feat-a")
+        };
+        let older =
+            [(&of_worktree, "zsh-2"), (&of_none, "make"), (&web, "web")].map(|(record, name)| {
+                let mut kept = serde_json::to_value(record).unwrap();
+                let kept_fields = kept.as_object_mut().unwrap();
+                for field in ["pinned", "chat", "runs_in", "runs", "process", "close_after_exit"] {
+                    kept_fields.remove(field);
+                }
+                kept_fields.insert("status".into(), "idle".into());
+                kept_fields.insert("name".into(), name.into());
+                kept
+            });
+        let stored = serde_json::json!({ "format": 1, "terminals": older });
         std::fs::write(dir.join("registry.json"), stored.to_string()).unwrap();
-        let registry = Registry::load(dir.join("registry.json"));
+        let registry = Registry::load(dir.join("registry.json"), &host("/bin/zsh"));
         let read = |record: &TerminalRecord| registry.get(&record.handle).unwrap().clone();
-        let (of_worktree, of_none) = (read(&of_worktree), read(&of_none));
+        let (of_worktree, of_none, web) = (read(&of_worktree), read(&of_none), read(&web));
         assert_eq!((of_worktree.pinned, of_worktree.chat), (None, None));
         assert_eq!(of_worktree.runs_in, PathBuf::from("/w/feat-a"));
         assert_eq!(of_none.runs_in, PathBuf::from("/home/me"));
+        assert_eq!((of_worktree.runs.as_str(), of_none.runs.as_str()), ("zsh", "make test"));
+        assert_eq!(of_worktree.status, Status::Exited);
+        assert_eq!((web.process.as_deref(), web.runs.as_str()), (Some("web"), "pnpm dev"));
+        assert_eq!((of_worktree.process, of_none.process), (None, None), "Koyo opened neither");
+        let feat_a = Some(Path::new("/w/feat-a"));
+        assert_eq!(
+            registry
+                .of_process(feat_a, "web")
+                .map(|found| &found.handle),
+            Some(&web.handle)
+        );
     }
 }

@@ -45,8 +45,7 @@ fn unconsented(pane: u64, kind: &str) -> ControlError {
     ))
 }
 
-/// A refusal of the person's page's lease, which names no other client: another holds it, which
-/// takeover asks the person for.
+/// A refusal of the person's page's lease, which names no other client that holds it.
 fn refused_theirs(why: Refused) -> ControlError {
     match why {
         Refused::ControlRequired { .. } => another_holds(),
@@ -56,7 +55,7 @@ fn refused_theirs(why: Refused) -> ControlError {
 
 fn another_holds() -> ControlError {
     ControlError::control_required(
-        "Another agent holds this page; browser_claim with takeover asks the person for it.",
+        "Another agent holds this page: ask for a copy in your worktree with browser_duplicate.",
     )
 }
 
@@ -145,14 +144,14 @@ impl Persons {
     pub(in super::super) fn renew(
         &self,
         caller: &Caller,
-        (takeover, reason): (bool, Option<String>),
+        reason: Option<String>,
         cx: &mut App,
     ) -> Result<bool, ControlError> {
         let (Some(_), Some(view)) = (self.held(caller, cx), self.open()) else {
             return Ok(false);
         };
         let actor = caller.actor();
-        (view.update(cx, |view, cx| view.agent_claims(actor, takeover, reason, cx)))
+        (view.update(cx, |view, cx| view.agent_claims(actor, reason, cx)))
             .map_err(refused_theirs)?;
         grants::used(&(caller.key(), self.pane), cx);
         Ok(true)
@@ -160,14 +159,8 @@ impl Persons {
 
     /// Whether the person may be asked to let `caller` use the page: it may ask about the page
     /// now (`asks.rs`), its session is still open to bind the consent to, the page is open, and
-    /// nobody holds it whom a claim wouldn't take it from (a session of the same name's, under
-    /// its own consent, being another).
-    pub(in super::super) fn may_ask(
-        &self,
-        caller: &Caller,
-        takeover: bool,
-        cx: &App,
-    ) -> Result<(), ControlError> {
+    /// nobody else holds it (a session of the same name's, under its own consent, being another).
+    pub(in super::super) fn may_ask(&self, caller: &Caller, cx: &App) -> Result<(), ControlError> {
         asks::may_ask(caller, self.pane, cx)?;
         if !grants::still_open(caller, cx) {
             return Err(ControlError::not_found(
@@ -175,20 +168,19 @@ impl Persons {
             ));
         }
         let view = self.open().ok_or_else(|| self.closed())?;
-        self.may_take(caller, &view, takeover, cx)
+        self.may_take(caller, &view, cx)
     }
 
-    /// Whether `caller` may take the page's lease, with `takeover` or not.
+    /// Whether `caller` may take the page's lease.
     fn may_take(
         &self,
         caller: &Caller,
         view: &Entity<BrowserView>,
-        takeover: bool,
         cx: &App,
     ) -> Result<(), ControlError> {
         let actor = caller.actor();
-        (view.read(cx).agent_may_claim(&actor, takeover)).map_err(refused_theirs)?;
-        if !takeover && grants::covered_elsewhere(caller, self.pane, view, cx) {
+        (view.read(cx).agent_may_claim(&actor)).map_err(refused_theirs)?;
+        if grants::covered_elsewhere(caller, self.pane, view, cx) {
             return Err(another_holds());
         }
         Ok(())
@@ -216,17 +208,17 @@ impl Persons {
     pub(in super::super) fn grant(
         &self,
         caller: &Caller,
-        (takeover, reason): (bool, Option<String>),
+        reason: Option<String>,
         cx: &mut App,
     ) -> Result<(), ControlError> {
         if !grants::still_open(caller, cx) {
             return Err(gone());
         }
         let view = self.open().ok_or_else(|| self.closed())?;
-        self.may_take(caller, &view, takeover, cx)?;
+        self.may_take(caller, &view, cx)?;
         grants::end_elsewhere(caller, self.pane, cx);
         let actor = caller.actor();
-        (view.update(cx, |view, cx| view.agent_claims(actor, takeover, reason, cx)))
+        (view.update(cx, |view, cx| view.agent_claims(actor, reason, cx)))
             .map_err(refused_theirs)?;
         let lease = view.read(cx).agent_lease().map(|(_, lease)| lease);
         let lease = lease.ok_or_else(|| ControlError::internal("The page's lease went at once."))?;

@@ -96,7 +96,9 @@ pub enum Outcome {
 /// A terminal whose process runs on the host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Terminal {
-    pub name: String,
+    /// What it's called: the title its program set, else what it runs
+    /// (`TerminalRecord::display_title`).
+    pub title: String,
     /// Where its shell is, as it last said.
     pub folder: String,
 }

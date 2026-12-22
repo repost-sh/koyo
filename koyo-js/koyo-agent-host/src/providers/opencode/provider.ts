@@ -118,7 +118,6 @@ export class OpencodeProvider implements Provider {
       arguments: opencodeOwn(this.#config),
       setup: null,
       instructions: koyoCliInstructions(this.#config),
-      marksTitle: false,
       takesChoices: false,
     };
   }

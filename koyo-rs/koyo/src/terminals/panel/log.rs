@@ -75,10 +75,6 @@ impl<T: DeserializeOwned> Log<T> {
 }
 
 impl<T> Log<T> {
-    pub fn rows(&self) -> &[T] {
-        &self.rows
-    }
-
     /// The rows numbered `from` on, with their numbers.
     pub fn numbered(&self, from: usize) -> impl Iterator<Item = (usize, &T)> {
         let dropped = self.dropped;
@@ -129,7 +125,7 @@ mod tests {
         log.finish(Some(read(0..2000, 1, false)));
         log.start();
         log.finish(Some(read(2000..2010, 2, false)));
-        assert_eq!(log.rows().len(), KEPT_ROWS);
+        assert_eq!(log.numbered(0).count(), KEPT_ROWS);
         assert_eq!(log.end(), 2010);
         let first = log.numbered(2005).next();
         assert_eq!(first, Some((2005, &2005)));

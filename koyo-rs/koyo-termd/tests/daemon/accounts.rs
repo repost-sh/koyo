@@ -15,9 +15,7 @@ use koyo_daemon::harnesses::Copies;
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
 use koyo_gateway_control::{DeviceId, GatewayDir};
-use koyo_term_control::{
-    Account, ClientKind, EventKind, Naming, OpenRequest, Place, Program, Size,
-};
+use koyo_term_control::{Account, ClientKind, EventKind, OpenRequest, Place, Program, Size};
 
 use super::{DAEMON, StopOnDrop, connect, test_dir, wait_until};
 
@@ -75,7 +73,7 @@ fn a_terminal_on_a_host_whose_gateway_is_down_runs_koyos_copy_in_its_folders_wit
     koyo_daemon::start(&dir.daemon(), daemon).unwrap();
     let client = connect(&dir, ClientKind::App);
 
-    client.open("claude", &data, &["/bin/sh", "-c", "claude; sleep 30"], false);
+    client.open(&data, &["/bin/sh", "-c", "claude; sleep 30"]);
     wait_until("a claude ran", || {
         std::fs::read_to_string(&ran).is_ok_and(|said| said.ends_with('\n'))
     });
@@ -103,7 +101,7 @@ fn a_terminal_started_after_a_switch_has_the_new_token_and_one_before_keeps_its_
         r#"echo "first=$CLAUDE_CODE_OAUTH_TOKEN"; while [ ! -f '{}' ]; do sleep 0.05; done; echo "still=$CLAUDE_CODE_OAUTH_TOKEN"; sleep 30"#,
         go.display()
     );
-    let (before, _) = client.open("before", &data, &["/bin/sh", "-c", &script], false);
+    let before = client.open(&data, &["/bin/sh", "-c", &script]);
     let screen = |terminal| client.screen(terminal).lines.join("\n");
     wait_until("the first terminal's token", || {
         screen(&before.handle).contains("first=sk-ant-oat01-ana")
@@ -111,7 +109,7 @@ fn a_terminal_started_after_a_switch_has_the_new_token_and_one_before_keeps_its_
 
     given(&data, Some("sk-ant-oat01-bob"));
     let said = r#"echo "after=$CLAUDE_CODE_OAUTH_TOKEN"; sleep 30"#;
-    let (after, _) = client.open("after", &data, &["/bin/sh", "-c", said], false);
+    let after = client.open(&data, &["/bin/sh", "-c", said]);
     wait_until("the second terminal's token", || {
         screen(&after.handle).contains("after=")
     });
@@ -129,7 +127,7 @@ fn a_terminal_started_after_a_switch_has_the_new_token_and_one_before_keeps_its_
 
     given(&data, None);
     let said = r#"echo "own=[$CLAUDE_CODE_OAUTH_TOKEN]"; sleep 30"#;
-    let (own, _) = client.open("own", &data, &["/bin/sh", "-c", said], false);
+    let own = client.open(&data, &["/bin/sh", "-c", said]);
     wait_until("the third terminal's token", || {
         screen(&own.handle).contains("own=[")
     });
@@ -173,9 +171,9 @@ fn a_terminal_withholding_the_account_runs_setup_token_on_its_own_login_and_leav
     let request = OpenRequest {
         account: Account::Withheld,
         size: Some(Size::cells(100, 24)),
-        ..OpenRequest::new(Place::NoWorktree { cwd: home }, Naming::After("claude".into()), program)
+        ..OpenRequest::new(Place::NoWorktree { cwd: home }, program)
     };
-    let handle = client.opened(&request).0.handle;
+    let handle = client.opened(&request).handle;
     client.event_until(&handle, |kind| matches!(kind, EventKind::Exited { .. }));
     let printed = client.screen(&handle).lines.join("\n");
     assert!(printed.contains("Use this token by setting"), "{printed}");

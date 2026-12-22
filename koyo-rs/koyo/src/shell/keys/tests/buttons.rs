@@ -27,7 +27,7 @@ fn a_press_on_another_tabs_close_button_leaves_the_keyboard_in_the_terminal(
         let (terminal, other) = shell.update(cx, |shell, cx| {
             let by = shell.win;
             shell.shared.update(cx, |shared, cx| {
-                let found = shared.workspace.find_pane(|pane| pane.terminal().is_some());
+                let found = shared.workspace.find_pane(|pane| pane.drawn_terminal().is_some());
                 let terminal = found.map(|(_, pane)| pane).expect("the terminal's tab");
                 let unit = shared.workspace.branch_mut(by).expect("the checkout is selected");
                 let editor = Tab::Single(Pane::of(Content::Editor(None)));

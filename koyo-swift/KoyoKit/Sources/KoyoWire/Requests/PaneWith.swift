@@ -13,6 +13,12 @@ package enum PaneAct: Encodable, Hashable, Sendable {
     case reopen(closed: UInt64)
     /// Moves the tab of `pane` to the place `to`, from 0.
     case moveTab(pane: UInt64, to: Int)
+    /// Puts `pane`, a terminal of its own, back in its worktree's terminal group: answered with
+    /// where the group is.
+    case attach(pane: UInt64)
+    /// Takes the terminal `terminal` out of `pane`, the terminal group that holds it, into a tab of
+    /// its own right after the group's: answered with where it is.
+    case detach(pane: UInt64, terminal: String)
 
     private struct Split: Encodable {
         let pane: UInt64
@@ -30,6 +36,11 @@ package enum PaneAct: Encodable, Hashable, Sendable {
         let to: Int
     }
 
+    private struct Detaching: Encodable {
+        let pane: UInt64
+        let terminal: String
+    }
+
     package func encode(to encoder: any Encoder) throws {
         switch self {
         case .split(let pane, let edge, let with):
@@ -40,6 +51,9 @@ package enum PaneAct: Encodable, Hashable, Sendable {
             try encoder.variant("close_tab", Closing(pane: pane, discard: discard))
         case .reopen(let closed): try encoder.variant("reopen", ["closed": closed])
         case .moveTab(let pane, let to): try encoder.variant("move_tab", Moving(pane: pane, to: to))
+        case .attach(let pane): try encoder.variant("attach", ["pane": pane])
+        case .detach(let pane, let terminal):
+            try encoder.variant("detach", Detaching(pane: pane, terminal: terminal))
         }
     }
 }

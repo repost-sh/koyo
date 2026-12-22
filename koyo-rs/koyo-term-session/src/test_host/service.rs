@@ -13,8 +13,8 @@ use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalServiceServer};
 use koyo_term_api::convert::refusal;
 use koyo_term_api::{
-    Actor, ErrorCode, Handle, Naming, OpenRequest, ProtocolError, Size, TerminalRecord,
-    TerminalSummary, Welcome,
+    Actor, ErrorCode, Handle, OpenRequest, ProtocolError, Size, TerminalRecord, TerminalSummary,
+    Welcome,
 };
 use tonic::codegen::BoxStream;
 use tonic::service::Interceptor;
@@ -85,27 +85,35 @@ fn unsupported(what: &str) -> Status {
 }
 
 impl StandIn {
-    /// Opens the terminal `request` asks for by a fresh handle, once opens aren't held, called
-    /// as it asks, after the shell when it names none, its name given or made as the host's
-    /// would be.
+    /// Opens the terminal `request` asks for by a fresh handle, once opens aren't held, running
+    /// what it asks, the login shell when it names nothing, as the host's would: its shell zsh.
     async fn opened(&self, request: OpenRequest) -> TerminalRecord {
-        let name = match &request.name {
-            Naming::Exactly(name) | Naming::After(name) => name.clone(),
-            Naming::Shell => "zsh".to_owned(),
-        };
-        let (name_from, account) = (request.name.name_from(), request.account);
+        let runs = (request.program.as_ref())
+            .map_or_else(|| "zsh".to_owned(), |program| program.runs("zsh"));
+        let account = request.account;
         let _ = self.state.opening.0.send(request);
         let mut holding = self.state.holding.subscribe();
         let _ = holding.wait_for(|held| !*held).await;
         let terminal = TerminalRecord {
-            name,
-            name_from,
+            runs,
             account,
             ..record(Handle::generate())
         };
         self.state.terminals.lock().push(terminal.clone());
         self.state.opened.lock().push(terminal.handle.clone());
         terminal
+    }
+
+    /// The terminal `handle` the host keeps, as the daemon finds one: one it doesn't is refused.
+    fn kept(&self, handle: &Handle) -> Result<TerminalRecord, Status> {
+        let terminals = self.state.terminals.lock();
+        let found = terminals.iter().find(|record| record.handle == *handle);
+        found.cloned().ok_or_else(|| {
+            refusal(&ProtocolError::new(
+                ErrorCode::TerminalNotFound,
+                format!("the tests' host has no terminal {handle}"),
+            ))
+        })
     }
 }
 
@@ -121,7 +129,7 @@ impl TerminalService for StandIn {
             session: format!("{session:x}"),
             actor: Actor::system(),
             release: RELEASE.into(),
-            daemon_version: 0,
+            daemon_version: self.state.daemon_version.load(Ordering::Acquire),
         });
         let _ = tx.unbounded_send(Ok(said));
         self.state.sessions.lock().push(tx);
@@ -188,13 +196,6 @@ impl TerminalService for StandIn {
         }))
     }
 
-    async fn list_worktrees(
-        &self,
-        _: Request<pb::ListWorktreesRequest>,
-    ) -> Answer<pb::ListWorktreesResponse> {
-        Ok(Response::new(pb::ListWorktreesResponse::default()))
-    }
-
     async fn list_terminals(
         &self,
         _: Request<pb::ListTerminalsRequest>,
@@ -211,12 +212,32 @@ impl TerminalService for StandIn {
         Ok(Response::new(pb::ListTerminalsResponse { terminals }))
     }
 
+    async fn get_terminal(
+        &self,
+        request: Request<pb::GetTerminalRequest>,
+    ) -> Answer<pb::GetTerminalResponse> {
+        let terminal = TerminalSummary {
+            record: self.kept(&Handle(request.into_inner().handle))?,
+            preview: String::new(),
+        };
+        Ok(Response::new(pb::GetTerminalResponse {
+            terminal: Some(terminal.into()),
+            closed_ms: None,
+        }))
+    }
+
     async fn open(&self, request: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
         let request = OpenRequest::try_from(request.into_inner())?;
         let terminal = self.opened(request).await;
         Ok(Response::new(pb::OpenResponse {
             terminal: Some(terminal.into()),
-            existed: false,
+        }))
+    }
+
+    async fn respawn(&self, request: Request<pb::RespawnRequest>) -> Answer<pb::RespawnResponse> {
+        let terminal = self.kept(&Handle(request.into_inner().handle))?;
+        Ok(Response::new(pb::RespawnResponse {
+            terminal: Some(terminal.into()),
         }))
     }
 
@@ -224,12 +245,8 @@ impl TerminalService for StandIn {
         Err(unsupported("keeps no pins"))
     }
 
-    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
-        Ok(Response::new(pb::RenameResponse {}))
-    }
-
-    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
-        Ok(Response::new(pb::SignalResponse {}))
+    async fn wait(&self, _: Request<pb::WaitRequest>) -> Answer<pb::WaitResponse> {
+        Err(unsupported("waits on nothing"))
     }
 
     async fn close(&self, request: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
@@ -243,10 +260,6 @@ impl TerminalService for StandIn {
     }
 
     async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
-        Err(unsupported("keeps no control"))
-    }
-
-    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
         Err(unsupported("keeps no control"))
     }
 
@@ -274,20 +287,6 @@ impl TerminalService for StandIn {
 
     async fn read_log(&self, _: Request<pb::ReadLogRequest>) -> Answer<pb::ReadLogResponse> {
         Err(unsupported("keeps no logs"))
-    }
-
-    async fn read_screenshot(
-        &self,
-        _: Request<pb::ReadScreenshotRequest>,
-    ) -> Answer<pb::ReadScreenshotResponse> {
-        Err(unsupported("keeps no screenshots"))
-    }
-
-    async fn get_diagnostics(
-        &self,
-        _: Request<pb::GetDiagnosticsRequest>,
-    ) -> Answer<pb::GetDiagnosticsResponse> {
-        Err(unsupported("keeps no diagnostics"))
     }
 
     async fn shutdown(&self, _: Request<pb::ShutdownRequest>) -> Answer<pb::ShutdownResponse> {

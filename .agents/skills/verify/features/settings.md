@@ -18,15 +18,16 @@ at once and is saved to `settings.json`, and an edit of that file applies within
 
 - ⌘, or the app menu's Settings… (a native menu: use the key).
 - The pages' list in the Settings tab.
-- App control: `settings_open {"page":…}`, `settings_get`, `settings_set`.
+- App control reads and changes the settings, but opens no page: `settings_get`, `settings_set`.
 
 ## Driving it with koyo-verify
 
 Preconditions: the baseline. The test settings are `.superpowers/v/c/settings.json`, as
 `$B prepare` seeded them.
 
-- **Open a page.** `$B app settings_open '{"page":"appearance"}'`, then `$B shot settings-appearance`.
-  The page shows. Try `general`, `chat`, `browser`, `keyboard` and `mcp` in turn.
+- **Open a page.** `$B probe 'key 43 , cmd' 'wait 500'`, then click a page in the Settings tab's
+  list and `$B shot settings-appearance`. The page shows, and `$B app app_status '{}'` answers
+  `settings:appearance` as the `route`. Try General, Chat, Browser, Keyboard and MCP server in turn.
 - **Read and change through app control.** `$B app settings_get '{}'` lists the agent-settable
   fields. `$B app settings_set '{"appearance":"light"}'` turns the window light (take a shot), and
   `jq .appearance .superpowers/v/c/settings.json` prints `"Light"`. Set it back with

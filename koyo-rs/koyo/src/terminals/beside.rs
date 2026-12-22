@@ -1,5 +1,5 @@
 //! The activity panel's place beside its terminal (`docs/terminals.md` 7.4): shown per
-//! terminal, off until asked for by the bar's "Activity" or ⌘⇧L, about 30% of the pane and
+//! terminal, off until asked for by the bar's Activity button or ⌘⇧L, about 30% of the pane and
 //! dragged wider or narrower by its left edge.
 
 use gpui_kit::{
@@ -9,6 +9,7 @@ use gpui_kit::{
 };
 
 use super::panel::ActivityPanel;
+use crate::model::TermRef;
 use crate::shell::{Shared, Shell, resize_handle};
 use crate::theme::Palette;
 
@@ -27,9 +28,9 @@ pub fn init(cx: &mut App) {
     )]);
 }
 
-/// The drag payload while a terminal's panel edge is dragged: the terminal tab's id.
+/// The drag payload while a terminal's panel edge is dragged: the terminal.
 #[derive(Clone)]
-pub struct PanelResize(u64);
+pub struct PanelResize(TermRef);
 
 impl Render for PanelResize {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -38,24 +39,25 @@ impl Render for PanelResize {
 }
 
 impl Shell {
-    /// Terminal tab `id`'s view with its panel beside it when it's shown.
+    /// `terminal`'s view with its panel beside it when it's shown.
     pub(super) fn beside_panel(
         &self,
-        id: u64,
+        terminal: &TermRef,
         view: AnyElement,
         p: Palette,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let Some(panel) = self.shared.read(cx).terminals.panels.get(&id) else {
+        let Some(panel) = self.shared.read(cx).terminals.panels.get(terminal) else {
             return view;
         };
+        let dragged = terminal.clone();
         let share = self.shared.read(cx).terminals.panel_share.unwrap_or(SHARE);
         div()
             .size_full()
             .flex()
             .on_drag_move(
                 cx.listener(move |this, event: &DragMoveEvent<PanelResize>, _, cx| {
-                    if event.drag(cx).0 != id {
+                    if event.drag(cx).0 != dragged {
                         return;
                     }
                     let bounds = event.bounds;
@@ -77,27 +79,26 @@ impl Shell {
                     .border_l_1()
                     .border_color(p.hairline)
                     .child(panel.clone())
-                    .child(resize_handle("terminal-panel-edge", PanelResize(id)).left(px(-3.))),
+                    .child(
+                        resize_handle("terminal-panel-edge", PanelResize(terminal.clone()))
+                            .left(px(-3.)),
+                    ),
             )
             .into_any_element()
     }
 }
 
 impl Shared {
-    /// Shows terminal tab `id`'s activity panel, or puts it away: closed, it's dropped, so
-    /// it reads nothing.
-    pub fn toggle_activity(&mut self, id: u64, cx: &mut Context<Self>) {
-        if self.terminals.panels.remove(&id).is_none() {
-            let Some((host, handle)) = (self.terminals.terminal_of(id))
-                .map(|(host, handle)| (host, handle.clone()))
-            else {
+    /// Shows `terminal`'s activity panel, or puts it away: closed, it's dropped, so it reads
+    /// nothing.
+    pub fn toggle_activity(&mut self, terminal: &TermRef, cx: &mut Context<Self>) {
+        if self.terminals.panels.remove(terminal).is_none() {
+            let Some(client) = self.terminals.client(&terminal.host) else {
                 return;
             };
-            let Some(client) = self.terminals.client(&host) else {
-                return;
-            };
+            let handle = terminal.handle.clone();
             let panel = cx.new(|cx| ActivityPanel::new(client, handle, cx));
-            self.terminals.panels.insert(id, panel);
+            self.terminals.panels.insert(terminal.clone(), panel);
         }
         cx.notify();
     }

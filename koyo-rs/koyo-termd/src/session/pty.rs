@@ -142,18 +142,11 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
 }
 
 impl super::Session {
-    /// Hangs the program up and waits up to `grace` for it to end, then kills it; once it ended,
-    /// its holder is let go.
-    pub(super) fn end_program(&mut self, grace: std::time::Duration) {
+    /// Ends the program as a close does (`holder::manager::end`), its end heard as the session
+    /// hears it.
+    pub(super) fn end_program(&mut self) {
         let Some(link) = self.pty.take() else { return };
-        let _ = link.signal(libc::SIGHUP);
-        let ended = self.exit_rx.recv_timeout(grace).is_ok() || {
-            let _ = link.signal(libc::SIGKILL);
-            self.exit_rx.recv_timeout(std::time::Duration::from_secs(1)).is_ok()
-        };
-        if ended {
-            link.release();
-        }
+        crate::holder::manager::end(&link, |wait| self.exit_rx.recv_timeout(wait).is_ok());
     }
 }
 
@@ -308,7 +301,6 @@ pub(crate) mod tests {
 
     use std::io::Read;
 
-    use koyo_term_control::Signal;
     use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
@@ -404,42 +396,6 @@ pub(crate) mod tests {
         assert!(seen.contains("HOME=/home/me"), "{seen}");
         assert!(!seen.contains("CARGO_PKG_NAME="), "{seen}");
         assert!(seen.contains("FORCE_HYPERLINK=1"), "{seen}");
-    }
-
-    /// Each signal a client sends reaches the program as itself, by this system's own number:
-    /// Linux and macOS number `SIGTSTP` and `SIGCONT` apart, and the one's `SIGCONT` is the
-    /// other's `SIGSTOP`.
-    #[test]
-    fn each_signal_reaches_the_program_as_itself() {
-        let signals = [
-            (Signal::Int, "INT"),
-            (Signal::Term, "TERM"),
-            (Signal::Hup, "HUP"),
-            (Signal::Tstp, "TSTP"),
-            (Signal::Cont, "CONT"),
-        ];
-        let traps = r#"for s in INT TERM HUP TSTP CONT; do trap "echo got-$s" "$s"; done
-echo ready; while :; do sleep 1 & wait $!; done"#;
-        let command = ["/bin/sh", "-c", traps].map(str::to_owned);
-        let (env, cwd) = (BTreeMap::new(), std::env::current_dir().unwrap());
-        let mut spawned = spawn(&start(&command, &env, &cwd), Size::cells(200, 100));
-        let printed = printed(&mut spawned);
-        let mut seen = Vec::new();
-        let mut reached = Vec::new();
-        if read_until(&printed, &mut seen, |text| text.contains("ready")) {
-            for (signal, name) in signals {
-                spawned.pty.signal(signal.number()).unwrap();
-                let got = format!("got-{name}");
-                if !read_until(&printed, &mut seen, |text| text.contains(&got)) {
-                    break;
-                }
-                reached.push(name);
-            }
-        }
-        let _ = signal_group(spawned.pty.pid, libc::SIGKILL);
-        let _ = spawned.child.wait();
-        let seen = String::from_utf8_lossy(&seen);
-        assert_eq!(reached, signals.map(|(_, name)| name), "{seen}");
     }
 
     #[test]

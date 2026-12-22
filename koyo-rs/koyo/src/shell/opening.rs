@@ -34,25 +34,7 @@ pub fn open_window(
     unseen: bool,
     cx: &mut App,
 ) -> gpui_kit::Result<AnyWindowHandle> {
-    let options = WindowOptions {
-        show: !unseen,
-        focus: !unseen,
-        window_bounds: Some(bounds),
-        display_id: display,
-        window_min_size: Some(size(px(820.), px(520.))),
-        window_background: WindowBackgroundAppearance::Blurred,
-        app_owns_titlebar_drag: true,
-        titlebar: Some(TitlebarOptions {
-            title: Some("Koyo".into()),
-            appears_transparent: true,
-            traffic_light_position: Some(point(
-                px(theme::TRAFFIC_LIGHTS_LEFT),
-                px(theme::TRAFFIC_LIGHTS_TOP),
-            )),
-        }),
-        ..window_options::base()
-    };
-    let opened = cx.open_window(options, |window, cx| {
+    let opened = cx.open_window(options((bounds, display), unseen), |window, cx| {
         if win != Win::Main {
             window.read_frames();
         }
@@ -65,4 +47,54 @@ pub fn open_window(
     })?;
     popup::refresh_edge(opened.into(), cx);
     Ok(opened.into())
+}
+
+/// What a shell's window opens with: at `bounds` on `display`, shown and taking the keyboard
+/// unless it's `unseen`, never smaller than the shell lays out in, its titlebar the window's own
+/// with the traffic lights in the top rail. It's opaque: the theme's ground is drawn solid all
+/// over it, so nothing of the desktop shows through and nothing is composited against it.
+fn options((bounds, display): (WindowBounds, Option<DisplayId>), unseen: bool) -> WindowOptions {
+    WindowOptions {
+        show: !unseen,
+        focus: !unseen,
+        window_bounds: Some(bounds),
+        display_id: display,
+        window_min_size: Some(size(px(820.), px(520.))),
+        window_background: WindowBackgroundAppearance::Opaque,
+        app_owns_titlebar_drag: true,
+        titlebar: Some(TitlebarOptions {
+            title: Some("Koyo".into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(
+                px(theme::TRAFFIC_LIGHTS_LEFT),
+                px(theme::TRAFFIC_LIGHTS_TOP),
+            )),
+        }),
+        ..window_options::base()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{Bounds, WindowBackgroundAppearance, WindowBounds};
+    use koyo_themes::Theme;
+
+    use super::options;
+    use crate::theme;
+
+    /// A shell's window is opaque, seen or not, and every theme's ground is solid where the
+    /// window shows it, round the islands and on them: nothing of the desktop shows through it.
+    #[test]
+    fn a_shells_window_is_opaque_on_every_themes_solid_ground() {
+        let bounds = WindowBounds::Windowed(Bounds::default());
+        for unseen in [false, true] {
+            let background = options((bounds, None), unseen).window_background;
+            assert_eq!(background, WindowBackgroundAppearance::Opaque, "unseen: {unseen}");
+        }
+        for theme in Theme::all(true).chain(Theme::all(false)) {
+            let p = theme::palette_of(theme, "Menlo");
+            assert!((p.rail_tint.a - 1.).abs() < f32::EPSILON, "{}'s rail", theme.id);
+            assert!((p.card.a - 1.).abs() < f32::EPSILON, "{}'s card", theme.id);
+        }
+    }
 }

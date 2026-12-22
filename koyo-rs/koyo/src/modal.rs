@@ -246,7 +246,7 @@ impl Render for Surface {
         crate::key_repeat::track(div(), window, cx)
             .size_full()
             .p(px(self.padding))
-            .bg(p.floating())
+            .bg(p.card)
             .text_color(p.text)
             .text_sm()
             .child(self.content.clone())

@@ -4,9 +4,9 @@ import Observation
 import os
 
 /// The phone as its screens see it (`docs/remote.md` 11): the core started with the key the
-/// Keychain keeps, its state as the core last said, the pool's projects as one list, each host's
-/// chats and terminals followed, each worktree's layout and each Mac's branch prefix, look and
-/// spaces followed, and where each open chat's and attached terminal's updates go.
+/// Keychain keeps, its state as the core last said, the home as the core makes it and the
+/// sessions it lists, each worktree's layout, each Mac's branch prefix and look followed, and
+/// where each open chat's and attached terminal's updates go.
 /// Out of the pool, removed or having left, it forgets its key and its folder and starts again
 /// under a new key, alone, so it can join anew.
 @MainActor
@@ -16,39 +16,37 @@ public final class Phone {
     package private(set) var state: PhoneState?
     /// Why the core couldn't start, when it couldn't.
     package private(set) var failure: String?
-    /// The pool's projects, each with its worktrees on every host, as the core last said once a
-    /// host's were followed: what a host that can't be reached listed last stays.
-    package private(set) var projects: [Project] = []
-    /// Each host's chats, as the core last said, once watched.
-    package internal(set) var threads: [DeviceKey: [ThreadSummary]] = [:]
-    /// Each host's terminals, as the core last said, once followed: each one's record and the
-    /// last line of its screen.
-    package private(set) var terminalLists: [DeviceKey: [TerminalSummary]] = [:]
+    /// The home as the core last said it (`Update.home`), once it took something of every host;
+    /// nil before, while the home shows its empty state. A host that can't be reached keeps what it
+    /// listed last.
+    package internal(set) var home: Home?
+    /// The sessions the home lists, by their keys, which every screen reads a session's summary
+    /// from (`Phone+Home`).
+    package internal(set) var sessions = HomeSessions()
+    /// The worktrees the home lists, which a session's screen finds its own in (`Phone+Home`).
+    package internal(set) var worktrees = HomeWorktrees()
     /// The last screen each terminal showed on this phone while attached, which its page draws
     /// first as it opens again, each terminal's held apart (`Screens`).
     package private(set) var screens = Screens()
-    /// Each worktree's layout followed, as the core last said: the Mac's tabs; none while it has
-    /// none, when the worktree's sessions stand alone.
-    package private(set) var layouts: [LayoutKey: MacLayout] = [:]
-    /// What each followed worktree's Mac tabs show, in order, which the home lists its sessions
-    /// by: unlike its layout, unchanged by a pane's title or focus.
-    package private(set) var tabOrders: [LayoutKey: [PaneWith]] = [:]
+    /// Each worktree's layout, as the core last said: the Mac's tabs, or alone; each held apart,
+    /// for a session's screen to read its own worktree's (`Phone+Arrangements`).
+    package internal(set) var arrangements = Arrangements()
     /// What each checkout followed has changed and how its branch stands, as the core last said.
     package private(set) var checkouts: [LayoutKey: Checkout] = [:]
     /// What new branches go under on each Mac followed, as the core last said; none while its
     /// app can't be reached, when New Worktree takes the default.
     package private(set) var branchPrefixes: [DeviceKey: BranchPrefix] = [:]
-    /// Each Mac followed's colour theme, as the core last said it, kept while its app can't be
-    /// reached, as the core keeps drawing its terminals in it.
+    /// Each Mac followed's colour theme, as the core last said it, which stays while its app can't
+    /// be reached, as the core keeps drawing its terminals in it.
     package private(set) var looks: [DeviceKey: MacTheme] = [:]
     /// The colour themes each Mac followed picked, as its settings last said, kept while its app
     /// can't be reached.
     package private(set) var pickedThemes: [DeviceKey: PickedThemes] = [:]
+    /// The accounts of each Mac followed, as the core last said them, which stay while its app
+    /// can't be reached: how old each reading is stands beside it.
+    package private(set) var accounts: [DeviceKey: [Account]] = [:]
     /// Koyo's own theme, the core's, which the screens draw in until a Mac's comes.
     package private(set) var ownTheme: MacTheme?
-    /// The spaces of each Mac followed, as the core last said; none while its app can't be
-    /// reached.
-    package private(set) var sidebars: [DeviceKey: MacSidebar] = [:]
     /// The devices that joined (10.1), which the phone says once each while it's open, one at a
     /// time, each for a few seconds. The first is said now; the others wait their turn.
     private(set) var arrivals: [Device] = []
@@ -246,14 +244,6 @@ public final class Phone {
         }
     }
 
-    /// Follows `host`'s terminals: as they are now, then as the core says they change. Its failure,
-    /// if it failed.
-    package func followTerminals(on host: DeviceKey) async -> PhoneFailure? {
-        await perform(.terminals(host: host)) { answer in
-            if case .terminals(let listed) = answer { terminalLists[host] = listed }
-        }
-    }
-
     func register(_ session: TerminalSession) {
         terminals[session.key] = Weak(session)
     }
@@ -305,7 +295,7 @@ public final class Phone {
         pause(duration)
     }
 
-    /// Holds streaming frame, chat, and list updates while a swipe between a tab's panes runs so
+    /// Holds streaming frame, chat, and home updates while a swipe between a tab's panes runs so
     /// it slides uninterrupted. Calls nest and flush once every caller releases via
     /// `letUpdatesGo`.
     package func holdUpdates() {
@@ -316,16 +306,14 @@ public final class Phone {
         }
     }
 
-    /// Releases one swipe's hold; once no swipe holds updates, flushes every held list, frame,
-    /// and chat update in order.
+    /// Releases one swipe's hold; once no swipe holds updates, flushes the held home and every
+    /// held layout, frame, and chat update in order.
     package func letUpdatesGo() {
         guard let hold = held else { return }
         hold.depth -= 1
         guard hold.depth == 0 else { return }
         held = nil
-        if let projects = hold.projects { self.projects = projects }
-        for (host, listed) in hold.threads { applyThreads(listed, on: host) }
-        for (host, listed) in hold.terminalLists { applyTerminals(listed, on: host) }
+        if let home = hold.home { take(home) }
         for (key, layout) in hold.layouts { take(layout, for: key) }
         for frame in hold.screens.values {
             keepScreen(frame)
@@ -342,11 +330,9 @@ public final class Phone {
         }
     }
 
-    /// Applies `host`'s newest terminal list and forgets cached screens of removed terminals.
-    private func applyTerminals(_ listed: [TerminalSummary], on host: DeviceKey) {
-        terminalLists[host] = listed
+    /// Forgets the screens kept of the terminals on `host` the home no longer lists.
+    func forgetScreens(on host: DeviceKey, besides kept: Set<TerminalKey>) {
         guard screens.hasAny(on: host) else { return }
-        let kept = Set(listed.map { TerminalKey(host: host, terminal: $0.record.handle) })
         let gone = screens.held(on: host, besides: kept)
         if !gone.isEmpty { screens.forget(gone) }
     }
@@ -377,18 +363,8 @@ public final class Phone {
             if let listing { say(listing.joined(since: known)) }
             known = listing
             if state == .removed { forgetAndStartAgain() }
-        case .update(.projects(let listed)):
-            holdOrApply({ $0.hold(listed) }, apply: { projects = listed })
-        case .update(.threads(let host, let listed)):
-            holdOrApply(
-                { $0.hold(threads: listed, on: host) },
-                apply: { applyThreads(listed, on: host) }
-            )
-        case .update(.terminals(let host, let listed)):
-            holdOrApply(
-                { $0.hold(terminals: listed, on: host) },
-                apply: { applyTerminals(listed, on: host) }
-            )
+        case .update(.home(let home)):
+            holdOrApply({ $0.hold(home) }, apply: { take(home) })
         case .update(.thread(let host, let view)):
             takeThread(view, on: host, raw: nil)
         case .thread(let host, let view, let raw):
@@ -413,12 +389,10 @@ public final class Phone {
         case .update(.settings(let host, let prefix, let themes)):
             branchPrefixes[host] = prefix
             if let themes { pickedThemes[host] = themes }
-        case .update(.look(let host, let look?)):
+        case .update(.look(let host, let look)):
             looks[host] = look
-        case .update(.look(_, nil)):
-            break
-        case .update(.sidebar(let host, let sidebar)):
-            sidebars[host] = sidebar
+        case .update(.accounts(let host, let listed)):
+            accounts[host] = listed
         case .frames(let frames):
             holdOrApply(
                 { held in
@@ -432,13 +406,6 @@ public final class Phone {
                 }
             )
         }
-    }
-
-    /// Takes in `layout` as the worktree `key`'s, and what its tabs show where that changed.
-    private func take(_ layout: MacLayout?, for key: LayoutKey) {
-        layouts[key] = layout
-        let shows = layout?.shows
-        if tabOrders[key] != shows { tabOrders[key] = shows }
     }
 
     /// Says each device of `arrived` joined in turn, after those waiting, each for a few seconds.
@@ -464,9 +431,10 @@ public final class Phone {
         guard !resetting, let stopping = core else { return }
         resetting = true
         core = nil
-        projects = []
-        threads = [:]
-        terminalLists = [:]
+        home = nil
+        sessions = HomeSessions()
+        worktrees = HomeWorktrees()
+        arrangements = Arrangements()
         screens = Screens()
         held = nil
         chats = [:]

@@ -149,7 +149,7 @@ impl Render for Stage {
                     .h(extent.height + px(2. * PADDING))
                     .p(px(PADDING))
                     .rounded(px(12.))
-                    .bg(p.floating())
+                    .bg(p.card)
                     .child(self.panel.clone()),
             )
             .child(foot)

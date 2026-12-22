@@ -235,6 +235,7 @@ pub(super) fn said(
             )
         }
         Content::Terminal(_)
+        | Content::TerminalGroup(_)
         | Content::Chat(_)
         | Content::CliChat(_)
         | Content::Editor(_)
@@ -374,7 +375,7 @@ impl Render for AddressBar {
             .flex()
             .items_center()
             .rounded(px(10.))
-            .bg(look.field)
+            .bg(look.card)
             .text_sm()
             .text_color(if placeholder {
                 p.muted

@@ -53,7 +53,7 @@ use crate::shell::{NewTerminal, Shared, ToggleSidebar};
 use crate::test_support::try_git;
 use crate::visual::{Drawn, Result, checkout};
 use drive::{
-    act, alt_screen, cell, click, drag, focused, folded, in_focus, press, selected, terminal,
+    act, alt_screen, cell, click, drag, focused, folded, press, selected, terminal,
     text, type_keys, type_line, wait, wait_until, wheel,
 };
 
@@ -193,7 +193,6 @@ fn run_shell(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     said.push(format!(
         "the new terminal had the keyboard on its own: {had}"
     ));
-    in_focus(drawn)?;
 
     type_line(drawn, "echo hello-koyo")?;
     wait(drawn, "echo's output", |text| {
@@ -444,7 +443,7 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         before.contains("% stty size") && after.contains('%')
     })?;
     control::holds(drawn, "the shell run again to be at its prompt", |state| {
-        state.status == koyo_term_control::Status::Idle && state.reason == "prompt"
+        state.status == koyo_term_control::Status::Prompt
     })?;
     said.push(format!("{}", drawn.save("after-restart.png")?.display()));
     said.push("after the daemon restarted, the shell ran again from the screen it had".into());
@@ -453,7 +452,7 @@ fn after_restart(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
 /// Stops the daemon as the command line does; the app's own client wouldn't start it again.
 fn stop_daemon(dir: &TermDir) -> Result<()> {
-    let hello = Hello::new(ClientKind::Cli, "visual-check", "0");
+    let hello = Hello::new(ClientKind::App, "visual-check", "0");
     OwnDaemon::end(dir, &hello).map_err(|error| format!("the daemon didn't stop: {error}"))
 }
 

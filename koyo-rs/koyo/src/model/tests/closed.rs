@@ -17,7 +17,7 @@ fn unit_with_tabs(count: usize, active: usize) -> Workspace {
         unit.push(
             Tab::Single(Pane {
                 title: "chat".into(),
-                ..Pane::new(NewPane::Chat)
+                ..Pane::new(NewPane::Chat).unwrap()
             }),
             Win::Main,
         );
@@ -82,7 +82,7 @@ fn a_closed_tab_comes_back_where_it_was_and_shows(cx: &mut gpui_kit::TestAppCont
 fn a_tab_brought_back_leaves_its_editor_to_the_one_the_checkout_has() {
     let mut workspace = unit_with_tabs(1, 0);
     let editor = || Pane::of(Content::Editor(None));
-    let chat = Pane::new(NewPane::Chat);
+    let chat = Pane::new(NewPane::Chat).unwrap();
     let chat_id = chat.id;
     let split = Tab::beside(Tab::Single(chat), Tab::Single(editor()));
     let alone = Tab::Single(editor());

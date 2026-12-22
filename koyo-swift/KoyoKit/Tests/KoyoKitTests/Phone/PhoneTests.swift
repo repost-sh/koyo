@@ -7,7 +7,7 @@ import os
 @testable import KoyoPhone
 @testable import KoyoWire
 
-/// The phone's model takes in what the core hands it: its state, the pool's projects, a host's
+/// The phone's model takes in what the core hands it: its state, the home and the sessions it
 /// lists, an open chat's changes and a terminal's screens, each to whoever shows it.
 @MainActor
 struct PhoneTests {
@@ -55,20 +55,19 @@ struct PhoneTests {
         #expect(phone.devices.isEmpty && phone.hosts.isEmpty)
     }
 
-    @Test func aHostThatCantBeReachedKeepsItsWorktrees() throws {
-        let update = try Fixtures.decode(Update.self, "update-projects.json")
-        guard case .projects(let listed) = update else {
-            Issue.record("not the projects' update")
+    @Test func theHomeStaysAsTheCoreHandedItWhileItsHostsStandOtherwise() throws {
+        let update = try Fixtures.decode(Update.self, "update-home.json")
+        guard case .home(let home) = update else {
+            Issue.record("not the home's update")
             return
         }
         phone.take(.update(try Fixtures.decode(Update.self, "state-member.json")))
+        #expect(phone.home == nil, "a home before the core handed one")
         phone.take(.update(update))
-        #expect(!listed.flatMap(\.worktrees).isEmpty)
+        #expect(!home.worktrees.isEmpty)
         phone.take(.update(try Fixtures.decode(Update.self, "state-offline.json")))
-        #expect(phone.projects == listed)
-        #expect(listed.flatMap(\.worktrees).allSatisfy { phone.device($0.host)?.state == .offline })
-        let shown = try #require(listed.first)
-        #expect(phone.project(shown.key) == shown)
+        #expect(phone.home == home)
+        #expect(home.worktrees.allSatisfy { phone.device($0.worktree.host)?.state == .offline })
     }
 
     @Test func aChatIsOneSessionWhereverItShowsShownEachChangeOnceFollowed() throws {
@@ -237,24 +236,28 @@ struct PhoneTests {
         #expect(told.withLock { $0 } == (other: false, own: true))
     }
 
-    @Test func aHostsListsFollowWhatTheCoreSays() throws {
-        let projects = try Fixtures.decode(Update.self, "update-projects.json")
-        let threads = try Fixtures.decode(Update.self, "update-threads.json")
-        let terminals = try Fixtures.decode(Update.self, "update-terminals.json")
-        guard case .projects(let added) = projects, case .threads(let host, let listed) = threads,
-            case .terminals(_, let shown) = terminals
-        else {
-            Issue.record("the lists' updates didn't read: \(projects), \(threads), \(terminals)")
+    @Test func theSessionsEveryScreenReadsAreThoseTheHomeLists() throws {
+        let update = try Fixtures.decode(Update.self, "update-home.json")
+        guard case .home(let home) = update else {
+            Issue.record("the home's update didn't read: \(update)")
             return
         }
-        phone.take(.update(projects))
-        phone.take(.update(threads))
-        phone.take(.update(terminals))
-        #expect(phone.projects == added)
-        #expect(added.map(\.name) == ["koyo", "site"])
-        #expect(phone.threads[host] == listed)
-        #expect(!listed.isEmpty && listed.allSatisfy { !$0.tabOpen })
-        #expect(phone.terminalLists[host] == shown)
+        phone.take(.update(update))
+        #expect(phone.home == home)
+        let listed = home.sessions
+        let chats = listed.compactMap {
+            if case .chat(let host, let chat) = $0 { (host, chat) } else { nil }
+        }
+        let terminals = listed.compactMap {
+            if case .terminal(let host, let terminal) = $0 { (host, terminal) } else { nil }
+        }
+        let (host, chat) = try #require(chats.first)
+        let (_, terminal) = try #require(terminals.first)
+        #expect(phone.listedThread(ChatKey(host: host, thread: chat.id)) == chat)
+        let key = TerminalKey(host: host, terminal: terminal.record.handle)
+        #expect(phone.listedTerminal(key) == terminal)
+        #expect(phone.sessions.openChats[host]?.map(\.id) == [chat.id])
+        #expect(phone.listedTerminal(TerminalKey(host: host, terminal: "term_gone")) == nil)
     }
 
     @Test func aTerminalsLinkAndItsClosingReachItsScreen() throws {
@@ -372,8 +375,7 @@ struct PhoneTests {
     }
 
     /// While a swipe between a tab's panes holds updates, streaming terminal frames, chat deltas,
-    /// and host list updates wait without triggering observations, and flush once every hold
-    /// releases.
+    /// and the home wait without triggering observations, and flush once every hold releases.
     @Test func swipeHoldFreezesStreamingUpdatesUntilReleased() throws {
         let threadUpdate = try Fixtures.decode(Update.self, "update-thread-said.json")
         guard case .thread(let host, let view) = threadUpdate,
@@ -381,10 +383,7 @@ struct PhoneTests {
                 Update.self,
                 "update-thread-appended.json"
             ),
-            case .threads(_, let listedThreads) = try Fixtures.decode(
-                Update.self,
-                "update-threads.json"
-            )
+            case .home(let home) = try Fixtures.decode(Update.self, "update-home.json")
         else {
             Issue.record("chat fixtures didn't read")
             return
@@ -402,21 +401,21 @@ struct PhoneTests {
         phone.holdUpdates()
         let invalidated = OSAllocatedUnfairLock(initialState: false)
         withObservationTracking {
-            _ = (answer.shows, phone.threads[host], phone.screens[frame.key])
+            _ = (answer.shows, phone.home, phone.screens[frame.key])
         } onChange: {
             invalidated.withLock { $0 = true }
         }
         phone.take(.frames([frame]))
         phone.take(.update(.threadAppended(grown)))
         phone.take(.update(.threadAppended(grown)))
-        phone.take(.update(.threads(host: host, threads: listedThreads)))
+        phone.take(.update(.home(home)))
         #expect(!invalidated.withLock { $0 })
         #expect(drawn.isEmpty)
         phone.letUpdatesGo()
         #expect(drawn.isEmpty && phone.screens[frame.key] == nil)
         phone.letUpdatesGo()
         #expect(drawn == [frame] && phone.screens[frame.key] == frame)
-        #expect(phone.threads[host] == listedThreads)
+        #expect(phone.home == home)
         if case .answer(let item) = answer.shows, case .assistantText(let text) = item.body {
             #expect(text == "You said: Is it on?" + grown.text + grown.text)
         } else {

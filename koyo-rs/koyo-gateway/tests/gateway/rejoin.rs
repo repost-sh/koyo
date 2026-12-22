@@ -47,7 +47,7 @@ fn a_device_joining_again_keeps_its_exchange() {
         match exchange.next() {
             Heard::Pool(pool) if pool.is_member(&marker) => break,
             Heard::Ended(ended) => panic!("the device's exchange ended: {ended:?}"),
-            Heard::Pool(_) | Heard::Records { .. } => {}
+            Heard::Pool(_) | Heard::Records { .. } | Heard::AppStarted => {}
         }
     }
 }

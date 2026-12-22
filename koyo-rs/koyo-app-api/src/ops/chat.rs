@@ -236,11 +236,9 @@ pub struct ChatCreateInput {
     /// when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<bool>,
-    /// Show the chat's tab, switching the window to its worktree. Left out, the person's
-    /// choice in Settings → MCP server decides, and by default it only joins its worktree's
-    /// tabs. Pass true only when the person asked to see it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub select: Option<bool>,
+    /// Switch the person's window to it. Only when they asked to see it.
+    #[serde(default, skip_serializing_if = "super::shared::is_false")]
+    pub select: bool,
 }
 
 /// The chat `chat_create` started.
@@ -269,8 +267,7 @@ impl Operation for ChatCreate {
         left out is as a new chat in the window gets it. `chat_choices` lists what the worktree's \
         chats can choose from; what it can't run with is refused, naming what it can. The answer \
         says what the chat runs with. The agent then works in that checkout, as far as its mode \
-        lets it. The window shows the tab only with `select: true`, or with `select` left out \
-        when the person chose in Settings to see what agents open.";
+        lets it. The window shows the tab only with `select: true`.";
     const HINTS: Hints = Hints::CHANGE;
     type Input = ChatCreateInput;
     type Output = ChatCreated;

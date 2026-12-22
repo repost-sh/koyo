@@ -266,17 +266,10 @@ impl TerminalService for Stand {
             session: "1".into(),
             actor: Actor::system(),
             release: "0".into(),
-            daemon_version: 0,
+            daemon_version: koyo_term_control::DAEMON_VERSION,
         });
         let stream = futures::stream::once(async { Ok(first) }).chain(futures::stream::pending());
         Ok(Response::new(Box::pin(stream)))
-    }
-
-    async fn list_worktrees(
-        &self,
-        _: Request<pb::ListWorktreesRequest>,
-    ) -> Answer<pb::ListWorktreesResponse> {
-        Ok(Response::new(pb::ListWorktreesResponse::default()))
     }
 
     async fn list_terminals(
@@ -284,6 +277,13 @@ impl TerminalService for Stand {
         _: Request<pb::ListTerminalsRequest>,
     ) -> Answer<pb::ListTerminalsResponse> {
         Ok(Response::new(pb::ListTerminalsResponse::default()))
+    }
+
+    async fn get_terminal(
+        &self,
+        _: Request<pb::GetTerminalRequest>,
+    ) -> Answer<pb::GetTerminalResponse> {
+        nothing()
     }
 
     async fn attach(&self, _: Request<Streaming<pb::AttachRequest>>) -> Answer<Self::AttachStream> {
@@ -294,15 +294,15 @@ impl TerminalService for Stand {
         nothing()
     }
 
+    async fn respawn(&self, _: Request<pb::RespawnRequest>) -> Answer<pb::RespawnResponse> {
+        nothing()
+    }
+
     async fn pin(&self, _: Request<pb::PinRequest>) -> Answer<pb::PinResponse> {
         nothing()
     }
 
-    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
-        nothing()
-    }
-
-    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
+    async fn wait(&self, _: Request<pb::WaitRequest>) -> Answer<pb::WaitResponse> {
         nothing()
     }
 
@@ -315,10 +315,6 @@ impl TerminalService for Stand {
     }
 
     async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
-        nothing()
-    }
-
-    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
         nothing()
     }
 
@@ -345,20 +341,6 @@ impl TerminalService for Stand {
     }
 
     async fn read_log(&self, _: Request<pb::ReadLogRequest>) -> Answer<pb::ReadLogResponse> {
-        nothing()
-    }
-
-    async fn read_screenshot(
-        &self,
-        _: Request<pb::ReadScreenshotRequest>,
-    ) -> Answer<pb::ReadScreenshotResponse> {
-        nothing()
-    }
-
-    async fn get_diagnostics(
-        &self,
-        _: Request<pb::GetDiagnosticsRequest>,
-    ) -> Answer<pb::GetDiagnosticsResponse> {
         nothing()
     }
 

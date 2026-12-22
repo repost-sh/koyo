@@ -4,12 +4,13 @@ package koyo.term.v1;
 
 // Everything the daemon keeps about a terminal.
 message Terminal {
+  reserved 3, 11, 26, 27;
+  reserved "name", "labels", "name_from", "lead";
+
   // Its identity, `term_` and a ULID, issued by the daemon and never reused.
   string handle = 1;
   // The checkout it belongs to, when it belongs to one.
   WorktreeRef worktree = 2;
-  // Its name, unique within its worktree.
-  string name = 3;
   // Its title, when its program set one.
   optional string title = 4;
   // Where its shell is, as it last reported, else where it started.
@@ -24,8 +25,6 @@ message Terminal {
   Account account = 9;
   // Its size.
   Size size = 10;
-  // Its labels.
-  repeated string labels = 11;
   // When it was made, in milliseconds since the epoch.
   uint64 created_ms = 12;
   // Who made it.
@@ -54,10 +53,23 @@ message Terminal {
   Pinned pinned = 24;
   // The chat it runs, when it runs a provider's CLI as one.
   CliChat chat = 25;
-  // Where its name came from.
-  NameFrom name_from = 26;
-  // Who leads the terminal's size and theme, when a view does.
-  Actor lead = 27;
+  // What it runs, as a person reads it: the shell's name for the login shell, the line for a
+  // line, the program and its arguments, the provider for a chat. What it's called is its
+  // title, else this.
+  string runs = 28;
+  // The process of its worktree's `.koyo/koyo.yml` it runs, when Koyo runs one in it.
+  optional string process = 29;
+  // Where it is in its daemon's changes: the version of the last event the daemon said of it,
+  // which a client applies only the events after. Every daemon counts its own, from its start.
+  uint64 version = 30;
+  // When its daemon closes it once its program ended, as whoever opened it chose: none, never.
+  CloseAfterExit close_after_exit = 31;
+}
+
+// How long a terminal stays once its program ended, before its daemon closes it.
+message CloseAfterExit {
+  // How long after its program ended, in milliseconds, 0 as it ends.
+  uint64 after_ms = 1;
 }
 
 // A checkout.
@@ -139,16 +151,21 @@ enum ActorKind {
 
 // What a terminal's program is up to.
 enum Status {
+  reserved 2;
+  reserved "STATUS_IDLE";
+
   // Starting: nothing is known yet.
   STATUS_UNSPECIFIED = 0;
   // Running a command.
   STATUS_RUNNING = 1;
-  // At its prompt.
-  STATUS_IDLE = 2;
   // Waiting for the person.
   STATUS_NEEDS_INPUT = 3;
   // Its process ended.
   STATUS_EXITED = 4;
+  // Its shell is at its prompt, as the shell's marks say.
+  STATUS_PROMPT = 5;
+  // Its program, which makes no marks, has written nothing for a while.
+  STATUS_QUIET = 6;
 }
 
 // A progress bar a program reports.
@@ -175,10 +192,11 @@ enum ProgressState {
 
 // Who may write to a terminal.
 message Control {
+  reserved 2;
+  reserved "observers";
+
   // Who holds it, when anyone does.
   Controller holder = 1;
-  // Who watches.
-  repeated Actor observers = 2;
 }
 
 // Who holds control.
@@ -202,14 +220,15 @@ message HumanControl {
 
 // An agent holding control.
 message AgentControl {
+  reserved 4;
+  reserved "reason";
+
   // The agent.
   Actor actor = 1;
   // Since when, in milliseconds since the epoch.
   uint64 since_ms = 2;
   // When its lease lapses, in milliseconds since the epoch.
   uint64 lease_until_ms = 3;
-  // Why, as it said.
-  optional string reason = 4;
 }
 
 // How a process ended.
@@ -220,6 +239,9 @@ message Exit {
   optional int32 signal = 2;
   // Whether the daemon restarted under it, so nothing is known of how it ended.
   bool daemon_restart = 3;
+  // When it ended, in milliseconds since the epoch by its daemon's clock; for one the daemon
+  // restarted under, when the daemon found it ended. Not said for one an older daemon ended.
+  optional uint64 ended_ms = 4;
 }
 
 // A chat in a provider's own CLI.
@@ -240,18 +262,11 @@ enum Account {
   ACCOUNT_WITHHELD = 2;
 }
 
-// Where a terminal's name came from.
-enum NameFrom {
-  // Not said: given.
-  NAME_FROM_UNSPECIFIED = 0;
-  // Given it.
-  NAME_FROM_GIVEN = 1;
-  // Made from what it runs.
-  NAME_FROM_MADE = 2;
-}
-
 // Why a call was refused: the detail its status carries.
 message Failure {
+  reserved 4, 5;
+  reserved "existing", "terminals";
+
   // The reason, as the terminal tools say it.
   ErrorCode code = 1;
   // Whether the same call may succeed later without a change by the caller.
@@ -260,19 +275,9 @@ message Failure {
   oneof details {
     // Who holds control.
     Controller holder = 3;
-    // The terminal that has the name already.
-    string existing = 4;
-    // The terminals a default could have meant.
-    Handles terminals = 5;
     // The worktrees a selector matched.
     Paths worktrees = 6;
   }
-}
-
-// Terminals by handle.
-message Handles {
-  // The handles.
-  repeated string handles = 1;
 }
 
 // Folders.
@@ -283,6 +288,9 @@ message Paths {
 
 // The reasons a call is refused.
 enum ErrorCode {
+  reserved 5, 6, 8, 14;
+  reserved "ERROR_CODE_AMBIGUOUS_TERMINAL", "ERROR_CODE_NAME_TAKEN", "ERROR_CODE_CONTROL_TAKEN_BY", "ERROR_CODE_CONFIRMATION_REQUIRED";
+
   // Not said.
   ERROR_CODE_UNSPECIFIED = 0;
   // The call needs a worktree and named none.
@@ -293,14 +301,8 @@ enum ErrorCode {
   ERROR_CODE_AMBIGUOUS_WORKTREE = 3;
   // No such terminal.
   ERROR_CODE_TERMINAL_NOT_FOUND = 4;
-  // More than one terminal could be meant.
-  ERROR_CODE_AMBIGUOUS_TERMINAL = 5;
-  // Another terminal has the name.
-  ERROR_CODE_NAME_TAKEN = 6;
   // A person holds control.
   ERROR_CODE_PERSON_HAS_CONTROL = 7;
-  // Another agent holds control.
-  ERROR_CODE_CONTROL_TAKEN_BY = 8;
   // The call needs control.
   ERROR_CODE_CONTROL_REQUIRED = 9;
   // The terminal's program ended.
@@ -311,12 +313,12 @@ enum ErrorCode {
   ERROR_CODE_INVALID_ARGUMENT = 12;
   // The caller may not.
   ERROR_CODE_SCOPE_DENIED = 13;
-  // The call needs the person's confirmation.
-  ERROR_CODE_CONFIRMATION_REQUIRED = 14;
   // The app isn't running.
   ERROR_CODE_APP_NOT_RUNNING = 15;
   // The daemon doesn't do this.
   ERROR_CODE_UNSUPPORTED = 16;
   // Something broke in the daemon.
   ERROR_CODE_INTERNAL = 17;
+  // A request id came before with other arguments.
+  ERROR_CODE_REQUEST_CONFLICT = 18;
 }

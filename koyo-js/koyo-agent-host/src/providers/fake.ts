@@ -178,7 +178,6 @@ export class FakeProvider implements Provider, ChatView {
         arguments: [],
         setup: null,
         instructions: null,
-        marksTitle: false,
         takesChoices: true,
       }),
     launch: async (chat) => {

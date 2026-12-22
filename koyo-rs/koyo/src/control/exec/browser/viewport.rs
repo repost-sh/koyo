@@ -23,8 +23,8 @@ use crate::browser::agent::{self, Choice, Viewport, ViewportChange, ViewportRefu
 const POLL: Duration = Duration::from_millis(100);
 const POLLS: u32 = 50;
 
-/// What a page opening at `viewport` (`tab_open`, `pane_split`) asks of responsive mode: as
-/// `browser_viewport` with those fields would.
+/// What a page opening at `viewport` (`tab_open`) asks of responsive mode: as `browser_viewport`
+/// with those fields would.
 pub(crate) fn opening_change(viewport: &OpenViewport) -> Result<ViewportChange, ControlError> {
     change(&BrowserViewportInput {
         device: viewport.device,

@@ -28,7 +28,7 @@ struct TabPanes: View {
     }
 
     /// The pane shown, or shown last beside the info.
-    private var shownPane: UInt64 {
+    private var shownPane: TabPane {
         navigator.panes.shown.pane(of: tab)
     }
 
@@ -36,7 +36,6 @@ struct TabPanes: View {
 
     var body: some View {
         @Bindable var terminals = terminals
-        @Bindable var panes = navigator.panes
         let current = current
         let insetBottom = insets.bottom
         let context = focusContext
@@ -55,7 +54,7 @@ struct TabPanes: View {
                     for: info,
                     insetBottom: insetBottom,
                     keyboardUp: focus.keyboardUp(with: terminals.input),
-                    composerHeight: info.flatMap { focus.composerHeights[$0.pane] }
+                    composerHeight: page.pane.flatMap { focus.composerHeights[$0] }
                 )
             },
             toolbarOffset: { [tab, terminals, focus] page in
@@ -93,37 +92,17 @@ struct TabPanes: View {
         .sheet(isPresented: $terminals.composing) {
             ComposeSheet(input: terminals.input)
         }
-        .confirmation(
-            about: $terminals.busy,
-            asked: Words.closeBusyTerminal,
-            answer: Words.close,
-            answerID: "confirm-close"
-        ) { _ in
+        .closeConfirmation(about: $terminals.busy, asked: Words.closeBusyTerminal) { _ in
             if let target = terminals.activeSession {
                 Task { await target.close() }
-            }
-        }
-        .confirmation(
-            about: $panes.atWork,
-            asked: { Words.closeChatsAtWork($0.chats) },
-            answer: Words.close,
-            answerID: "confirm-close"
-        ) { refused in
-            Task {
-                await panes.close(
-                    refused.pane,
-                    of: refused.tab,
-                    whole: refused.whole,
-                    discard: true
-                )
             }
         }
         .onAppear {
             terminals.syncWatchers(for: tab)
             syncChatTabs()
-            focus.activateInitial(current, in: tab, terminals: terminals)
+            focus.transition(to: current, in: focusContext, phase: .landed)
         }
-        .onChange(of: tab.panes) { _, _ in
+        .onChange(of: tab.infos) { _, _ in
             terminals.syncWatchers(for: tab)
             syncChatTabs()
         }
@@ -157,8 +136,8 @@ struct TabPanes: View {
 
     @ViewBuilder
     private func pageBody(_ page: TabPage, active: Bool, visible: Bool) -> some View {
-        if let info = tab.info(page) {
-            paneBody(for: info, active: active, visible: visible)
+        if let pane = page.pane, let info = tab.info(pane) {
+            paneBody(pane, holding: info, active: active, visible: visible)
         } else {
             InfoPage(
                 worktree: worktree,
@@ -173,7 +152,12 @@ struct TabPanes: View {
     }
 
     @ViewBuilder
-    private func paneBody(for info: PaneInfo, active: Bool, visible: Bool) -> some View {
+    private func paneBody(
+        _ pane: TabPane,
+        holding info: PaneInfo,
+        active: Bool,
+        visible: Bool
+    ) -> some View {
         if let handle = info.terminal {
             let key = TerminalKey(host: tab.host, terminal: handle)
             let session = terminals.session(for: key)
@@ -190,9 +174,10 @@ struct TabPanes: View {
         } else if let thread = info.chat {
             let key = ChatKey(host: tab.host, thread: thread)
             ChatSplitPane(
-                pane: info.pane,
+                pane: pane,
                 tab: chatTab(for: key),
                 focus: focus,
+                input: terminals.input,
                 insets: insets,
                 active: active
             )
@@ -220,14 +205,16 @@ struct TabPanes: View {
     }
 
     private func syncChatTabs() {
-        let wanted = Set(tab.panes.compactMap(\.chat).map { ChatKey(host: tab.host, thread: $0) })
+        let wanted = Set(
+            tab.infos.values.compactMap(\.chat).map { ChatKey(host: tab.host, thread: $0) }
+        )
         for key in wanted where chatTabs[key] == nil && primaryChat?.session.key != key {
             chatTabs[key] = ChatTab(phone: phone, session: phone.chat(key))
         }
         for gone in Set(chatTabs.keys).subtracting(wanted) {
             chatTabs.removeValue(forKey: gone)
         }
-        focus.prune(keeping: Set(tab.panes.map(\.pane)))
+        focus.prune(keeping: Set(tab.infos.keys), input: terminals.input)
     }
 
     /// The page shown, as a touch on the strip changes it.
@@ -244,12 +231,13 @@ struct TabPanes: View {
     }
 }
 
-/// One chat pane inside `TabPanes`: isolates `focus.focusedChat` reads to this pane's hosted view
-/// controller so chat focus handoffs never invalidate `TabPanes` or sibling panes.
+/// One chat pane inside `TabPanes`: isolates `focus.focusedChat` and keyboard reads to this pane's
+/// hosted view controller so chat focus handoffs never invalidate `TabPanes` or sibling panes.
 private struct ChatSplitPane: View {
-    let pane: UInt64
+    let pane: TabPane
     let tab: ChatTab
     let focus: PaneFocus
+    let input: TerminalInput
     let insets: EdgeInsets
     let active: Bool
 
@@ -259,8 +247,8 @@ private struct ChatSplitPane: View {
             insets: insets,
             active: active,
             keyboardFocus: Binding(
-                get: { focus.focusedChat == pane },
-                set: { focus.setChatKeyboard(pane, up: $0) }
+                get: { focus.keyboard(of: pane, with: input) },
+                set: { focus.setChatKeyboard(pane, up: $0, input: input) }
             ),
             onComposerHeight: { focus.setComposerHeight($0, for: pane) }
         )

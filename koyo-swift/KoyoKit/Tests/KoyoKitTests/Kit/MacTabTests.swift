@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import KoyoKit
@@ -44,14 +45,14 @@ struct MacTabTests {
             )
         )
         #expect(chat.place == 0 && chat.count == 2)
-        #expect(chat.panes.map(\.pane) == [1, 2] && chat.opened == 2)
+        #expect(chat.layout.panes == [.pane(1), .pane(2)] && chat.opened == .pane(2))
         let widths = chat.layout.frames(in: CGRect(x: 0, y: 0, width: 100, height: 50))
             .map(\.frame.width)
         #expect(zip(widths, [60.0, 40.0]).allSatisfy { abs($0 - $1) < 0.001 })
         let alone = try #require(
             try tab(showing: terminal("term_2", in: "update-layout.json"), in: "update-layout.json")
         )
-        #expect(alone.place == 1 && alone.panes.map(\.pane) == [3])
+        #expect(alone.place == 1 && alone.layout.panes == [.pane(3)])
         #expect(
             try tab(showing: terminal("term_9", in: "update-layout.json"), in: "update-layout.json")
                 == nil
@@ -62,9 +63,8 @@ struct MacTabTests {
                 in: "update-layout-split.json"
             )
         )
-        #expect(
-            split.panes.count == 3 && split.panes.first?.pane == 1 && split.panes.last?.pane == 2
-        )
+        let panes = split.layout.panes
+        #expect(panes.count == 3 && panes.first == .pane(1) && panes.last == .pane(2))
     }
 
     @Test func thePaneShownIsTheOneOfTheTabShownLastElseTheSessionsOwn() throws {
@@ -77,11 +77,11 @@ struct MacTabTests {
         )
         var shown = ShownPanes()
         let tab = SessionTab(opened)
-        #expect(shown.pane(of: tab) == 2, "the Mac's current pane, 1, was shown")
-        shown.show(3, of: .mac(key))
-        #expect(shown.pane(of: tab) == 2, "a pane of another tab was shown")
-        shown.show(1, of: .mac(key))
-        #expect(shown.pane(of: tab) == 1)
+        #expect(shown.pane(of: tab) == .pane(2), "the Mac's current pane, 1, was shown")
+        shown.show(.pane(3), of: .mac(key))
+        #expect(shown.pane(of: tab) == .pane(2), "a pane of another tab was shown")
+        shown.show(.pane(1), of: .mac(key))
+        #expect(shown.pane(of: tab) == .pane(1))
         let split = SessionTab(
             try #require(
                 try self.tab(
@@ -90,10 +90,10 @@ struct MacTabTests {
                 )
             )
         )
-        let new = try #require(split.panes.dropFirst().first?.pane)
+        let new = try #require(split.panes.dropFirst().first)
         shown.show(new, of: .mac(key))
         #expect(shown.pane(of: split) == new)
-        #expect(shown.pane(of: tab) == 1, "a pane gone from the tab is still shown")
+        #expect(shown.pane(of: tab) == .pane(1), "a pane gone from the tab is still shown")
     }
 
     /// The info shows in the place of the pane it was gone to from, until another pane is shown.
@@ -103,18 +103,18 @@ struct MacTabTests {
         let tab = SessionTab(try #require(try tab(showing: chat, in: "update-layout.json")))
         var shown = ShownPanes()
         shown.show(.info, of: tab)
-        #expect(shown.page(of: tab) == .info && shown.pane(of: tab) == 2)
-        shown.show(1, of: tab.key)
-        #expect(shown.page(of: tab) == .pane(1))
+        #expect(shown.page(of: tab) == .info && shown.pane(of: tab) == .pane(2))
+        shown.show(.pane(1), of: tab.key)
+        #expect(shown.page(of: tab) == .pane(.pane(1)))
         shown.show(.info, of: tab)
         shown.leaveInfo(of: tab)
-        #expect(shown.page(of: tab) == .pane(1))
+        #expect(shown.page(of: tab) == .pane(.pane(1)))
     }
 
     @Test func aTabIsFollowedOnceThePaneItWasFoundByLeftIt() throws {
         let (key, split) = try followed("update-layout-split.json")
         let (_, closed) = try followed("update-layout.json")
-        let new = try #require(split.tabs.first?.panes.first { ![1, 2].contains($0.pane) })
+        let new = try #require(split.tabs.first?.pages.first { ![1, 2].contains($0.pane) })
         let handle = try #require(new.terminal)
         let left = try #require(
             MacTab(
@@ -124,8 +124,33 @@ struct MacTabTests {
             )
         )
         let following = try #require(MacTab(following: left, in: closed))
-        #expect(following.panes.map(\.pane) == [1, 2])
-        #expect(following.opened == 2, "the pane after the one that left isn't shown in its place")
+        #expect(following.layout.panes == [.pane(1), .pane(2)])
+        #expect(
+            following.opened == .pane(2),
+            "the pane after the one that left isn't shown in its place"
+        )
+    }
+
+    /// A terminal group pages as its terminals, each a pane of its own, in the group's order and
+    /// in the group's place in the tab, the info after them; a session of one of its terminals
+    /// opens on that terminal's page, whichever the group shows on the Mac.
+    @Test func aTerminalGroupPagesAsItsTerminalsInItsPlace() throws {
+        let name = "update-layout-group.json"
+        let (key, layout) = try followed(name)
+        let review = SessionID.chat(ChatKey(host: key.host, thread: "thread-2"))
+        let tab = try #require(MacTab(showing: review, in: layout, key: key))
+        let laid = layout.tabs[tab.place].pages
+        let chat = try #require(laid.first { $0.chat == "thread-2" })
+        let group = try #require(laid.first { $0.group != nil })
+        let grouped = ["term_zsh", "term_web", "term_tests"].map {
+            TabPane.grouped(group.pane, terminal: $0)
+        }
+        let pages = ([.pane(chat.pane)] + grouped).map(TabPage.pane) + [.info]
+        #expect(tab.layout.withInfo.panes == pages)
+        #expect(grouped.map { tab.infos[$0]?.title } == ["zsh", "web", "tests"])
+        #expect(grouped.map { tab.infos[$0]?.terminal } == ["term_zsh", "term_web", "term_tests"])
+        let tests = try #require(try self.tab(showing: terminal("term_tests", in: name), in: name))
+        #expect(tests.place == tab.place && tests.opened == grouped[2])
     }
 
     /// The info is about the chat the person was in last, as the Mac's details are, and about the
@@ -137,11 +162,14 @@ struct MacTabTests {
             try #require(try tab(showing: .chat(chat), in: "update-layout.json"))
         )
         #expect(tab.detailed(latest: []) == chat)
-        #expect(tab.detailed(latest: [1, 2]) == chat, "a terminal was taken for a chat")
+        #expect(
+            tab.detailed(latest: [.pane(1), .pane(2)]) == chat,
+            "a terminal was taken for a chat"
+        )
     }
 
     private func samplePanes() throws -> (terminal: PaneInfo, chat: PaneInfo) {
-        let panes = try #require(try followed("update-layout.json").layout.tabs.first?.panes)
+        let panes = try #require(try followed("update-layout.json").layout.tabs.first?.pages)
         return (
             try #require(panes.first { $0.terminal != nil }),
             try #require(panes.first { $0.chat != nil })
@@ -247,13 +275,13 @@ struct MacTabTests {
     @MainActor
     @Test func paneFocusPrunesRemovedPanesAndTracksKeyboardOwnership() {
         let focus = PaneFocus()
-        focus.setComposerHeight(110, for: 1)
-        focus.setComposerHeight(140, for: 2)
-        focus.setChatKeyboard(2, up: true)
+        focus.setComposerHeight(110, for: .pane(1))
+        focus.setComposerHeight(140, for: .pane(2))
         let input = TerminalInput()
+        focus.setChatKeyboard(.pane(2), up: true, input: input)
         #expect(focus.keyboardUp(with: input))
-        focus.prune(keeping: [1])
-        #expect(focus.composerHeights == [1: 110])
+        focus.prune(keeping: [.pane(1)], input: input)
+        #expect(focus.composerHeights == [.pane(1): 110])
         #expect(focus.focusedChat == nil)
         #expect(!focus.keyboardUp(with: input))
 
@@ -265,5 +293,63 @@ struct MacTabTests {
         #expect(input.away)
         input.showKeyboard()
         #expect(!input.away && input.focus == first)
+    }
+
+    /// The split tab of the layout `update-layout.json` captured, its terminal `term_1` beside a
+    /// chat, as its page moves through it, with its terminals.
+    @MainActor
+    private func splitTab() throws -> PaneFocus.Context {
+        let (key, layout) = try followed("update-layout.json")
+        let terminal = SessionID.terminal(TerminalKey(host: key.host, terminal: "term_1"))
+        let mac = try #require(MacTab(showing: terminal, in: layout, key: key))
+        let phone = Phone(
+            folder: URL(fileURLWithPath: "/tmp/koyo-pane-focus-tests"),
+            name: "Test",
+            release: "0.1.0",
+            commit: "0000000",
+            clock: ContinuousClock()
+        )
+        return PaneFocus.Context(tab: SessionTab(mac), terminals: PaneTerminals(phone: phone))
+    }
+
+    /// The chat pane of `tab`.
+    private func chat(of tab: SessionTab) throws -> TabPane {
+        try #require(tab.panes.first { tab.info($0)?.chat != nil })
+    }
+
+    @MainActor
+    @Test func aSwipeFromAChatWithTheKeyboardUpCarriesItToTheTerminal() throws {
+        let context = try splitTab()
+        let input = context.terminals.input
+        let chat = try chat(of: context.tab)
+        let terminal = TerminalKey(host: context.tab.host, terminal: "term_1")
+        let focus = PaneFocus()
+        focus.transition(to: .pane(chat), in: context, phase: .landed)
+        #expect(!focus.keyboard(of: chat, with: input), "a chat opens with it down")
+        focus.setChatKeyboard(chat, up: true, input: input)
+        focus.transition(to: .pane(.pane(1)), in: context, phase: .preparing)
+        #expect(input.takesKeyboard(terminal), "swiped to with the keyboard up, it takes it")
+        #expect(focus.keyboardUp(with: input) && focus.focusedChat == nil)
+    }
+
+    @MainActor
+    @Test func aChatsKeyboardComesBackWithTheScreenOnlyIfItWasUpAsItLeft() throws {
+        let context = try splitTab()
+        let input = context.terminals.input
+        let chat = try chat(of: context.tab)
+        let focus = PaneFocus()
+        focus.transition(to: .pane(chat), in: context, phase: .landed)
+        focus.setChatKeyboard(chat, up: true, input: input)
+        input.putAway()
+        #expect(
+            !focus.keyboard(of: chat, with: input),
+            "a screen that left gives nothing the keyboard"
+        )
+        input.bringBack()
+        #expect(focus.keyboard(of: chat, with: input), "up as the screen left, it comes back up")
+        focus.setChatKeyboard(chat, up: false, input: input)
+        input.putAway()
+        input.bringBack()
+        #expect(!focus.keyboard(of: chat, with: input), "down as the screen left, it stays down")
     }
 }

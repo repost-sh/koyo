@@ -17,80 +17,41 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use gpui_kit::Context;
-use koyo_term::Source;
-use koyo_term_control::{ActorKind, Handle, NameFrom, TerminalRecord, TerminalSummary};
+use koyo_term_control::{ActorKind, Handle, TerminalRecord, TerminalSummary};
 
+use super::Terminals;
+use super::open::Goes;
+use super::states::checkout;
 use super::watch::Listed;
-use super::{Terminals, new_shell, open_request};
 use crate::hosts::{self, Daemon, Heard, Hosts};
-use crate::model::BranchUnit;
+use crate::model::{BranchUnit, TermRef};
 use crate::place::{HostId, Seat};
 use crate::shell::Shared;
 
 impl Terminals {
-    /// The terminal tab `id` shows as the window keeps it for the next one: its handle, its name
-    /// and where its name came from, once the daemon runs it.
-    pub(crate) fn kept(&self, id: u64) -> Option<(&Handle, &str, NameFrom)> {
-        match &self.sources.get(&id)?.source {
-            Source::Existing {
-                handle,
-                name,
-                name_from,
-            } => Some((handle, name, *name_from)),
-            Source::Open(_) => None,
-        }
+    /// Whether `terminal`'s view runs it again by its handle once made, as it ended with the
+    /// daemon it ran under.
+    #[cfg(test)]
+    pub(crate) fn respawns(&self, terminal: &TermRef) -> bool {
+        self.respawning.contains(terminal)
     }
 
-    /// `host`'s terminal `handle` was renamed `to`: the tab that shows it keeps its name, as the
-    /// daemon does, given it when it's another (`TerminalRecord::give_name`).
-    pub(super) fn renamed(&mut self, host: HostId, handle: &Handle, to: &str) {
-        let Some(id) = self.tab_of(host, handle) else {
-            return;
-        };
-        let Some(shown) = self.sources.get_mut(&id) else {
-            return;
-        };
-        if let Source::Existing {
-            name, name_from, ..
-        } = &mut shown.source
-            && name != to
-        {
-            to.clone_into(name);
-            *name_from = NameFrom::Given;
-        }
+    /// `host`'s terminal `handle`, which the window showed when it was last open: it shows that
+    /// terminal again, if the host's list says it still runs.
+    pub(crate) fn bring_back(&mut self, host: HostId, handle: Handle) -> TermRef {
+        let terminal = TermRef { host, handle };
+        self.unconfirmed.insert(terminal.clone());
+        terminal
     }
 
-    /// A tab for `host`'s terminal `handle`, called `name` from `name_from`, that the window
-    /// showed when it was last open: it shows that terminal again, if the host's list says it
-    /// still runs.
-    pub(crate) fn bring_back(
-        &mut self,
-        host: HostId,
-        handle: Handle,
-        (name, name_from): (String, NameFrom),
-    ) -> u64 {
-        let source = Source::Existing {
-            handle,
-            name,
-            name_from,
-        };
-        let id = self.add(host, source);
-        self.unconfirmed.insert(id);
-        id
-    }
-
-    /// The host's list has the terminal of tab `tab`, which was waiting for it: from now on the
-    /// tab shows `source`. A shell to run again leaves the view made for the terminal that
-    /// ended, if the tab was drawn already, so the next draw makes one for it.
-    fn confirm(&mut self, tab: u64, source: Source) {
-        if !self.unconfirmed.remove(&tab) {
-            return;
-        }
-        if matches!(source, Source::Open(_)) {
-            self.views.remove(&tab);
-        }
-        if let Some(shown) = self.sources.get_mut(&tab) {
-            shown.source = source;
+    /// The host's list has `terminal`, which was waiting for it: from now on its pane shows it,
+    /// run again by its handle when it's to `respawn`, having ended with the daemon it ran under.
+    /// Run again, the view made for the terminal that ended, if its tab was drawn already, goes, so
+    /// the next draw makes one for it.
+    fn confirm(&mut self, terminal: &TermRef, respawn: bool) {
+        if self.unconfirmed.remove(terminal) && respawn {
+            self.views.remove(terminal);
+            self.respawning.insert(terminal.clone());
         }
     }
 }
@@ -153,10 +114,10 @@ impl Shared {
         false
     }
 
-    /// Takes in `host`'s list of `terminals`: those that run in the `fresh` checkouts no tab
-    /// shows get tabs, as do the person's shells a daemon restart ended, which run again; the
-    /// panes waiting for the list keep the terminals it has, running or ended, and leave for
-    /// those it doesn't. A terminal that ended keeps its tab, which follows it once it's run
+    /// Takes in `host`'s list of `terminals`, each called what the list says: those that run in
+    /// the `fresh` checkouts no tab shows get tabs, as do the person's shells a daemon restart
+    /// ended, which run again; the panes waiting for the list keep the terminals it has, running
+    /// or ended, and leave for those it doesn't. A terminal that ended keeps its tab, which follows it once it's run
     /// again by the same handle, as whoever ran it before the daemon restarted may run it.
     pub(crate) fn take_terminals(
         &mut self,
@@ -167,86 +128,87 @@ impl Shared {
     ) {
         for summary in terminals {
             let record = summary.record;
-            let Some(worktree) = record
-                .worktree
-                .as_ref()
-                .map(|worktree| worktree.path.clone())
-            else {
+            self.terminals.of_mut(host).states.upsert(&record);
+            let Some(worktree) = checkout(&record).map(Path::to_path_buf) else {
                 continue;
             };
-            let name = record.name.clone();
             if record.chat.is_some() {
                 self.chat_listed(host, &record);
                 continue;
             }
-            let shown = Source::Existing {
-                handle: record.handle.clone(),
-                name: name.clone(),
-                name_from: record.name_from,
-            };
-            let (source, new_in) = match record.exit {
-                None => (shown, fresh),
+            let (respawn, new_in) = match record.exit {
+                None => (false, fresh),
                 Some(exit)
                     if exit.daemon_restart
                         && record.command.is_empty()
                         && record.created_by.kind == ActorKind::Human =>
                 {
-                    let again = Source::Open(Box::new(open_request(&worktree, name.clone())));
-                    (again, fresh)
+                    (true, fresh)
                 }
-                Some(_) => (shown, &[][..]),
+                Some(_) => (false, &[][..]),
             };
-            let handle = Some(&record.handle);
-            self.place_terminal(host, new_in, &worktree, handle, (source, name));
+            let terminal = TermRef {
+                host,
+                handle: record.handle,
+            };
+            if self.place_terminal(new_in, &worktree, &terminal, respawn) {
+                self.retitle_tab(&terminal, cx);
+            }
         }
         for ended in self.unlisted_but_chats(host) {
-            self.workspace.close_terminal_pane(ended);
+            self.workspace.let_go_terminal(&ended);
         }
         cx.notify();
     }
 
     /// `host`'s panes waiting for its list whose terminals it didn't list, but the chats': a
     /// chat's pane stays, and opens its chat again once it's shown.
-    fn unlisted_but_chats(&mut self, host: HostId) -> Vec<u64> {
-        let chats: HashSet<u64> = (self.workspace.cli_chats())
-            .map(|(_, chat)| chat.terminal)
+    fn unlisted_but_chats(&mut self, host: HostId) -> Vec<TermRef> {
+        let chats: HashSet<TermRef> = (self.workspace.cli_chats())
+            .filter_map(|(_, chat)| chat.terminal.clone())
             .collect();
-        let unlisted: Vec<u64> = (self.terminals.unconfirmed.iter().copied())
-            .filter(|id| self.terminals.host_of(*id) == Some(host))
+        let unlisted: Vec<TermRef> = (self.terminals.unconfirmed.iter())
+            .filter(|terminal| terminal.host == host)
+            .cloned()
             .collect();
-        for id in &unlisted {
-            self.terminals.unconfirmed.remove(id);
+        for terminal in &unlisted {
+            self.terminals.unconfirmed.remove(terminal);
         }
-        let (chats, others): (Vec<u64>, Vec<u64>) =
-            unlisted.into_iter().partition(|id| chats.contains(id));
-        for chat in chats {
-            self.terminals.forget_source(chat);
+        let (chats, others): (Vec<TermRef>, Vec<TermRef>) = unlisted
+            .into_iter()
+            .partition(|terminal| chats.contains(terminal));
+        for chat in &chats {
+            self.workspace.forget_cli_chat_terminal(chat);
         }
         others
     }
 
-    /// Gives `host`'s terminal `handle` of the checkout at `worktree`, called `name`, its place:
-    /// the pane waiting for it shows `source`, where it was; else, in one of the `fresh`
-    /// checkouts, it gets a tab after the others. A terminal a tab shows already, as an agent's
-    /// may have got one as it opened, keeps that tab.
+    /// Gives `terminal`, of the checkout at `worktree`, its place: the pane waiting for it shows
+    /// it where it was; else, in one of the `fresh` checkouts, it gets a tab after the others. It's
+    /// run again there when it's to `respawn`. Whether a pane showed it already, as an agent's may
+    /// have got one as it opened.
     fn place_terminal(
         &mut self,
-        host: HostId,
         fresh: &[PathBuf],
         worktree: &Path,
-        handle: Option<&Handle>,
-        (source, name): (Source, String),
-    ) {
-        if let Some(tab) = handle.and_then(|handle| self.terminals.tab_of(host, handle)) {
-            self.terminals.confirm(tab, source);
-        } else if fresh.iter().any(|fresh| fresh == worktree) {
-            let id = self.terminals.add(host, source);
+        terminal: &TermRef,
+        respawn: bool,
+    ) -> bool {
+        if self.workspace.pane_of_terminal(terminal).is_some() {
+            self.terminals.confirm(terminal, respawn);
+            return true;
+        }
+        if fresh.iter().any(|fresh| fresh == worktree) {
+            if respawn {
+                self.terminals.respawning.insert(terminal.clone());
+            }
             let at = Seat {
-                host,
+                host: terminal.host,
                 path: worktree.to_path_buf(),
             };
-            self.workspace.add_terminal_tab(&at, id, name.into(), false);
+            self.add_terminal_going(&at, terminal.clone(), (Goes::ToGroup, false));
         }
+        false
     }
 
     /// Takes in a terminal `host` lists that draws a chat's CLI. One that runs keeps the pane
@@ -258,33 +220,30 @@ impl Shared {
         let (Some(chat), None) = (&record.chat, &record.exit) else {
             return;
         };
-        let source = Source::Existing {
+        let terminal = TermRef {
+            host,
             handle: record.handle.clone(),
-            name: record.name.clone(),
-            name_from: record.name_from,
         };
-        if let Some(tab) = self.terminals.tab_of(host, &record.handle) {
-            return self.terminals.confirm(tab, source);
+        if self.workspace.pane_of_terminal(&terminal).is_some() {
+            return self.terminals.confirm(&terminal, false);
         }
         let brought_back = (self.workspace.cli_chats())
             .any(|(unit, pane)| unit.host == host && pane.chat.id == chat.id);
         let of = self.terminals.of(&host);
         let ending = of.is_some_and(|of| of.ending.contains(&record.handle));
-        if brought_back || ending || self.terminals.opening(host, &record.name) {
+        if brought_back || ending || self.terminals.opening(host, chat) {
             return;
         }
-        let Some(path) = record.worktree.as_ref().map(|worktree| worktree.path.clone()) else {
+        let Some(path) = checkout(record).map(Path::to_path_buf) else {
             return;
         };
-        let id = self.terminals.add(host, source);
         let at = Seat { host, path };
-        if (self.workspace).add_cli_chat_tab(&at, chat.clone(), id, false).is_none() {
-            self.terminals.forget_source(id);
-        }
+        (self.workspace).add_cli_chat_tab(&at, chat.clone(), Some(terminal), false);
     }
 
     /// Tabs for the person's shells this machine's registry remembers in the `fresh` checkouts,
-    /// read as written, since another build wrote it: what replacing its daemon brings back.
+    /// read as written, since another build wrote it: what replacing its daemon brings back, each
+    /// run again by its handle once this build's daemon runs.
     fn add_remembered_shells(&mut self, fresh: &[PathBuf], cx: &mut Context<Self>) {
         let Some(own) = Hosts::global(cx).own_terminals().cloned() else {
             return;
@@ -297,20 +256,18 @@ impl Shared {
             let shell = record["command"].as_array().is_some_and(Vec::is_empty)
                 && record["created_by"]["kind"] == "human"
                 && (record["exit"].is_null() || record["exit"]["daemon_restart"] == true);
-            let Some(name) = record["name"].as_str().filter(|_| shell) else {
+            if !shell {
+                continue;
+            }
+            let Some(handle) = (record["handle"].as_str()).map(|handle| Handle(handle.to_owned()))
+            else {
                 continue;
             };
-            let name_from = if record["name_from"] == "made" {
-                NameFrom::Made
-            } else {
-                NameFrom::Given
+            let terminal = TermRef {
+                host: HostId::This,
+                handle,
             };
-            let request = Source::Open(Box::new(new_shell(&worktree, name.to_owned(), name_from)));
-            let handle = record["handle"]
-                .as_str()
-                .map(|handle| Handle(handle.to_owned()));
-            let named = (request, name.to_owned());
-            self.place_terminal(HostId::This, fresh, &worktree, handle.as_ref(), named);
+            self.place_terminal(fresh, &worktree, &terminal, true);
         }
         self.unlisted_but_chats(HostId::This);
         cx.notify();

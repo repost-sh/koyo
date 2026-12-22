@@ -14,9 +14,9 @@ use super::{StopOnDrop, connect, hello, test_dir};
 fn a_session_opens_on_the_forwarded_socket_only_for_a_named_caller() {
     let dir = test_dir("forwarded");
     let _stop = StopOnDrop(dir.clone());
-    drop(connect(&dir, ClientKind::Cli));
+    drop(connect(&dir, ClientKind::App));
     let pipe = koyo_daemon::connect(&dir.daemon().forwarded()).unwrap();
-    let asked = pb::WatchRequest::from(&hello(ClientKind::Cli, None));
+    let asked = pb::WatchRequest::from(&hello(ClientKind::App, None));
     let (named, unnamed) = koyo_rpc::runtime().unwrap().block_on(async move {
         let (channel, _) = koyo_rpc::channel::on(pipe).await.unwrap();
         let mut client = TerminalServiceClient::new(channel);

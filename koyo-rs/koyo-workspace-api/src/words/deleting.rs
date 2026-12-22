@@ -90,10 +90,11 @@ pub fn ignored(loss: &Loss) -> Option<String> {
     Some(format!("Ignored files go too: {names}"))
 }
 
-/// A terminal that runs in the worktree, as it's named among those that stop: "server (running,
-/// command running)", a chat's by its harness's name, "Claude Code (running)".
+/// A terminal that runs in the worktree, as it's named among those that stop, by its title:
+/// "pnpm dev (running)", "web (running, output)", a chat's by its harness's name, "Claude Code
+/// (running)".
 pub fn terminal(terminal: &Terminal) -> String {
-    let name: &str = terminal.chat.map_or(&terminal.name, |harness| harness.name());
+    let name: &str = terminal.chat.map_or(&terminal.title, |harness| harness.name());
     let status = terminal.status.words();
     if terminal.reason.is_empty() {
         format!("{name} ({status})")
@@ -103,7 +104,7 @@ pub fn terminal(terminal: &Terminal) -> String {
 }
 
 /// What it says of the terminals that stop, each named as [`terminal`] names it: "Its terminal
-/// stops: server (running)", "Its 2 terminals stop: server (running), tests (idle)".
+/// stops: pnpm dev (running)", "Its 2 terminals stop: pnpm dev (running), zsh (at the prompt)".
 pub fn terminals(each: &[Terminal]) -> Option<String> {
     let names = each.iter().map(terminal).collect::<Vec<_>>().join(", ");
     match each.len() {

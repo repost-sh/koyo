@@ -6,7 +6,7 @@
 //! chooses for itself what it shows: the worktree selected in each project, and the tab shown on
 //! each worktree ([`PerWindow`]).
 
-use super::{BranchUnit, Spot, Workspace};
+use super::{BranchUnit, Pane, Spot, TermRef, Workspace};
 use crate::place::{Key, WorktreeId};
 
 /// The window that holds a tab or a project.
@@ -169,15 +169,20 @@ impl Workspace {
             .map_or(by == Win::Main, |spot| self.holder_of(spot) == by)
     }
 
-    /// Whether window `by` holds the tab terminal `terminal` is shown in, as
+    /// Whether window `by` holds the tab of the pane holding terminal `terminal`, as
     /// [`Workspace::holds_pane`] says of its pane.
-    pub fn holds_terminal(&self, by: Win, terminal: u64) -> bool {
+    pub fn holds_terminal(&self, by: Win, terminal: &TermRef) -> bool {
         if self.torn.is_empty() {
             return by == Win::Main;
         }
-        let found = self.find_pane(|pane| pane.terminal() == Some(terminal));
-        found.map_or(by == Win::Main, |((project, branch, tab), _)| {
-            self.holder_of(Spot::Checkout(project, branch, tab)) == by
+        self.holder_of_pane(|pane| pane.holds_terminal(terminal)) == by
+    }
+
+    /// The window holding the tab of the first pane on a checkout that is `found`: the main window
+    /// when there's none.
+    pub fn holder_of_pane(&self, found: impl Fn(&Pane) -> bool) -> Win {
+        self.find_pane(found).map_or(Win::Main, |((project, branch, tab), _)| {
+            self.holder_of(Spot::Checkout(project, branch, tab))
         })
     }
 

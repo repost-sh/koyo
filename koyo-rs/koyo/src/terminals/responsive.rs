@@ -16,6 +16,7 @@ use gpui_kit::{
 use koyo_term::{Scale, TerminalEvent, TerminalView, ToggleResponsive};
 use koyo_term_control::{ActorKind, PIN_CELLS};
 
+use crate::model::TermRef;
 use crate::responsive::bar::{self, Bar, Fields};
 use crate::responsive::{Drag, GUTTER, Resizable, Zoom, grips};
 use crate::shell::{Shared, Shell};
@@ -26,26 +27,26 @@ mod frame;
 /// The presets, each portrait: the sizes agent-terminal's TUI QA tries.
 const PRESETS: [(u16, u16); 3] = [(80, 24), (120, 40), (200, 60)];
 
-/// A size picked from the bar's menu for terminal tab `terminal`: a preset by its place, or
-/// `None` for a free size.
+/// A size picked from the bar's menu for `terminal`: a preset by its place, or `None` for a
+/// free size.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = terminal_size, no_json)]
 pub struct PickSize {
-    pub terminal: u64,
+    pub terminal: TermRef,
     pub preset: Option<usize>,
 }
 
-/// A zoom picked from the bar's menu for terminal tab `terminal`.
+/// A zoom picked from the bar's menu for `terminal`.
 #[derive(Clone, Debug, PartialEq, Action)]
 #[action(namespace = terminal_size, no_json)]
 pub struct PickZoom {
-    pub terminal: u64,
+    pub terminal: TermRef,
     pub zoom: Zoom,
 }
 
-/// Terminal tab `id`'s terminal, and responsive mode round it while it's pinned.
+/// A terminal, and responsive mode round it while it's pinned.
 pub struct ResponsiveTerminal {
-    id: u64,
+    terminal: TermRef,
     view: Entity<TerminalView>,
     /// The bar's width and height fields, made the first time the bar shows.
     fields: Option<Fields>,
@@ -59,14 +60,14 @@ pub struct ResponsiveTerminal {
 }
 
 impl ResponsiveTerminal {
-    pub fn new(id: u64, view: Entity<TerminalView>, cx: &mut Context<Self>) -> Self {
+    pub fn new(terminal: TermRef, view: Entity<TerminalView>, cx: &mut Context<Self>) -> Self {
         let events = cx.subscribe(&view, |this, _, event, cx| match *event {
             TerminalEvent::Responsive => this.pin_changed(cx),
             TerminalEvent::PinRefused(cols, rows) => this.pin_refused((cols, rows), cx),
             _ => {}
         });
         ResponsiveTerminal {
-            id,
+            terminal,
             view,
             fields: None,
             preset: None,
@@ -220,7 +221,7 @@ impl ResponsiveTerminal {
             self.fields = Some(Fields::new(Self::size_typed, window, cx));
         }
         self.show_size(false, window, cx);
-        let terminal = self.id;
+        let (sized, zoomed) = (self.terminal.clone(), self.terminal.clone());
         let me = cx.entity().downgrade();
         let restore = Rc::new(move |window: &mut Window, cx: &mut App| {
             let _ = me.update(cx, |this, cx| {
@@ -234,11 +235,21 @@ impl ResponsiveTerminal {
             ids: "terminal",
             presets: preset_names(),
             preset: self.shown_preset(cx).map(|(at, _)| at),
-            pick_preset: Rc::new(move |preset| Box::new(PickSize { terminal, preset })),
+            pick_preset: Rc::new(move |preset| {
+                Box::new(PickSize {
+                    terminal: sized.clone(),
+                    preset,
+                })
+            }),
             fields: self.fields.as_ref()?,
             zoom: self.zoom,
             shown_percent: u32::from(self.view.read(cx).font_percent()),
-            pick_zoom: Rc::new(move |zoom| Box::new(PickZoom { terminal, zoom })),
+            pick_zoom: Rc::new(move |zoom| {
+                Box::new(PickZoom {
+                    terminal: zoomed.clone(),
+                    zoom,
+                })
+            }),
             restore,
             rotate: Rc::new(rotate),
             extra: None,
@@ -341,21 +352,21 @@ impl Render for ResponsiveTerminal {
 }
 
 impl Shared {
-    /// Terminal tab `id`'s responsive mode, once its view is made.
-    fn responsive_terminal(&self, id: u64) -> Option<Entity<ResponsiveTerminal>> {
-        Some(self.terminals.views.get(&id)?.responsive.clone())
+    /// `terminal`'s responsive mode, once its view is made.
+    fn responsive_terminal(&self, terminal: &TermRef) -> Option<Entity<ResponsiveTerminal>> {
+        Some(self.terminals.views.get(terminal)?.responsive.clone())
     }
 }
 
 /// What the window does with the bar's menus' picks: routes them to the terminal they name.
 pub fn handle_actions(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|this, pick: &PickSize, _, cx| {
-        if let Some(terminal) = this.shared.read(cx).responsive_terminal(pick.terminal) {
+        if let Some(terminal) = this.shared.read(cx).responsive_terminal(&pick.terminal) {
             terminal.update(cx, |terminal, cx| terminal.pick_preset(pick.preset, cx));
         }
     }))
     .on_action(cx.listener(|this, pick: &PickZoom, _, cx| {
-        if let Some(terminal) = this.shared.read(cx).responsive_terminal(pick.terminal) {
+        if let Some(terminal) = this.shared.read(cx).responsive_terminal(&pick.terminal) {
             terminal.update(cx, |terminal, cx| terminal.pick_zoom(pick.zoom, cx));
         }
     }))
@@ -379,17 +390,21 @@ mod tests {
 
     #[test]
     fn a_pick_names_its_terminal_and_preset() {
+        let terminal = |handle: &str| TermRef {
+            host: crate::place::HostId::This,
+            handle: koyo_term_control::Handle(handle.into()),
+        };
         let pick = PickSize {
-            terminal: 7,
+            terminal: terminal("term_7"),
             preset: Some(2),
         };
         assert!(pick.boxed_clone().partial_eq(&pick));
         let zoom = PickZoom {
-            terminal: 7,
+            terminal: terminal("term_7"),
             zoom: Zoom::Percent(75),
         };
         assert!(!zoom.partial_eq(&PickZoom {
-            terminal: 8,
+            terminal: terminal("term_8"),
             zoom: Zoom::Percent(75)
         }));
     }

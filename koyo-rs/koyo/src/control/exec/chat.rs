@@ -23,7 +23,7 @@ use koyo_app_api::ops::chat::ChatChoices;
 use koyo_app_api::ops::shared::PanePlace;
 
 use self::choices::Asked;
-use super::super::{Caller, policy};
+use super::super::Caller;
 use super::{Exec, info, main_shell, select, try_update_shell, window_closed};
 use crate::chat::Chats;
 use crate::chat::chosen::Settings;
@@ -200,8 +200,8 @@ pub(crate) fn open(input: &ChatInput, cx: &mut App) -> Result<PanePlace, Control
 }
 
 /// Starts a chat in the worktree `input` names, on its host, on what it asks for as the catalog
-/// of that checkout offers it, in a tab of its own, and says its text to it: the tab shown when
-/// `select` says, or as the person set what agents open to show.
+/// of that checkout offers it, in a tab of its own, and says its text to it: the tab shown only
+/// when `select` says.
 pub(crate) fn create(
     caller: &Caller,
     input: ChatCreateInput,
@@ -216,7 +216,7 @@ pub(crate) fn create(
     let callers = chats_on(shell, &caller.host, cx)?;
     let own = OptionFuture::from(caller_mode(caller, &callers, cx));
     let chat_effort = settings::get(cx).chat_effort;
-    let select = policy::shows(input.select, cx);
+    let select = input.select;
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let own = own.await;
         let asked = Asked::of(&input);

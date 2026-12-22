@@ -6,7 +6,7 @@ use koyo_agent::model::ThreadSummary;
 
 use koyo_term_control::CliChat;
 
-use super::{BranchUnit, ChatPane, Content, Pane, PaneKind, Tab, Workspace};
+use super::{BranchUnit, ChatPane, Content, Pane, PaneKind, Tab, TermRef, Workspace};
 use crate::place::{HostId, Seat};
 
 /// The title of chat `summary` as its tab shows it: its own, or a new chat's while it has none.
@@ -56,14 +56,14 @@ impl Workspace {
         )
     }
 
-    /// Adds a tab for the chat `chat`, which runs in its provider's own CLI in terminal
-    /// `terminal`, on the checkout `worktree`, shown when `select`: its pane, unless no such
+    /// Adds a tab for the chat `chat`, which runs in its provider's own CLI in `terminal` once
+    /// it's open, on the checkout `worktree`, shown when `select`: its pane, unless no such
     /// checkout is listed.
     pub fn add_cli_chat_tab(
         &mut self,
         worktree: &Seat,
         chat: CliChat,
-        terminal: u64,
+        terminal: Option<TermRef>,
         select: bool,
     ) -> Option<u64> {
         self.add_pane_tab(worktree, Pane::of_cli_chat(chat, terminal), select)
@@ -215,7 +215,7 @@ mod tests {
     use koyo_agent::ids::ThreadId;
 
     use crate::model::Win;
-    use crate::model::{NewPane, Pane, Tab, Workspace};
+    use crate::model::{NewPane, Tab, Workspace};
     use crate::place::Seat;
 
     /// One project with its main checkout, shown, with no tabs.
@@ -265,7 +265,7 @@ mod tests {
     fn a_chat_is_found_in_a_split_and_its_panes_go_with_it() {
         let mut workspace = workspace();
         workspace.add_chat_tab(&Seat::here("/src/app"), thread("t"), "claude", false);
-        let terminal = Pane::new(NewPane::Terminal);
+        let terminal = crate::test_support::terminal_pane("term_1");
         let unit = workspace.branch_mut(Win::Main).unwrap();
         let Some(Tab::Single(chat)) = unit.close(0) else {
             panic!("the chat's tab is one pane");

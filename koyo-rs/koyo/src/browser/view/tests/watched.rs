@@ -32,7 +32,7 @@ fn a_page_an_agent_holds_takes_nothing_from_the_person_until_they_take_control(
         id: "a".into(),
         label: "claude-code:7f3a".into(),
     };
-    view.update(cx, |view, cx| view.agent_claims(agent.clone(), false, None, cx))
+    view.update(cx, |view, cx| view.agent_claims(agent.clone(), None, cx))
         .unwrap();
     draw(window, cx);
     let watched = Holder::Gpui(Part::Watched(pane));

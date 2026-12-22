@@ -1,8 +1,8 @@
 //! The app's floating windows: menus and their panels (`menu.rs`), dialogs (`modal.rs`), the
 //! sidebar's hover cards (`shell/sidebar/card.rs`) and the tab switcher's
 //! panel (`shell/switcher.rs`). Each is a window over the window it belongs to, see-through
-//! where it draws nothing and filled where it does with the floating card's solid colour
-//! (`Palette::floating`), opened here, one of each kind up at a time, and they all float and go the same way:
+//! where it draws nothing and filled where it does with the card's colour (`Palette::card`),
+//! opened here, one of each kind up at a time, and they all float and go the same way:
 //!
 //! - It belongs to the window it floats over: GPUI makes it off the screen, and it's shown as that
 //!   window's child ([`show`]), on that window's Space alone, in front of it and moving with it.

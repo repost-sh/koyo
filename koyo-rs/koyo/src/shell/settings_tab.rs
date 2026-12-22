@@ -65,7 +65,7 @@ impl Shared {
         }
     }
 
-    /// Closes the Settings tab, as its ×, ⌘W, Escape and app control's `settings_close` do: the
+    /// Closes the Settings tab, as its ×, ⌘W and Escape do: the
     /// tab it was shown over, if it was, shows again.
     pub(crate) fn close_settings(&mut self, cx: &mut Context<Self>) {
         if self.workspace.close_settings() {

@@ -31,9 +31,6 @@ pub enum PhoneError {
     NotAHost(DeviceId),
     /// No host of the pool is connected to ask.
     NoHost,
-    /// No Mac of the pool holds the project of a worktree on that host, a server's: the worktree
-    /// has no layout, and its sessions stand alone.
-    NoMac(DeviceId),
     /// The host's connection ended, or fell silent, before it answered.
     NoAnswer,
     /// A host's service couldn't do what was asked: it couldn't be reached, speaks another
@@ -71,9 +68,6 @@ impl fmt::Display for PhoneError {
             PhoneError::UnknownDevice(device) => write!(f, "no device {device} in the pool"),
             PhoneError::NotAHost(device) => write!(f, "{device} isn't a host: it listens nowhere"),
             PhoneError::NoHost => f.write_str("no host of the pool is connected"),
-            PhoneError::NoMac(host) => {
-                write!(f, "no Mac of the pool holds the project of that worktree on {host}")
-            }
             PhoneError::NoAnswer => f.write_str("the host didn't answer"),
             PhoneError::Service { service, detail } => write!(f, "{service}: {detail}"),
             PhoneError::App(refused) => f.write_str(&refused.message),

@@ -65,7 +65,6 @@ impl From<&Hello> for pb::WatchRequest {
             ClientKind::App => pb::ClientKind::App,
             ClientKind::Relay => pb::ClientKind::Relay,
             ClientKind::Mobile => pb::ClientKind::Mobile,
-            ClientKind::Cli => pb::ClientKind::Cli,
             ClientKind::Koyo => pb::ClientKind::Koyo,
         };
         pb::WatchRequest {
@@ -73,9 +72,7 @@ impl From<&Hello> for pb::WatchRequest {
             name: hello.name.clone(),
             release: hello.release.clone(),
             pid: hello.pid,
-            agent_session: hello.agent_session.clone(),
             cwd: hello.cwd.as_deref().map(text),
-            answers_queries: hello.answers_queries,
             snapshot_format: hello.snapshot_format.clone(),
         }
     }
@@ -89,7 +86,6 @@ impl TryFrom<pb::WatchRequest> for Hello {
             Ok(pb::ClientKind::App) => ClientKind::App,
             Ok(pb::ClientKind::Relay) => ClientKind::Relay,
             Ok(pb::ClientKind::Mobile) => ClientKind::Mobile,
-            Ok(pb::ClientKind::Cli) => ClientKind::Cli,
             Ok(pb::ClientKind::Koyo) => ClientKind::Koyo,
             Ok(pb::ClientKind::Unspecified) | Err(_) => {
                 return Err(Invalid(format!("no client kind {}", watch.kind)));
@@ -100,9 +96,7 @@ impl TryFrom<pb::WatchRequest> for Hello {
             name: watch.name,
             release: watch.release,
             pid: watch.pid,
-            agent_session: watch.agent_session,
             cwd: watch.cwd.map(PathBuf::from),
-            answers_queries: watch.answers_queries,
             snapshot_format: watch.snapshot_format,
         })
     }

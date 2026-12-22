@@ -5,7 +5,7 @@ use koyo_term_control::Status;
 
 use super::control::state;
 use super::drive::{act, focused, text, type_line};
-use crate::model::Pane;
+use crate::model::TermRef;
 use crate::place::Seat;
 use crate::shell::NewTerminal;
 use crate::visual::{Drawn, Result};
@@ -40,8 +40,8 @@ pub fn steps(id: &str) -> Option<fn(&mut Lane, &Step) -> Ran> {
     })
 }
 
-/// The terminal tab shown, by its id.
-fn shown(lane: &Lane) -> Option<u64> {
+/// The terminal tab shown.
+fn shown(lane: &Lane) -> Option<TermRef> {
     let shell = lane.drawn.shell.clone();
     lane.drawn.cx.read(|cx| {
         let shell = shell.read(cx);
@@ -49,9 +49,9 @@ fn shown(lane: &Lane) -> Option<u64> {
     })
 }
 
-/// Opens a terminal in the checkout selected, as File → New Terminal does: its id once it's at
-/// its prompt.
-pub(crate) fn open_terminal(lane: &mut Lane) -> Result<u64> {
+/// Opens a terminal in the checkout selected, as File → New Terminal does: the terminal once
+/// it's at its prompt.
+pub(crate) fn open_terminal(lane: &mut Lane) -> Result<TermRef> {
     act(&mut lane.drawn, Box::new(NewTerminal))?;
     lane.until("the new terminal at its prompt", |drawn| {
         Ok(at_prompt(drawn) && text(drawn).is_ok_and(|text| !text.trim().is_empty()))
@@ -62,7 +62,7 @@ pub(crate) fn open_terminal(lane: &mut Lane) -> Result<u64> {
 /// Whether the shown terminal's pane says its shell is at its prompt: its status, from the
 /// shell's marks, as its header shows it.
 fn at_prompt(drawn: &mut Drawn) -> bool {
-    state(drawn).is_some_and(|state| state.status == Status::Idle)
+    state(drawn).is_some_and(|state| state.status.idle())
 }
 
 /// Whether the terminal shown runs a command.
@@ -70,42 +70,43 @@ pub(crate) fn running(drawn: &mut Drawn) -> bool {
     state(drawn).is_some_and(|state| state.status == Status::Running)
 }
 
-/// Shows terminal tab `id` in `drawn`, as a click on its tab does, and draws.
-fn show_terminal(drawn: &mut Drawn, id: u64) -> Result<()> {
-    if !drawn.show_pane(|pane| pane.terminal() == Some(id)) {
-        return Err(format!("terminal {id} has no tab"));
+/// Shows `terminal` in `drawn`, as a click on its row in its group or its tab does, and draws.
+fn show_terminal(drawn: &mut Drawn, terminal: &TermRef) -> Result<()> {
+    if !drawn.show_terminal(terminal) {
+        return Err(format!("terminal {} has no tab", terminal.handle));
     }
     drawn.draw()
 }
 
 /// A terminal of the checkout `at` at its prompt, shown: the one shown if it's that, else the
 /// first of its others that is, else one opened now, as one still running a command is left to it.
-fn terminal_in(lane: &mut Lane, at: &Seat) -> Result<u64> {
+fn terminal_in(lane: &mut Lane, at: &Seat) -> Result<TermRef> {
     let shell = lane.drawn.shell.clone();
-    let idle = |lane: &Lane, id: u64| {
+    let idle = |lane: &Lane, terminal: &TermRef| {
         lane.drawn.cx.read(|cx| {
-            let state = shell.read(cx).shared.read(cx).terminals.state_of(id).cloned();
-            state.is_some_and(|state| state.status == Status::Idle)
+            let state = shell.read(cx).shared.read(cx).terminals.state_of(terminal).cloned();
+            state.is_some_and(|state| state.status.idle())
         })
     };
-    let theirs: Vec<u64> = (lane.drawn.panes_in(at, Pane::terminal).into_iter())
-        .filter(|id| idle(lane, *id))
+    let theirs: Vec<TermRef> = (lane.drawn.terminals_in(at).into_iter())
+        .filter(|terminal| idle(lane, terminal))
         .collect();
     match (shown(lane), theirs.first()) {
-        (Some(id), _) if theirs.contains(&id) => Ok(id),
-        (_, Some(&id)) => {
-            show_terminal(&mut lane.drawn, id)?;
-            Ok(id)
+        (Some(terminal), _) if theirs.contains(&terminal) => Ok(terminal),
+        (_, Some(terminal)) => {
+            let terminal = terminal.clone();
+            show_terminal(&mut lane.drawn, &terminal)?;
+            Ok(terminal)
         }
         (_, None) => open_terminal(lane),
     }
 }
 
 /// The other host's project, its main checkout selected, and a terminal of it shown.
-fn terminal_of_project(lane: &mut Lane) -> Result<(Seat, u64)> {
+fn terminal_of_project(lane: &mut Lane) -> Result<(Seat, TermRef)> {
     let (_, project) = lane.on_project()?;
-    let id = terminal_in(lane, &project)?;
-    Ok((project, id))
+    let terminal = terminal_in(lane, &project)?;
+    Ok((project, terminal))
 }
 
 /// Types `line` in the terminal shown and presses Enter, as a person does.

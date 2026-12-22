@@ -27,8 +27,8 @@ struct PhoneLooksTests {
         #expect(own.light.colors.palette.count == 16)
     }
 
-    @Test func aMacsThemeIsTheScreensAndStaysWhileItsAppCantBeReached() throws {
-        guard case .look(let host, let look?) = try Fixtures.decode(Update.self, "update-look.json")
+    @Test func aMacsThemeIsTheScreensAndItsTerminals() throws {
+        guard case .look(let host, let look) = try Fixtures.decode(Update.self, "update-look.json")
         else {
             Issue.record("the look read as another")
             return
@@ -37,7 +37,6 @@ struct PhoneLooksTests {
         phone.take(.update(.look(host: host, look: look)))
         #expect(phone.theme(near: host) == look)
         #expect(phone.theme(near: nil) == look)
-        phone.take(.update(.look(host: host, look: nil)))
         #expect(phone.theme(of: host) == look)
         phone.dark = false
         #expect(phone.terminalColors(of: host) == look.light.colors)

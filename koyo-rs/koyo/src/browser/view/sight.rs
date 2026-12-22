@@ -169,11 +169,11 @@ impl BrowserView {
 
     /// Whether a tab the page opens in front is shown: it is, unless an agent used the page
     /// out of the person's sight in the last [`AGENTS_FOR`], when it's what an agent opened,
-    /// shown only if the person set what agents open to show (`docs/app-control.md`).
+    /// which isn't shown (`docs/app-control.md`).
     pub(in crate::browser) fn shows_what_it_opens(&self, cx: &App) -> bool {
         let now = cx.background_executor().now();
         let agents = (self.awake.used).is_some_and(|used| now.saturating_duration_since(used) < AGENTS_FOR);
-        self.drawn() || !agents || crate::control::policy(cx).show_what_agents_open
+        self.drawn() || !agents
     }
 
     /// Tells the host what only the app knows of the page's sight ([`Told`]), and, as the

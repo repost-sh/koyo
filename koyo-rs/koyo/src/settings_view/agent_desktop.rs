@@ -3,7 +3,7 @@
 //! Nothing here is reachable by `settings_set`: only the person turns it on or grants.
 
 use gpui_kit::App;
-use koyo_desk_wire::link::DesktopState;
+use koyo_desk_wire::link::{DesktopState, Recording};
 
 use super::components::{PillButton, SettingRow, SettingsSection, Status};
 use super::native_switch::NativeSwitch;
@@ -55,26 +55,31 @@ fn on_off(desk: &Desk) -> SettingsSection {
     SettingsSection::new("Agent desktop").row(row)
 }
 
-/// A grant's row: what it's for, and whether it's held.
-fn grant(name: &'static str, held: bool, why: &'static str) -> SettingRow {
-    let status = if held { Status::met("Allowed") } else { Status::missing("Not allowed") };
+/// A grant's row: what it's for, and how it stands.
+fn grant(name: &'static str, status: Status, why: &'static str) -> SettingRow {
     SettingRow::new(name).description(why).control(status)
 }
 
 fn access(grants: Grants) -> SettingsSection {
+    let (allowed, missing) = (|| Status::met("Allowed"), || Status::missing("Not allowed"));
+    let recording = match grants.screen_recording {
+        Recording::Given => allowed(),
+        Recording::Missing => missing(),
+        Recording::Refused => Status::missing("Refused by macOS"),
+    };
     let mut section = SettingsSection::new("Access").rows([
         grant(
             "Accessibility",
-            grants.accessibility,
+            if grants.accessibility { allowed() } else { missing() },
             "Lets Koyo create the agent desktop and control the apps on it.",
         ),
         grant(
             "Screen Recording",
-            grants.screen_recording,
+            recording,
             "Lets Koyo show the agent desktop in its tab and take screenshots for agents.",
         ),
     ]);
-    if !(grants.accessibility && grants.screen_recording) {
+    if !grants.complete() {
         section = section.row(
             SettingRow::new("Set up")
                 .description("Walks you through both permissions, then starts the desktop.")

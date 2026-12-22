@@ -52,7 +52,7 @@ pub enum Refused {
     /// they're only using is on its own once they've left it be ([`IMPLICIT_HOLD`]), and a
     /// page they took control of is when they say so.
     PersonHasControl { since: Instant, mode: Mode },
-    /// Another agent holds the page; a claim with takeover would succeed.
+    /// Another agent holds the page, which is its until it lets go or its lease runs out.
     ControlRequired { holder: Actor },
 }
 
@@ -68,15 +68,10 @@ pub struct Control {
 }
 
 impl Control {
-    /// `actor` asks to drive the page: granted with nobody holding it or its own lease,
-    /// with `takeover` over another agent's, never over the person's.
-    pub fn agent_claims(
-        &mut self,
-        actor: Actor,
-        takeover: bool,
-        reason: Option<String>,
-    ) -> Result<(), Refused> {
-        self.may_claim(&actor, takeover)?;
+    /// `actor` asks to drive the page: granted with nobody holding it or its own lease, never
+    /// over the person's or another agent's.
+    pub fn agent_claims(&mut self, actor: Actor, reason: Option<String>) -> Result<(), Refused> {
+        self.may_claim(&actor)?;
         if let Some(Holder::Agent {
             actor: holder,
             since,
@@ -101,15 +96,23 @@ impl Control {
         Ok(())
     }
 
-    /// Whether `actor` may drive the page, as [`Control::agent_claims`] would let it: never
-    /// over the person, over another agent only with `takeover`.
-    pub fn may_claim(&self, actor: &Actor, takeover: bool) -> Result<(), Refused> {
+    /// `actor` acts on what agents share, the agent desktop or a device: its turn whichever
+    /// agent acted before it, but never the person's.
+    fn agent_takes_turn(&mut self, actor: Actor) -> Result<(), Refused> {
+        if self.agent().is_some_and(|before| *before != actor) {
+            self.holder = None;
+        }
+        self.agent_claims(actor, None)
+    }
+
+    /// Whether `actor` may drive the page, as [`Control::agent_claims`] would let it.
+    pub fn may_claim(&self, actor: &Actor) -> Result<(), Refused> {
         match &self.holder {
             Some(Holder::Human { since, mode }) => Err(Refused::PersonHasControl {
                 since: *since,
                 mode: *mode,
             }),
-            Some(Holder::Agent { actor: holder, .. }) if holder != actor && !takeover => {
+            Some(Holder::Agent { actor: holder, .. }) if holder != actor => {
                 Err(Refused::ControlRequired {
                     holder: holder.clone(),
                 })
@@ -305,10 +308,10 @@ pub trait Leased: Sized + 'static {
     }
 
     /// An agent is about to act: refused while the person holds it, and its own otherwise,
-    /// until it has rested [`RESTS_AFTER`].
+    /// whichever agent acted before, until it has rested [`RESTS_AFTER`].
     fn agent_acts(&mut self, actor: Actor, cx: &mut Context<Self>) -> Result<(), Refused> {
         let held = self.lease().control.holder.clone();
-        self.lease_mut().control.agent_claims(actor, true, None)?;
+        self.lease_mut().control.agent_takes_turn(actor)?;
         ends(self, Ends::Rest, RESTS_AFTER, cx);
         if self.lease().control.holder != held {
             cx.notify();
@@ -371,11 +374,10 @@ impl BrowserView {
     pub fn agent_claims(
         &mut self,
         actor: Actor,
-        takeover: bool,
         reason: Option<String>,
         cx: &mut Context<Self>,
     ) -> Result<(), Refused> {
-        let claimed = self.lease.control.agent_claims(actor, takeover, reason);
+        let claimed = self.lease.control.agent_claims(actor, reason);
         if claimed.is_ok() {
             self.agent_uses(cx);
         }
@@ -393,8 +395,8 @@ impl BrowserView {
     }
 
     /// Whether `actor` may drive the page now, as [`BrowserView::agent_claims`] would let it.
-    pub fn agent_may_claim(&self, actor: &Actor, takeover: bool) -> Result<(), Refused> {
-        self.lease.control.may_claim(actor, takeover)
+    pub fn agent_may_claim(&self, actor: &Actor) -> Result<(), Refused> {
+        self.lease.control.may_claim(actor)
     }
 
     /// The agent driving the page, if one does.

@@ -21,7 +21,7 @@ use super::suggest::is_address;
 use crate::browser::{Address, address_to_url, read_address};
 use crate::devices::Chosen;
 use crate::history::{self, Found};
-use crate::model::PaneKind;
+use crate::model::{PaneKind, TermRef};
 use crate::place::HostId;
 
 /// The most rows the launcher lists.
@@ -44,6 +44,8 @@ pub enum Act {
     Search(String),
     /// Shows the tab holding this pane.
     Switch(u64),
+    /// Shows this terminal of a terminal group, in its group.
+    ShowTerminal(TermRef),
     /// Shows this chat, which no tab shows.
     /// A host's chat no tab shows.
     Resume(HostId, ThreadId),
@@ -106,6 +108,7 @@ impl Row {
             Act::Visit(text) | Act::Search(text) | Act::Ask(text) | Act::Run(text) => Some(text),
             Act::Empty(_)
             | Act::Switch(_)
+            | Act::ShowTerminal(_)
             | Act::Resume(..)
             | Act::StartWorktree(_)
             | Act::Device(_) => None,
@@ -338,7 +341,8 @@ fn switch(
         Some(icon) => Glyph::Image(Arc::clone(icon)),
         None => Glyph::Icon(tab.kind.icon()),
     };
-    let mut row = Row::new(glyph, tab.title.clone(), Act::Switch(tab.pane)).hint("Switch to Tab");
+    let act = tab.terminal.clone().map_or(Act::Switch(tab.pane), Act::ShowTerminal);
+    let mut row = Row::new(glyph, tab.title.clone(), act).hint("Switch to Tab");
     if tab.kind == PaneKind::Browser {
         row.detail = history::display_url(&tab.url).into();
     }

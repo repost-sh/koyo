@@ -2,29 +2,25 @@ import Foundation
 import KoyoPhone
 import KoyoWire
 
-/// The pool's sessions as the home lists them and a session's header lists their worktrees: by
-/// repository, each project of the pool once, one repository on every host that holds it, as the
-/// core keys a project (`Project.Key`); under it, its worktrees with a chat or a terminal open, on
-/// the hosts shown, every host or the one picked, each with the host it's on; then the chats and
-/// the terminals open in each. All of it in the order a Mac lists it (`MacSidebar`, `MacLayout`):
-/// the repositories space by space (`pages`), each space's in its sidebar's order, a worktree's in
-/// the sidebar's order of them, and its sessions in the order of the Mac's tabs and their panes;
-/// what a Mac doesn't list comes after what it does, in the pool's order, and with no Mac's spaces
-/// known the repositories are on one page, in the pool's order. A chat is in the worktree its
-/// folder is in, a terminal in the worktree its host says. Narrowed to the sessions `shown` keeps
-/// whose words hold `query`, and the one `open` on its screen, whatever they keep and whichever
-/// host is picked, as its header is drawn from here. Apart, for the home, a repository's worktrees
-/// in Cloud with no session open whose container is being made, or failed to be, as the Mac's rows
-/// say them.
+/// The home as the core made it (`Home`), as the home's list and a session's header show it: its
+/// pages, the spaces of the Mac's sidebar or the one page of every repository, each repository and
+/// worktree where the core put it, and each worktree's rows as the core arranged them, on the
+/// hosts shown, every host or the one the home was listed for as the person picked it. Every
+/// worktree is listed, one with nothing open too, as the Mac's sidebar lists it; while `shown`
+/// keeps one kind of session, only the sessions it keeps, and the worktrees that have any. The
+/// session `open` on its screen is listed whatever they keep and whichever host is picked, as its
+/// header is drawn from here. A host picked narrows the list once the core's home listed for it
+/// comes, never the home listed before. Each host is as the pool's state has it now, which the
+/// home names by its key; a worktree on a host the pool no longer has isn't listed. A repository
+/// is listed while it has a worktree on a host shown, or sessions listed. With no home yet, the
+/// one page of no repository.
 struct Directory: Equatable {
-    /// A repository on the hosts shown: the project, the hosts of those that hold it, its
-    /// worktrees with sessions open, and those in Cloud with none whose container is being made
-    /// or failed to be.
+    /// A repository on the hosts shown: the project, the hosts shown that hold it, by name, and its
+    /// worktrees listed.
     struct Repo: Identifiable, Equatable {
         let project: Project
         let hosts: [Device]
         let places: [Place]
-        let making: [Place]
 
         var id: Project.Key { project.key }
         var name: String { project.name }
@@ -32,18 +28,21 @@ struct Directory: Equatable {
         var activity: Activity { places.map(\.activity).together }
     }
 
-    /// A worktree with sessions open, the project it's of, and the host it's on.
+    /// A worktree listed: the project it's of, the host it's on, its rows as the core arranged
+    /// them, narrowed, none with nothing open there, and what goes on in its chats no tab shows.
     struct Place: Identifiable, Equatable {
         let project: String
         let host: Device
         let worktree: Worktree
-        let sessions: [Session]
+        let rows: [Row]
         /// What goes on in its chats no tab shows, which no session of it says.
         let untold: Activity
 
         var id: String { worktree.id }
         /// What a person calls it: its branch, or its commit.
         var name: String { worktree.head.shown }
+        /// Its sessions listed, row by row.
+        var sessions: [Session] { rows.flatMap(\.sessions) }
         /// What goes on in it, all of it.
         var activity: Activity { sessions.map(\.activity).together + untold }
     }
@@ -65,114 +64,49 @@ struct Directory: Equatable {
     let pages: [Page]
     /// The repositories, page by page.
     var repos: [Repo] { pages.flatMap(\.repos) }
-    /// The repositories with sessions open, which a session's header lists the worktrees of.
-    var withSessions: [Repo] { repos.filter { !$0.places.isEmpty } }
-
-    init(
-        hosts: [Device],
-        projects: [Project],
-        threads: [DeviceKey: [ThreadSummary]],
-        terminals: [DeviceKey: [TerminalSummary]],
-        host picked: DeviceKey? = nil,
-        shown: Shown = .all,
-        query: String = "",
-        open: SessionID? = nil,
-        order: Order = Order()
-    ) {
-        let query = query.trimmingCharacters(in: .whitespaces)
-        let byKey = Dictionary(hosts.map { ($0.key, $0) }) { first, _ in first }
-        let hosts = Self.shown(hosts, picked: picked)
-        let listed = Set(hosts.map(\.key))
-        let found: [Repo] = projects.compactMap { project in
-            let here = order.worktrees(of: project).compactMap { worktree in
-                byKey[worktree.host].map { (worktree: worktree, host: $0) }
-            }
-            let places = here.compactMap { entry -> Place? in
-                let (worktree, host) = entry
-                let threads = (threads[host.key] ?? []).filter { worktree.holds($0.cwd) }
-                let chats = threads.filter(\.tabOpen).map { Session.chat(host: host.key, $0) }
-                let shells = (terminals[host.key] ?? [])
-                    .filter { $0.record.worktree?.path == worktree.path }
-                    .map { Session.terminal(host: host.key, $0) }
-                let isListed = listed.contains(host.key)
-                let words = [host.name, project.name, worktree.head.shown]
-                let sessions = order.sessions(chats + shells, in: worktree).filter { session in
-                    session.id == open
-                        || isListed && shown.keeps(session)
-                            && (query.isEmpty
-                                || (words + [session.title, session.place]).contains {
-                                    $0.localizedStandardContains(query)
-                                })
-                }
-                return sessions.isEmpty
-                    ? nil
-                    : Place(
-                        project: project.name,
-                        host: host,
-                        worktree: worktree,
-                        sessions: sessions,
-                        untold: threads.filter { !$0.tabOpen }.map(\.activity).together
-                    )
-            }
-            let shownHere = here.filter { listed.contains($0.host.key) }
-            guard !shownHere.isEmpty || !places.isEmpty else { return nil }
-            let placed = Set(places.map(\.id))
-            let making =
-                query.isEmpty
-                ? shownHere.filter {
-                    $0.worktree.said != nil && !placed.contains($0.worktree.id)
-                }.map {
-                    Place(
-                        project: project.name,
-                        host: $0.host,
-                        worktree: $0.worktree,
-                        sessions: [],
-                        untold: Activity()
-                    )
-                } : []
-            return Repo(
-                project: project,
-                hosts: hosts.filter { host in here.contains { $0.host.key == host.key } },
-                places: places,
-                making: making
-            )
+    /// The repositories with sessions listed, each with its worktrees that have some, which a
+    /// session's header lists.
+    var withSessions: [Repo] {
+        repos.compactMap { repo in
+            let places = repo.places.filter { !$0.rows.isEmpty }
+            guard !places.isEmpty else { return nil }
+            return Repo(project: repo.project, hosts: repo.hosts, places: places)
         }
-        pages = order.pages(of: found)
     }
 
-    /// The pool's sessions as `phone` last heard them, on the host `picked`, or on every host, and
-    /// the one `open` on its screen.
+    init(
+        home: Home?,
+        hosts: [Device],
+        shown: Shown = .all,
+        open: SessionID? = nil
+    ) {
+        guard let home else {
+            pages = [Page(id: .every, name: nil, shown: true, repos: [])]
+            return
+        }
+        let narrowing = Narrowing(
+            devices: Dictionary(hosts.map { ($0.key, $0) }) { first, _ in first },
+            hosts: Set(Self.shown(hosts, picked: home.picked).map(\.key)),
+            shown: shown,
+            open: open
+        )
+        pages = home.spaces.map { space in
+            Page(space, repos: space.projects.compactMap { narrowing.repo($0) })
+        }
+    }
+
+    /// The home as `phone` last heard it, and the session `open` on its screen.
     @MainActor
     init(
         _ phone: Phone,
-        host picked: DeviceKey? = nil,
         shown: Shown = .all,
-        query: String = "",
         open: SessionID? = nil
     ) {
         self.init(
+            home: phone.home,
             hosts: phone.hosts,
-            projects: phone.projects,
-            threads: phone.threads,
-            terminals: phone.terminalLists,
-            host: picked,
             shown: shown,
-            query: query,
-            open: open,
-            order: Order(sidebar: phone.sidebar(near: picked), tabs: phone.tabOrders)
-        )
-    }
-
-    /// The pool's sessions as `phone` last heard them, on every host, in the pool's order: for
-    /// what needs which sessions are open and where, not the order a Mac lists them in, so it
-    /// doesn't follow the Macs' spaces and tabs.
-    @MainActor
-    init(unordered phone: Phone) {
-        self.init(
-            hosts: phone.hosts,
-            projects: phone.projects,
-            threads: phone.threads,
-            terminals: phone.terminalLists
+            open: open
         )
     }
 
@@ -183,27 +117,51 @@ struct Directory: Equatable {
         return alone.isEmpty ? hosts : alone
     }
 
-    /// The sessions open in `worktree`, on its host.
+    /// The sessions listed in `worktree`, on its host.
     func sessions(in worktree: Worktree) -> [Session] {
         repos.lazy.flatMap(\.places).first { $0.id == worktree.id }?.sessions ?? []
     }
+}
 
-    /// A session where the directory lists it: in a worktree of a repository.
-    struct Found {
-        let repo: Repo
-        let place: Place
-        let session: Session
+/// What narrows the home's sessions: the pool's hosts as they are now, by their keys; the hosts
+/// shown, the kind kept, and the session open on its screen, which is
+/// listed whatever narrows the rest.
+private struct Narrowing {
+    let devices: [DeviceKey: Device]
+    let hosts: Set<DeviceKey>
+    let shown: Directory.Shown
+    let open: SessionID?
+
+    /// `listed` narrowed: nil while it has no worktree on a host shown and none listed.
+    func repo(_ listed: HomeProject) -> Directory.Repo? {
+        let places = listed.worktrees.compactMap { place($0, of: listed.name) }
+        let here = Set(listed.worktrees.map(\.worktree.host)).intersection(hosts)
+        guard !here.isEmpty || !places.isEmpty else { return nil }
+        return Directory.Repo(
+            project: listed.project,
+            hosts: here.compactMap { devices[$0] }.sorted(by: Device.byName),
+            places: places
+        )
     }
 
-    /// The worktree `session` is open in, with its repository; nil when it's in none listed.
-    func place(of session: SessionID) -> Found? {
-        for repo in repos {
-            for place in repo.places {
-                if let found = place.sessions.first(where: { $0.id == session }) {
-                    return Found(repo: repo, place: place, session: found)
-                }
-            }
+    /// `worktree`, of the project called `project`, narrowed: nil on a host not shown, or while one
+    /// kind of session is kept, when none of its sessions is listed, and while the pool hasn't
+    /// its host.
+    private func place(_ worktree: HomeWorktree, of project: String) -> Directory.Place? {
+        guard let host = devices[worktree.worktree.host] else { return nil }
+        let key = LayoutKey(host: worktree.worktree.host, worktree: worktree.worktree.id)
+        let listed = hosts.contains(worktree.worktree.host)
+        let keeps = { (session: Session) in
+            session.id == open || listed && shown.keeps(session)
         }
-        return nil
+        let rows = worktree.rows.compactMap { Directory.Row($0, key: key, keeping: keeps) }
+        guard !rows.isEmpty || listed && shown == .all else { return nil }
+        return Directory.Place(
+            project: project,
+            host: host,
+            worktree: worktree.worktree,
+            rows: rows,
+            untold: worktree.untold
+        )
     }
 }

@@ -1,7 +1,5 @@
-//! How what the window shows anew comes into focus (`docs/layout.md`, Coming into focus;
-//! `docs/native-pages.md` 5): how long a tab shown in another's place, or a page coming back,
-//! takes, and how blurred the tab is at first, or that it's sharp at once; and how strongly the
-//! panes of a split the person isn't in are faded.
+//! How a page coming back fades in (`docs/native-pages.md` 5): how long it takes; and how
+//! strongly the panes of a split the person isn't in are faded.
 
 use std::time::Duration;
 
@@ -12,11 +10,9 @@ impl Settings {
     /// faintest to the strongest.
     pub const FADE_STOPS: [f32; 8] = [0.25, 0.5, 0.75, 1., 1.5, 2., 2.5, 3.];
 
-    /// How long a tab shown in another's place, or a page coming back, takes to come into
-    /// focus: no time with the blur turned off, so it's sharp at once.
+    /// How long a page coming back takes to fade in over the picture it last showed.
     pub fn focus_fade(&self) -> Duration {
-        let length = if self.blur_transitions { self.focus_fade_ms } else { 0 };
-        Duration::from_millis(length)
+        Duration::from_millis(self.focus_fade_ms)
     }
 
     /// How strongly the panes of a split the person isn't in are faded, a share of the
@@ -34,38 +30,23 @@ mod tests {
     use super::Settings;
 
     #[test]
-    fn coming_into_focus_takes_300_ms_from_8_pt_until_a_person_sets_others_which_are_kept() {
+    fn a_page_coming_back_fades_in_over_300_ms_until_a_person_sets_another_which_is_kept() {
         let default = Settings::default();
         assert_eq!(default.focus_fade(), Duration::from_millis(300));
-        assert!((default.focus_blur_pt - 8.).abs() < f32::EPSILON);
         let missing: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(
-            (missing.focus_fade(), missing.focus_blur_pt),
-            (default.focus_fade(), default.focus_blur_pt),
-            "a file from before takes as long as a page coming back did"
+            missing.focus_fade(),
+            default.focus_fade(),
+            "a file from before takes as long"
         );
         let slower = Settings {
             focus_fade_ms: 400,
-            focus_blur_pt: 40.,
             ..Settings::default()
         };
         let json = serde_json::to_value(&slower).unwrap();
         assert_eq!(json["focus_fade_ms"], 400);
-        assert_eq!(json["focus_blur_pt"], 40.);
         let back = serde_json::from_value::<Settings>(json).unwrap();
         assert_eq!(back, slower);
-        assert_eq!(
-            (back.focus_fade(), back.focus_blur_pt),
-            (Duration::from_millis(400), 40.)
-        );
-    }
-
-    #[test]
-    fn with_the_blur_off_what_the_window_shows_anew_is_sharp_at_once() {
-        let off = Settings {
-            blur_transitions: false,
-            ..Settings::default()
-        };
-        assert_eq!(off.focus_fade(), Duration::ZERO);
+        assert_eq!(back.focus_fade(), Duration::from_millis(400));
     }
 }

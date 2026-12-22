@@ -59,9 +59,10 @@ fn tabs_join_and_reorder(tabs_in: Tabs, cx: &mut TestAppContext) {
     shell.update(cx, |shell, cx| {
         let by = shell.win;
         shell.shared.update(cx, |shared, cx| {
-            for kind in [NewPane::Chat, NewPane::Terminal, NewPane::Chat] {
-                shared.workspace.new_tab(by, kind);
-            }
+            shared.workspace.new_tab(by, NewPane::Chat);
+            let terminal = Tab::Single(crate::test_support::terminal_pane("term_1"));
+            shared.workspace.push_tab(by, terminal);
+            shared.workspace.new_tab(by, NewPane::Chat);
             cx.notify();
         });
     });
@@ -179,8 +180,9 @@ fn the_rail_narrows_its_tabs_then_scrolls_them_along(cx: &mut TestAppContext) {
 
 #[test]
 fn a_chat_shows_claudes_logo_as_a_page_shows_its_own() {
-    let face = |kind| Pane::new(kind).favicon().is_some();
-    let (chat, terminal) = (face(NewPane::Chat), face(NewPane::Terminal));
+    let face = |pane: Pane| pane.favicon().is_some();
+    let chat = face(Pane::new(NewPane::Chat).unwrap());
+    let terminal = face(crate::test_support::terminal_pane("term_1"));
     assert!(chat, "Claude's logo");
     assert!(!terminal, "its kind's icon");
 }

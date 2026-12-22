@@ -63,7 +63,7 @@ impl ChatView {
             .absolute()
             .inset_0()
             .occlude()
-            .bg(theme::palette(cx).floating())
+            .bg(theme::palette(cx).card)
             .child(AnyView::from(viewer).cached(StyleRefinement::default().size_full()))
             .child(div().absolute().top_2().right_2().child(close));
         Some(deferred(over).with_priority(1).into_any_element())

@@ -11,7 +11,7 @@ extension ScreenTests {
     @Test func info() async throws {
         let phone = Given.phone(taking: try Given.home())
         let session = try await Given.chat(on: phone, info: Self.underWay)
-        let worktree = try #require(phone.projects.first?.worktrees.last)
+        let worktree = try #require(Given.projects(of: try Given.listed()).first?.worktrees.last)
         phone.take(.update(try Given.checkout(of: worktree)))
         let page = InfoPage(
             worktree: worktree,
@@ -26,11 +26,11 @@ extension ScreenTests {
     /// back leaves.
     @Test func aSessionAloneHasItsInfoAfterIt() async throws {
         let phone = Given.phone(taking: try Given.home())
-        let host = try Given.macbook()
-        let thread = try #require(phone.threads[host]?.first)
+        let listed = try Given.listed()
+        let (host, thread, _) = try Given.sessions(of: listed)
         let page = SplitChatPage(
             tab: ChatTab(phone: phone, host: host, thread: thread.id, made: false),
-            worktree: phone.projects.first?.worktrees.first,
+            worktree: Given.projects(of: listed).first?.worktrees.first,
             insets: EdgeInsets()
         )
         .environment(Navigator(phone: phone))

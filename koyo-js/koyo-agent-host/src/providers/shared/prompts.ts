@@ -18,17 +18,11 @@ export const KOYO_PROMPT =
  * the window the person looks at, so the person's other browsers and terminals wait to be named.
  */
 export const KOYO_TOOLS_PROMPT =
-  "Koyo's own tools, the koyo MCP server, drive the window the person is looking at: use them "
-  + "rather than other tools unless the person names another.\n"
-  + "- A worktree: mcp__koyo__worktree_create, which makes it where Koyo keeps worktrees, on a "
-  + "branch of its name, as Koyo's New Worktree does. Never git worktree or EnterWorktree. Your "
-  + "working folder stays where it is: to work in the new worktree, start a chat there with "
-  + "mcp__koyo__chat_create.\n"
-  + "- A web page: mcp__koyo__tab_open with `kind: \"browser\"`, the `url`, and `select: true` "
-  + "when they asked to see it, then the mcp__koyo__browser_* tools.\n"
-  + "- A server, an app or a command the person asks you to run: mcp__koyo__terminal_open with a "
-  + "`name` and the `command`, then mcp__koyo__terminal_wait and mcp__koyo__terminal_read, not "
-  + "Bash in the background. Bash stays for your own short commands.";
+  "Prefer Koyo's own tools, the koyo MCP server, for what they do, unless the person names "
+  + "another: they act in the window the person is looking at. Make a worktree with "
+  + "worktree_create, never git worktree or EnterWorktree; open a web page with tab_open and "
+  + "use the browser_ tools on it; run a server, an app or anything the person should see with "
+  + "terminal_open. Bash stays for your own short commands.";
 
 /**
  * What Koyo adds to a provider's own CLI's instructions while Koyo's tools are on: how to use
@@ -66,15 +60,13 @@ export const KOYO_READS: readonly string[] = [
   "app_status",
   "project_list",
   "worktree_branches",
-  "worktree_list",
   "tab_list",
   "chat_list",
   "chat_choices",
   "chat_read",
   "settings_get",
   "activity_list",
-  "claude_accounts_list",
-  "google_accounts_list",
+  "accounts_list",
   "browser_list",
   "browser_read",
   "browser_snapshot",
@@ -94,7 +86,6 @@ export const KOYO_READS: readonly string[] = [
   "terminal_list",
   "terminal_read",
   "terminal_wait",
-  "terminal_control",
   "terminal_log",
 ];
 

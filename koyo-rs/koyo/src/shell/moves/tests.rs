@@ -76,7 +76,7 @@ fn arrives(host: DeviceId, arrival: Arriving) -> Vec<Destination> {
 
 fn terminal(name: &str) -> Terminal {
     Terminal {
-        name: name.to_owned(),
+        title: name.to_owned(),
         status: Status::Running,
         reason: String::new(),
         chat: None,

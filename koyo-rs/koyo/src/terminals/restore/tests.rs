@@ -1,18 +1,17 @@
-use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
 use gpui_kit::{Entity, TestAppContext};
 use koyo_gateway_control::DeviceId;
 use koyo_term_control::{
-    Actor, ActorKind, ClientError, Event, EventKind, Exit, Handle, NameFrom, Status,
-    TerminalRecord, TerminalSummary,
+    Actor, ActorKind, ClientError, Event, EventKind, Exit, Handle, Status, TerminalRecord,
+    TerminalSummary,
 };
 
 use crate::hosts::over_pipes;
 use crate::hosts::{self, Hosts, Link, Member};
+use crate::model::{Grouped, TermRef, TerminalGroup};
 use crate::place::{HostId, Seat};
-use crate::remote_access::enrolment;
 use crate::shell::{Shared, Shell};
 use crate::terminals::watch::Listed;
 use crate::test_support::{repo, shell_with, terminal_listed, terminal_record};
@@ -49,16 +48,27 @@ fn shared(shell: &Entity<Shell>, cx: &TestAppContext) -> Entity<Shared> {
     shell.read_with(cx, |shell, _| shell.shared.clone())
 }
 
-/// The terminal tabs of the checkout at `root` on `host`, by their titles.
+/// The terminals of the checkout at `root` on `host`, by their names as their group lists them,
+/// or their panes' titles for those of their own.
 fn tabs_on(shell: &Entity<Shell>, host: HostId, root: &Path, cx: &TestAppContext) -> Vec<String> {
     cx.read(|cx| {
         let workspace = &shell.read(cx).shared.read(cx).workspace;
-        let mut titles: Vec<String> = (workspace.terminal_tabs())
+        let mut titles: Vec<String> = (workspace.terminals_held())
             .filter(|(unit, _)| unit.is_at(&Seat { host, path: root.to_owned() }))
-            .filter_map(|(_, id)| {
-                let (at, _) = workspace.find_pane(|pane| pane.terminal() == Some(id))?;
-                let unit = &workspace.projects[at.0].branches[at.1];
-                Some(unit.tabs()[at.2].first().title.to_string())
+            .filter_map(|(unit, held)| {
+                let pane = unit
+                    .tabs()
+                    .iter()
+                    .flat_map(|tab| tab.panes())
+                    .find(|pane| pane.holds_terminal(held))?;
+                let grouped = (pane.terminal_group().into_iter())
+                    .flat_map(TerminalGroup::terminals)
+                    .find(|grouped| grouped.terminal == *held);
+                Some(
+                    grouped
+                        .map_or(&pane.title, |grouped| &grouped.title)
+                        .to_string(),
+                )
             })
             .collect();
         titles.sort();
@@ -93,8 +103,8 @@ fn one_terminal_handle_on_two_hosts_is_two_tabs(cx: &mut TestAppContext) {
     assert_eq!(tabs_on(&shell, member, &theirs, cx), ["zsh"]);
     shared(&shell, cx).read_with(cx, |shared, _| {
         let handle = Handle("term_same".into());
-        let here = shared.terminals.tab_of(HostId::This, &handle);
-        let there = shared.terminals.tab_of(member, &handle);
+        let here = shared.terminal_tab(HostId::This, &handle);
+        let there = shared.terminal_tab(member, &handle);
         assert!(here.is_some() && there.is_some(), "a tab on each host");
         assert_ne!(here, there, "the same handle on two hosts is two terminals");
     });
@@ -115,9 +125,12 @@ fn a_list_that_fails_closes_no_pane_and_one_that_lands_later_restores_and_reconc
             path: root.clone(),
         };
         for (handle, name) in [("term_kept", "zsh"), ("term_gone", "build")] {
-            let named = (name.into(), NameFrom::Made);
-            let id = shared.terminals.bring_back(member, Handle(handle.into()), named);
-            shared.workspace.add_terminal_tab(&at, id, name.into(), false);
+            let terminal = shared.terminals.bring_back(member, Handle(handle.into()));
+            let grouped = Grouped {
+                terminal,
+                title: name.into(),
+            };
+            shared.workspace.add_terminal(&at, grouped, false);
         }
     });
 
@@ -167,8 +180,6 @@ fn a_terminal_of_no_worktree_gets_no_tab_though_its_folder_is_a_checkout(cx: &mu
     let enrolling = TerminalSummary {
         record: TerminalRecord {
             worktree: None,
-            name: "buildbox".into(),
-            labels: BTreeSet::from([enrolment::LABEL.to_owned()]),
             ..terminal_record("term_enrolling", at, Status::Running, "ssh")
         },
         preview: String::new(),
@@ -180,7 +191,7 @@ fn a_terminal_of_no_worktree_gets_no_tab_though_its_folder_is_a_checkout(cx: &mu
     assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["zsh"]);
     shared.read_with(cx, |shared, _| {
         let enrolling = Handle("term_enrolling".into());
-        assert_eq!(shared.terminals.tab_of(HostId::This, &enrolling), None);
+        assert_eq!(shared.terminal_tab(HostId::This, &enrolling), None);
     });
 }
 
@@ -193,10 +204,11 @@ fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
     let at = root.to_str().unwrap();
     let opened = |handle: &str, created_by: Actor| Event {
         handle: Handle(handle.into()),
+        version: crate::test_support::next_version(),
         kind: EventKind::Opened {
             terminal: Box::new(TerminalRecord {
                 created_by,
-                ..terminal_record(handle, at, Status::Running, "command running")
+                ..terminal_record(handle, at, Status::Running, "")
             }),
         },
     };
@@ -224,21 +236,25 @@ fn a_terminal_koyo_opens_gets_a_tab_of_its_checkout(cx: &mut TestAppContext) {
 
 /// The tabs of the checkout at `root` on this machine by their titles, in their order, and the
 /// place of the one shown.
-fn row(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<String>, Option<usize>) {
+fn row(shell: &Entity<Shell>, root: &Path, cx: &TestAppContext) -> (Vec<String>, Option<String>) {
     cx.read(|cx| {
-        let shell = shell.read(cx);
-        let workspace = &shell.shared.read(cx).workspace;
+        let workspace = &shell.read(cx).shared.read(cx).workspace;
         let at = workspace.unit_at(&Seat::here(root));
         let (project, branch) = at.expect("the checkout is listed");
         let unit = &workspace.projects[project].branches[branch];
-        let titles = (unit.tabs().iter()).map(|tab| tab.first().title.to_string());
-        (titles.collect(), unit.shown(shell.win))
+        let group = unit
+            .terminal_group()
+            .and_then(|(_, pane)| pane.terminal_group());
+        let titles = (group.into_iter().flat_map(TerminalGroup::terminals))
+            .map(|grouped| grouped.title.to_string());
+        (titles.collect(), group.map(|group| group.shown().title.to_string()))
     })
 }
 
 /// A terminal that ended with its daemon is the same terminal once it's run again under its
 /// name, by the same handle, as Koyo runs a Cloud worktree's process again once the daemon is
-/// back: its tab keeps its place and whether it's shown through the restart, and follows it.
+/// back: it keeps its place in its group and whether it's shown through the restart, and follows
+/// it.
 #[gpui_kit::test]
 fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
     cx: &mut TestAppContext,
@@ -248,7 +264,7 @@ fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
     let at = root.to_str().unwrap();
     let web = |incarnation, exit: Option<Exit>| TerminalSummary {
         record: TerminalRecord {
-            name: "web".into(),
+            runs: "web".into(),
             command: vec!["npm".into(), "run".into(), "dev".into()],
             incarnation,
             exit,
@@ -260,13 +276,16 @@ fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
     let shared = shared(&shell, cx);
     let tabs = shared.update(cx, |shared, cx| {
         let seat = Seat::here(&root);
-        let tabs: Vec<u64> = [("term_web", "web", true), ("term_zsh", "zsh", false)]
+        let tabs: Vec<TermRef> = [("term_web", "web", true), ("term_zsh", "zsh", false)]
             .into_iter()
             .map(|(handle, name, shown)| {
-                let named = (name.into(), NameFrom::Given);
-                let id = (shared.terminals).bring_back(HostId::This, Handle(handle.into()), named);
-                shared.workspace.add_terminal_tab(&seat, id, name.into(), shown);
-                id
+                let terminal = (shared.terminals).bring_back(HostId::This, Handle(handle.into()));
+                let grouped = Grouped {
+                    terminal: terminal.clone(),
+                    title: name.into(),
+                };
+                shared.workspace.add_terminal(&seat, grouped, shown);
+                terminal
             })
             .collect();
         let running = Listed::Terminals(vec![web(1, None), zsh.clone()]);
@@ -274,29 +293,73 @@ fn a_terminal_a_daemon_restart_ended_keeps_its_tab_where_it_was_and_run_again(
         tabs
     });
     let before = row(&shell, &root, cx);
-    assert_eq!(before, (vec!["web".to_owned(), "zsh".to_owned()], Some(0)));
+    assert_eq!(before, (vec!["web".to_owned(), "zsh".to_owned()], Some("web".to_owned())));
 
     let restarted = Exit {
         code: None,
         signal: None,
         daemon_restart: true,
+        ended_ms: None,
     };
     shared.update(cx, |shared, cx| {
         shared.lost_terminals(HostId::This, cx);
         let back = Listed::Terminals(vec![web(1, Some(restarted)), zsh]);
         shared.listed(HostId::This, back, cx);
     });
-    assert_eq!(row(&shell, &root, cx), before, "its tab stays where it was, shown");
+    assert_eq!(row(&shell, &root, cx), before, "it stays where it was, shown");
 
+    let version = crate::test_support::next_version();
     let again = Event {
         handle: Handle("term_web".into()),
+        version,
         kind: EventKind::Opened {
-            terminal: Box::new(web(2, None).record),
+            terminal: Box::new(TerminalRecord {
+                version,
+                ..web(2, None).record
+            }),
         },
     };
     shared.update(cx, |shared, cx| shared.terminal_notice(HostId::This, &again, cx));
-    assert_eq!(row(&shell, &root, cx), before, "run again, it has the tab it had");
-    let web = Handle("term_web".into());
-    let showing = shared.read_with(cx, |shared, _| shared.terminals.tab_of(HostId::This, &web));
-    assert_eq!(showing, Some(tabs[0]));
+    assert_eq!(row(&shell, &root, cx), before, "run again, it has the place it had");
+    let showing = shared.read_with(cx, |shared, _| {
+        shared.workspace.find_pane(|pane| pane.holds_terminal(&tabs[0])).is_some()
+    });
+    assert!(showing, "the same terminal, by the same handle");
+}
+
+/// A tab that runs the person's shell a daemon restart ended again, not drawn yet, shows that
+/// terminal: closed in its daemon before it ran again, the tab goes with it, as one showing it
+/// does.
+#[gpui_kit::test]
+fn a_shell_to_run_again_goes_with_its_tab_once_its_daemon_closes_it(cx: &mut TestAppContext) {
+    let root = repo("restore-respawn-closed", &[("README.md", "hi\n")]);
+    let (_, shell) = shell_with(&[&root], cx);
+    let mut ended = terminal_listed("term_shell", "zsh", &root);
+    ended.record.created_by = Actor {
+        kind: ActorKind::Human,
+        id: "app".into(),
+        label: "you".into(),
+    };
+    ended.record.exit = Some(Exit {
+        code: None,
+        signal: None,
+        daemon_restart: true,
+        ended_ms: None,
+    });
+    let fresh = std::slice::from_ref(&root);
+    let shared = shared(&shell, cx);
+    shared.update(cx, |shared, cx| {
+        shared.take_terminals(HostId::This, fresh, vec![ended], cx);
+    });
+    assert_eq!(tabs_on(&shell, HostId::This, &root, cx), ["zsh"], "to run again");
+    let closed = Event {
+        handle: Handle("term_shell".into()),
+        version: crate::test_support::next_version(),
+        kind: EventKind::Closed,
+    };
+    shared.update(cx, |shared, cx| {
+        shared.terminal_notice(HostId::This, &closed, cx);
+    });
+    cx.run_until_parked();
+    assert!(tabs_on(&shell, HostId::This, &root, cx).is_empty(), "gone with it");
 }

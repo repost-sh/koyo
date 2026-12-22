@@ -1,5 +1,5 @@
-//! What the daemon knows of the machine it runs on, from which it names and builds the
-//! terminals it's asked for: a client says what it wants, and the host
+//! What the daemon knows of the machine it runs on, from which it builds the terminals it's
+//! asked for: a client says what it wants, and the host
 //! builds it from what is its own, its shell, its `koyo` and its data folder, never from a path
 //! of the client's machine.
 //!
@@ -12,7 +12,7 @@
 //! container exec` starts it in, and a chat's CLI is told its folder, which may be a
 //! container's.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,9 +23,8 @@ use koyo_daemon::login;
 use koyo_gateway_control::GatewayDir;
 use koyo_gateway_control::as_host::AsHost;
 use koyo_gateway_control::start::StartEnvironment;
-use koyo_term_control::terminal::name_after;
-use koyo_term_control::{CliChat, Program, WorktreeRef};
 use koyo_place::{Place, Places};
+use koyo_term_control::{CliChat, Program, TerminalRecord, WorktreeRef};
 use parking_lot::Mutex;
 
 use crate::session::integration::BashVersion;
@@ -51,11 +50,39 @@ pub struct Host {
     pub shell: PathBuf,
     /// Where each folder is: here, or in a worktree's container.
     pub places: Places,
-    /// The login shell's environment, once it's read at the first terminal's start, or why it
-    /// couldn't be.
-    login: OnceLock<Result<Vec<(OsString, OsString)>, String>>,
+    /// The login shell's environment, once it's read at the first terminal's start; none when
+    /// it couldn't be, which is logged.
+    login: OnceLock<Option<Vec<(OsString, OsString)>>>,
     /// The version of each bash a terminal ran, asked once per path.
     bash: Mutex<HashMap<PathBuf, Option<BashVersion>>>,
+}
+
+/// What a terminal runs, as the host builds it from the program it's asked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Built {
+    /// Its program and arguments, none for the login shell.
+    pub command: Vec<String>,
+    /// The chat it runs, when it runs one.
+    pub chat: Option<CliChat>,
+    /// The process of its worktree's `.koyo/koyo.yml` it runs, when it runs one.
+    pub process: Option<String>,
+    /// What it runs, as a person reads it (`TerminalRecord::runs`).
+    pub runs: String,
+    /// The line typed into its login shell once it's at its prompt, when one is.
+    pub typed: Option<String>,
+}
+
+impl Built {
+    /// `record`, running this from now on.
+    pub fn onto(self, record: TerminalRecord) -> TerminalRecord {
+        TerminalRecord {
+            command: self.command,
+            chat: self.chat,
+            process: self.process,
+            runs: self.runs,
+            ..record
+        }
+    }
 }
 
 /// The folder whose place a terminal of `worktree` opened in `cwd` runs in, at every launch:
@@ -110,59 +137,106 @@ impl Host {
         }
     }
 
-    /// What a terminal at `place` named after its shell is called: `zsh`, `bash`, `fish`.
+    /// What a person reads of the shell a terminal at `place` runs: its file's name, `zsh`,
+    /// `bash`, `fish`.
     pub fn shell_name(&self, place: &Place) -> String {
         let shell = self.shell(place);
-        let file = (shell.file_name()).map(|name| name.to_string_lossy().into_owned());
-        file.as_deref()
-            .and_then(name_after)
-            .unwrap_or_else(|| "shell".to_owned())
+        (shell.file_name().unwrap_or(shell.as_os_str()))
+            .to_string_lossy()
+            .into_owned()
     }
 
-    /// The argv that runs `program` at `place` in `cwd`, empty for the login shell, and the chat
-    /// it runs, told where the daemon's containers are, which it may start the chat's CLI in. A line runs in the user's login shell here, and in the base's bash in a
-    /// container, whose helper starts it in a login shell already.
-    pub fn command(
-        &self,
-        program: Program,
-        place: &Place,
-        cwd: &Path,
-    ) -> (Vec<String>, Option<CliChat>) {
-        match program {
-            Program::Shell => (Vec::new(), None),
-            Program::Line(line) => {
-                let (shell, flags) = match place {
-                    Place::Here => (self.shell.to_string_lossy().into_owned(), "-lc"),
-                    Place::Container(_) => (CONTAINED_SHELL.to_owned(), "-c"),
-                };
-                (vec![shell, flags.to_owned(), line], None)
+    /// What runs `program` at `place` in `cwd`: its argv, empty for the login shell, told where
+    /// the daemon's containers are for a chat, which may start the chat's CLI in one, and what
+    /// it runs as a person reads it. A line, and a process's, runs in the user's login shell
+    /// here, and in the base's bash in a container, whose helper starts it in a login shell
+    /// already.
+    pub fn build(&self, program: Program, place: &Place, cwd: &Path) -> Built {
+        let runs = program.runs(&self.shell_name(place));
+        let line = |line: String| self.line_command(place, line);
+        let mut typed = None;
+        let (command, chat, process) = match program {
+            Program::Shell => (Vec::new(), None, None),
+            Program::Typed(said) => {
+                typed = Some(said);
+                (Vec::new(), None, None)
             }
+            Program::Line(said) => (line(said), None, None),
             Program::Argv { program, args } => {
                 let mut argv = vec![program];
                 argv.extend(args);
-                (argv, None)
+                (argv, None, None)
             }
             Program::Chat(chat) => {
                 let mut command = chat.command(&self.koyo, &self.data_dir, cwd);
                 command.extend(self.places.site().words());
-                (command, Some(chat))
+                (command, Some(chat), None)
             }
+            Program::Process {
+                process,
+                line: said,
+            } => (line(said), None, Some(process)),
+        };
+        Built {
+            command,
+            chat,
+            process,
+            runs,
+            typed,
         }
+    }
+
+    /// What runs the command line `line` at `place`: the user's login shell here, the base's
+    /// bash in a container, whose helper starts it in a login shell already.
+    fn line_command(&self, place: &Place, line: String) -> Vec<String> {
+        let (shell, flags) = match place {
+            Place::Here => (self.shell.to_string_lossy().into_owned(), "-lc"),
+            Place::Container(_) => (CONTAINED_SHELL.to_owned(), "-c"),
+        };
+        vec![shell, flags.to_owned(), line]
+    }
+
+    /// What `record` runs, as the program that runs it again: its chat; the login shell for no
+    /// command; the line of a command this host runs lines with at its place, its process's when
+    /// it runs one; else its program and arguments.
+    pub fn program_of(&self, record: &TerminalRecord) -> Program {
+        if let Some(chat) = &record.chat {
+            return Program::Chat(chat.clone());
+        }
+        let lines_with = self.line_command(&self.places.of(&record.runs_in), String::new());
+        let line = match record.command.as_slice() {
+            [shell, flags, line] if lines_with[..2] == [shell.clone(), flags.clone()] => {
+                Some(line.clone())
+            }
+            _ => None,
+        };
+        match (record.process.clone(), line) {
+            (Some(process), Some(line)) => Program::Process { process, line },
+            (None, Some(line)) => Program::Line(line),
+            (_, None) => Program::argv(record.command.clone()),
+        }
+    }
+
+    /// What `record` runs, as a person reads it ([`Program::runs`] of [`Host::program_of`]).
+    pub fn ran(&self, record: &TerminalRecord) -> String {
+        let shell = self.shell_name(&self.places.of(&record.runs_in));
+        self.program_of(record).runs(&shell)
     }
 
     /// What a terminal's program starts from: the login environment of the shell, read now the
     /// first time, or, when it couldn't be read, which is logged, the daemon's own.
     pub fn base_environment(&self) -> Vec<(OsString, OsString)> {
         let read = self.login.get_or_init(|| {
-            login::environment(&self.shell).inspect_err(|error| {
+            let read = login::environment(&self.shell).inspect_err(|error| {
                 log::warn!(
                     "the login shell's environment couldn't be read ({error}); terminals get the daemon's own"
                 );
-            })
+            });
+            read.ok()
         });
         match read {
-            Ok(environment) => environment.clone(),
-            Err(_) => std::env::vars_os().collect(),
+            Some(environment) => environment.clone(),
+            None => std::env::vars_os().collect(),
         }
     }
 
@@ -191,11 +265,6 @@ impl Host {
         })
     }
 
-    /// Why the login environment couldn't be read, once it was tried and couldn't.
-    pub fn environment_error(&self) -> Option<String> {
-        self.login.get()?.as_ref().err().cloned()
-    }
-
     /// The version of the bash at `path`, asked of it the first time; `None` when it couldn't
     /// say, which is logged.
     pub fn bash_version(&self, path: &Path) -> Option<BashVersion> {
@@ -215,17 +284,6 @@ impl Host {
         self.bash.lock().insert(path.to_owned(), version);
         version
     }
-}
-
-/// The first of `base`, then `base-2`, `base-3` and on, that `taken` doesn't have.
-pub fn free_name(base: &str, taken: &BTreeSet<String>) -> String {
-    if !taken.contains(base) {
-        return base.to_owned();
-    }
-    (2..=taken.len() + 1)
-        .map(|n| format!("{base}-{n}"))
-        .find(|name| !taken.contains(name))
-        .unwrap_or_else(|| base.to_owned())
 }
 
 #[cfg(test)]
@@ -266,51 +324,49 @@ pub(crate) mod tests {
         path
     }
 
-    #[test]
-    fn names_count_up_past_the_taken_ones() {
-        let taken = |names: &[&str]| -> BTreeSet<String> {
-            names.iter().map(|name| (*name).to_owned()).collect()
-        };
-        assert_eq!(free_name("zsh", &taken(&[])), "zsh");
-        assert_eq!(free_name("zsh", &taken(&["zsh"])), "zsh-2");
-        assert_eq!(
-            free_name("zsh", &taken(&["zsh", "zsh-2", "zsh-3"])),
-            "zsh-4"
-        );
-        assert_eq!(free_name("zsh", &taken(&["zsh-2"])), "zsh");
-    }
-
     /// A worktree's container's shell is the base's bash, whatever the server's own is, and a
-    /// chat's CLI is told where the daemon's containers are.
+    /// chat's CLI is told where the daemon's containers are; what each runs reads as a person
+    /// asked for it, the login shell as its name where it runs.
     #[test]
     fn the_host_builds_each_program_from_what_is_its_own() {
         let host = host("/usr/bin/zsh");
         let (here, contained) = (Path::new("/src/app"), Path::new("/work/web/src"));
         let (at_here, at_contained) = (host.places.of(here), host.places.of(contained));
-        assert_eq!(host.shell_name(&at_here), "zsh");
-        assert_eq!(host.shell_name(&at_contained), "bash");
-        assert_eq!(host.command(Program::Shell, &at_here, here), (Vec::new(), None));
-        let line = || Program::Line("pnpm dev".into());
+        let shell = host.build(Program::Shell, &at_here, here);
+        assert_eq!((shell.command.len(), shell.runs.as_str()), (0, "zsh"));
         assert_eq!(
-            host.command(line(), &at_here, here).0,
-            ["/usr/bin/zsh", "-lc", "pnpm dev"]
+            host.build(Program::Shell, &at_contained, contained).runs,
+            "bash"
         );
+        let line = || Program::Line("pnpm dev".into());
+        let built = host.build(line(), &at_here, here);
+        assert_eq!(built.command, ["/usr/bin/zsh", "-lc", "pnpm dev"]);
+        assert_eq!(built.runs, "pnpm dev");
         assert_eq!(
-            host.command(line(), &at_contained, contained).0,
+            host.build(line(), &at_contained, contained).command,
             ["/bin/bash", "-c", "pnpm dev"]
         );
+        let process = Program::Process {
+            process: "web".into(),
+            line: "pnpm dev".into(),
+        };
+        let built = host.build(process, &at_here, here);
+        assert_eq!(built.command, ["/usr/bin/zsh", "-lc", "pnpm dev"]);
+        assert_eq!((built.process.as_deref(), built.runs.as_str()), (Some("web"), "pnpm dev"));
         let argv = Program::Argv {
             program: "make".into(),
             args: vec!["test".into()],
         };
-        assert_eq!(host.command(argv, &at_here, here).0, ["make", "test"]);
+        let built = host.build(argv, &at_here, here);
+        assert_eq!((built.command.join(" "), built.runs), ("make test".into(), "make test".into()));
         let chat = CliChat {
             provider: "claude".into(),
             id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
         };
-        let (command, of) = host.command(Program::Chat(chat.clone()), &at_contained, contained);
+        let built = host.build(Program::Chat(chat.clone()), &at_contained, contained);
+        assert_eq!(built.runs, "claude");
         assert_eq!(
-            command,
+            built.command,
             [
                 "/Apps/Koyo/koyo",
                 "cli-chat",
@@ -329,15 +385,13 @@ pub(crate) mod tests {
                 "/home/koyo"
             ]
         );
-        assert_eq!(of, Some(chat));
+        assert_eq!(built.chat, Some(chat));
     }
 
     #[test]
-    fn a_failure_is_kept_and_leaves_the_daemons_own() {
+    fn a_failure_leaves_the_daemons_own() {
         let host = host(stub_shell("broken", "exit 1"));
-        assert_eq!(host.environment_error(), None, "not read yet");
         let base = host.base_environment();
-        assert!(host.environment_error().is_some());
         assert_eq!(base.len(), std::env::vars_os().count());
     }
 }

@@ -4,6 +4,7 @@ import Testing
 import UIKit
 
 @testable import KoyoKit
+@testable import KoyoPhone
 @testable import KoyoWire
 
 /// The grid a terminal view holds, the scale of a grid another device leads, what each key of
@@ -102,6 +103,37 @@ struct TerminalTests {
             ]
         )
         #expect(Arrow.up.press.act(held: .shift) == .key("shift+up"))
+    }
+
+    @Test @MainActor func aTerminalOpensWithTheKeyboardDownAndAMoveWithItUpCarriesIt() {
+        let input = TerminalInput()
+        let host = DeviceKey(hex: String(repeating: "01", count: 32))
+        let first = TerminalKey(host: host, terminal: "t1")
+        let second = TerminalKey(host: host, terminal: "t2")
+        input.activate(first)
+        #expect(input.focus == first)
+        #expect(!input.takesKeyboard(first), "a terminal opened takes the keys, not the keyboard")
+        input.showKeyboard()
+        input.activate(second)
+        #expect(input.takesKeyboard(second), "moved to with the keyboard up, it takes it")
+        input.putAway()
+        #expect(!input.takesKeyboard(second), "a screen that left gives nothing the keyboard")
+    }
+
+    @Test @MainActor func theKeyboardComesBackWithTheScreenOnlyIfItWasUpAsItLeft() {
+        let input = TerminalInput()
+        let terminal = TerminalKey(
+            host: DeviceKey(hex: String(repeating: "01", count: 32)),
+            terminal: "t1"
+        )
+        input.activate(terminal)
+        input.putAway()
+        input.bringBack()
+        #expect(!input.takesKeyboard(terminal), "down as the screen left, it stays down")
+        input.showKeyboard()
+        input.putAway()
+        input.bringBack()
+        #expect(input.takesKeyboard(terminal), "up as the screen left, it comes back up")
     }
 
     @Test @MainActor func theBarsModifiersAreHeldUntilTheNextKeyAndTappedAgainLetGo() {

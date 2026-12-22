@@ -12,14 +12,15 @@
 use gpui_kit::{
     AnyElement, App, BorderStyle, Bounds, ContentMask, Div, Hsla, IntoElement, ParentElement as _,
     PathBuilder, Pixels, Styled as _, Window, canvas, div, fill, linear_color_stop,
-    linear_gradient, point, px, quad, rgb, rgba, size, white,
+    linear_gradient, point, px, quad, size, white,
 };
+use koyo_themes::Ui;
 
 use super::Look;
 use crate::model::PaneKind;
 use crate::shell::Face;
 use crate::symbol::symbol;
-use crate::theme::gray;
+use crate::theme::{gray, solid, thin};
 
 /// The badge's size.
 pub(super) const WIDTH: f32 = 28.;
@@ -60,9 +61,9 @@ const CHAT_EDGE: Hsla = gray(0., 0.12);
 /// How strong the icon of what's neither a chat nor a terminal is, as a share of the text's.
 const ICON_STRENGTH: f32 = 0.75;
 
-/// The shades a terminal's badge is drawn in, in one appearance: the light at the top of its
-/// face and the face's own shade, its dark edge, the light inside that at its top, its middle
-/// and its bottom, and the prompt.
+/// The shades a terminal's badge is drawn in: the light at the top of its face and the face's own
+/// shade, its dark edge, the light inside that at its top, its middle and its bottom, and the
+/// prompt.
 #[derive(Clone, Copy)]
 pub(crate) struct Shades {
     top: Hsla,
@@ -73,27 +74,18 @@ pub(crate) struct Shades {
 }
 
 impl Shades {
-    /// The dark appearance's, the phone's own.
-    pub(super) fn dark() -> Shades {
+    /// The shades under the theme whose colours are `ui`, as the phone takes them
+    /// (`koyo-swift/KoyoKit/Sources/KoyoKit/Design/Palette.swift`): the card mixed toward the
+    /// text for the face and its lights, the rail for its edge, and the theme's green for the
+    /// prompt.
+    pub(super) fn of(ui: &Ui) -> Shades {
+        let toward = |amount: f32| solid(ui.card).blend(thin(ui.text, amount));
         Shades {
-            top: rgb(0x0053_5559).into(),
-            face: rgb(0x002B_2D32).into(),
-            edge: rgb(0x000F_1012).into(),
-            rim: [rgb(0x007A_7C80), rgb(0x0045_474C), rgb(0x003C_4043)].map(Into::into),
-            prompt: rgb(0x007F_E989).into(),
-        }
-    }
-
-    /// The light appearance's, the system's fills and separator as the phone takes them, and its
-    /// green.
-    pub(super) fn light() -> Shades {
-        let separator = rgba(0x3C3C_434A).into();
-        Shades {
-            top: rgba(0x7878_8029).into(),
-            face: rgba(0x7676_801F).into(),
-            edge: separator,
-            rim: [separator; 3],
-            prompt: rgb(0x0034_C759).into(),
+            top: toward(0.22),
+            face: toward(0.06),
+            edge: solid(ui.rail),
+            rim: [toward(0.36), toward(0.16), toward(0.11)],
+            prompt: solid(ui.added),
         }
     }
 }
@@ -111,7 +103,7 @@ enum Kind {
 /// several (`stacked`).
 pub(super) fn of(face: &Face, stacked: bool, look: Look) -> Div {
     match face.kind {
-        PaneKind::Terminal => badge(Kind::Terminal, None, stacked, look),
+        PaneKind::Terminal | PaneKind::TerminalGroup => badge(Kind::Terminal, None, stacked, look),
         PaneKind::Chat => badge(Kind::Chat, Some(face.glyph(HEIGHT * MARK)), stacked, look),
         PaneKind::Browser
         | PaneKind::Editor

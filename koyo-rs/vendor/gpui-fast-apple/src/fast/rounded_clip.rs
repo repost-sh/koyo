@@ -17,7 +17,7 @@ use objc2_metal::{
 };
 
 use crate::metal_renderer::{
-    ColourPass, InstanceBindings, InstanceBufferWriter, MetalRenderer, new_command_encoder_for_texture,
+    InstanceBindings, InstanceBufferWriter, MetalRenderer, new_command_encoder_for_texture,
     write_instances,
 };
 
@@ -279,26 +279,14 @@ fn encode(
                     renderer.draw_paths_from_intermediate(paths, writer, viewport, &encoder)?;
                 }
             }
-            PrimitiveBatch::Surfaces(range) => {
-                let device = renderer.device.clone();
-                let rebind = |encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>| {
-                    bind(encoder, clips, &device);
-                };
-                let pass = ColourPass {
-                    commands,
-                    target: texture,
-                    viewport,
-                    rebind: &rebind,
-                };
-                renderer.draw_surfaces(
-                    &scene.surfaces[range.clone()],
-                    range.start,
-                    bindings,
-                    &pass,
-                    &mut encoder,
-                    surface_textures,
-                )?;
-            }
+            PrimitiveBatch::Surfaces(range) => renderer.draw_surfaces(
+                &scene.surfaces[range.clone()],
+                range.start,
+                bindings,
+                viewport,
+                &encoder,
+                surface_textures,
+            )?,
             PrimitiveBatch::SubpixelSprites { .. } => unreachable!("Metal uses grayscale glyphs"),
         }
     }

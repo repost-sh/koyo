@@ -197,7 +197,7 @@ fn branch_row(
     };
     let row = row
         .debug_selector(move || format!("sidebar-branch-{project_index}-{branch_index}"))
-        .text_color(look.muted)
+        .text_color(look.p.muted)
         .on_click(cx.listener(move |this, _, _, cx| {
             let by = this.win;
             this.shared.update(cx, |shared, cx| {

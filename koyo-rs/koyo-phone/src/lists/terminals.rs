@@ -1,7 +1,12 @@
 //! The terminals of each host followed, each with what goes on in it (`docs/activity.md`): of one
 //! that runs a chat in its provider's own CLI, what the CLI last said to the host's agent host;
-//! of any other, whether it waits for the person. Listed again whenever one opens, closes or is
-//! renamed there, and handed on as one's status changes or a CLI says something new.
+//! of any other, whether it waits for the person. Listed as their keeper asks for them
+//! (`follows`), and kept from then on by what its daemon says of them, each event
+//! taken in when it's after what's kept of its terminal (`TerminalRecord::take_in`), those heard
+//! while a list is under way again once it lands. The home is made again as one opens or closes,
+//! or what it shows of one changes, its status or what it's called, or a CLI says something new;
+//! each host's with a revision that moves as they change (`answered`), which the home takes them
+//! by.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,35 +17,37 @@ use koyo_pool_api::DeviceId;
 use koyo_term_api::{Event, EventKind, Status, TerminalRecord, TerminalSummary};
 use parking_lot::Mutex;
 
+use crate::answered::Answered;
 use crate::error::PhoneError;
 use crate::shared::Shared;
 use crate::terminals;
-use crate::update::{ListedTerminal, Update};
+use crate::update::ListedTerminal;
 
 /// What each host last said of its terminals.
 #[derive(Default)]
 pub struct Terminals {
-    hosts: Mutex<HashMap<DeviceId, OnHost>>,
+    hosts: Mutex<OnHosts>,
 }
 
 #[derive(Default)]
-struct OnHost {
-    /// Its terminals, once they're followed.
-    followed: Option<Vec<TerminalSummary>>,
+struct OnHosts {
+    /// Each host's terminals, as last told, once they were.
+    listed: Answered<Vec<Arc<ListedTerminal>>>,
+    /// What else each host said of them.
+    said: HashMap<DeviceId, Said>,
+}
+
+/// What a host said of its terminals beside the list of them.
+#[derive(Default)]
+struct Said {
+    /// What its daemon said while a list is under way, taken in again once it lands; none while
+    /// none is.
+    since: Option<Vec<Event>>,
     /// What the chats in their provider's own CLI last said, by the chat's id.
     cli: HashMap<String, CliChatSummary>,
 }
 
-impl OnHost {
-    /// Its terminals as they're handed on, once they're followed.
-    fn listed(&self) -> Option<Vec<ListedTerminal>> {
-        let listed = |summary: &TerminalSummary| ListedTerminal {
-            activity: self.activity(&summary.record),
-            summary: summary.clone(),
-        };
-        Some(self.followed.as_ref()?.iter().map(listed).collect())
-    }
-
+impl Said {
     /// What goes on in `terminal`. The daemon can only guess at what a CLI does, so a chat's
     /// terminal says what its CLI does, for as long as it runs.
     fn activity(&self, terminal: &TerminalRecord) -> Activity {
@@ -52,111 +59,160 @@ impl OnHost {
         }
     }
 
-    /// Takes in the status `event` says its terminal has now; whether that changed it.
-    fn took_status(&mut self, event: &Event) -> bool {
-        let EventKind::Status { status, reason, .. } = &event.kind else {
-            return false;
-        };
-        let record = (self.followed.iter_mut().flatten())
-            .map(|terminal| &mut terminal.record)
-            .find(|record| record.handle == event.handle);
-        let Some(record) = record else {
-            return false;
-        };
-        if (record.status, &record.status_reason) == (*status, reason) {
-            return false;
+    /// `summary` as it's listed.
+    fn listed(&self, summary: TerminalSummary) -> Arc<ListedTerminal> {
+        let activity = self.activity(&summary.record);
+        Arc::new(ListedTerminal::new(summary, activity))
+    }
+
+    /// Takes in what `event` says of its terminal among `terminals`, when it's after what's kept
+    /// of it: one opened is kept, one closed let go: whether that changed what the home shows.
+    fn took(&self, terminals: &mut Vec<Arc<ListedTerminal>>, event: &Event) -> bool {
+        let at = (terminals.iter())
+            .position(|terminal| terminal.summary.record.handle == event.handle);
+        match (&event.kind, at) {
+            (EventKind::Opened { terminal }, None) => {
+                terminals.push(self.listed(TerminalSummary {
+                    record: (**terminal).clone(),
+                    preview: String::new(),
+                }));
+                true
+            }
+            (_, None) => false,
+            (EventKind::Closed, Some(at))
+                if event.version > terminals[at].summary.record.version =>
+            {
+                terminals.remove(at);
+                true
+            }
+            (_, Some(at)) => {
+                let mut summary = terminals[at].summary.clone();
+                if !summary.record.take_in(event) {
+                    return false;
+                }
+                let told = self.listed(summary);
+                let changed = shown(&told) != shown(&terminals[at]);
+                terminals[at] = told;
+                changed
+            }
         }
-        record.status = *status;
-        reason.clone_into(&mut record.status_reason);
-        true
+    }
+}
+
+/// What the home shows of `terminal`: what it's called, and its status and why.
+fn shown(terminal: &ListedTerminal) -> (&str, Status, &str) {
+    let record = &terminal.summary.record;
+    (&terminal.title, record.status, &record.status_reason)
+}
+
+impl OnHosts {
+    /// A list of `host`'s terminals is asked for.
+    fn asking(&mut self, host: DeviceId) {
+        self.said.entry(host).or_default().since = Some(Vec::new());
+    }
+
+    /// The list of `host`'s terminals asked for landed, `listed` when it was answered: what was
+    /// heard since it was asked is taken in after it. Whether that changed what's listed.
+    fn landed(&mut self, host: DeviceId, listed: Option<Vec<TerminalSummary>>) -> bool {
+        let said = self.said.entry(host).or_default();
+        let since = said.since.take().unwrap_or_default();
+        let Some(listed) = listed else {
+            return false;
+        };
+        let mut terminals = listed.into_iter().map(|summary| said.listed(summary)).collect();
+        for event in &since {
+            said.took(&mut terminals, event);
+        }
+        self.listed.set(host, terminals)
+    }
+
+    /// Takes in what `host`'s daemon said of a terminal, kept too while a list is under way:
+    /// whether that changed what the home shows.
+    fn heard(&mut self, host: DeviceId, event: &Event) -> bool {
+        let said = self.said.entry(host).or_default();
+        if let Some(since) = &mut said.since {
+            since.push(event.clone());
+        }
+        self.listed.change(&host, |terminals| said.took(terminals, event))
+    }
+
+    /// Changes what the chats in their provider's own CLI on `host` last said as `change` does:
+    /// whether that changed what goes on in a terminal of one.
+    fn cli_said(
+        &mut self,
+        host: DeviceId,
+        change: impl FnOnce(&mut HashMap<String, CliChatSummary>),
+    ) -> bool {
+        let said = self.said.entry(host).or_default();
+        change(&mut said.cli);
+        self.listed.change(&host, |terminals| {
+            let mut changed = false;
+            for terminal in terminals {
+                let activity = said.activity(&terminal.summary.record);
+                if terminal.activity != activity {
+                    Arc::make_mut(terminal).activity = activity;
+                    changed = true;
+                }
+            }
+            changed
+        })
     }
 }
 
 impl Terminals {
     /// Forgets `host`'s terminals: it was removed.
     pub fn forget(&self, host: &DeviceId) {
-        self.hosts.lock().remove(host);
-    }
-
-    fn follows(&self, host: &DeviceId) -> bool {
-        (self.hosts.lock().get(host)).is_some_and(|on_host| on_host.followed.is_some())
+        let mut on_hosts = self.hosts.lock();
+        on_hosts.listed.remove(host);
+        on_hosts.said.remove(host);
     }
 }
 
-/// Changes what's kept of `host`'s terminals, and hands them on if `change` says they changed and
-/// they're followed.
-fn change(shared: &Shared, host: DeviceId, change: impl FnOnce(&mut OnHost) -> bool) {
-    let mut hosts = shared.lists.terminals.hosts.lock();
-    let on_host = hosts.entry(host).or_default();
-    if change(on_host)
-        && let Some(terminals) = on_host.listed()
-    {
-        shared.feed.update(Update::Terminals { host, terminals });
+/// Changes what's kept of the hosts' terminals as `change` does, which says whether it changed
+/// what's listed, and makes the home again when it did.
+fn change(shared: &Shared, change: impl FnOnce(&mut OnHosts) -> bool) {
+    if change(&mut shared.lists.terminals.hosts.lock()) {
+        shared.feed.changed();
     }
 }
 
-/// `host`'s terminals, followed from now on.
-pub fn follow(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<ListedTerminal>, PhoneError> {
-    let listed = terminals::list(shared, host)?;
-    let mut hosts = shared.lists.terminals.hosts.lock();
-    let on_host = hosts.entry(host).or_default();
-    on_host.followed = Some(listed);
-    Ok(on_host.listed().unwrap_or_default())
+/// Asks for `host`'s terminals as they are now, and makes the home again.
+pub fn list(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
+    shared.lists.terminals.hosts.lock().asking(host);
+    let listed = terminals::list(shared, host);
+    let landed = listed.as_ref().ok().cloned();
+    change(shared, |on_hosts| on_hosts.landed(host, landed));
+    listed.map(drop)
 }
 
-/// Whether a terminal event changes which terminals a list shows, or what they're called.
-/// Terminal window title changes (`EventKind::Title`) are ignored so CLI spinner ticks never
-/// trigger relist RPCs or redundant list updates.
-fn lists_change(event: &EventKind) -> bool {
-    matches!(
-        event,
-        EventKind::Opened { .. } | EventKind::Closed | EventKind::Renamed { .. }
-    )
+/// Takes `host`'s terminals as last told, each with what goes on in it, into `taken`, the home's,
+/// where they changed since: whether they did.
+pub fn take(
+    shared: &Shared,
+    host: DeviceId,
+    taken: &mut Answered<Vec<Arc<ListedTerminal>>>,
+) -> bool {
+    taken.take(&shared.lists.terminals.hosts.lock().listed, host)
 }
 
-/// Takes in what `host`'s terminal daemon says of a terminal: the terminals are listed again when
-/// the list changed, and handed on when one's status did.
-pub fn heard(shared: &Arc<Shared>, host: DeviceId, event: &Event) {
-    if lists_change(&event.kind) {
-        relist(shared, host);
-    } else {
-        change(shared, host, |on_host| on_host.took_status(event));
-    }
+/// Takes in what `host`'s terminal daemon says of a terminal, handed on when it changed what the
+/// home shows of them.
+pub fn heard(shared: &Shared, host: DeviceId, event: &Event) {
+    change(shared, |on_hosts| on_hosts.heard(host, event));
 }
 
-/// Lists `host`'s terminals again and hands them on, if they're followed.
-pub fn relist(shared: &Arc<Shared>, host: DeviceId) {
-    if !shared.lists.terminals.follows(&host) {
-        return;
-    }
-    match terminals::list(shared, host) {
-        Ok(listed) => change(shared, host, |on_host| {
-            on_host.followed = Some(listed);
-            true
-        }),
-        Err(error) => log::debug!("couldn't list {host}'s terminals again: {error}"),
-    }
-}
 
 /// A chat in its provider's own CLI on `host` says `summary` of itself.
 pub fn cli_said(shared: &Shared, host: DeviceId, summary: CliChatSummary) {
-    change(shared, host, |on_host| {
-        if on_host.cli.get(&summary.chat.0) == Some(&summary) {
-            return false;
-        }
-        on_host.cli.insert(summary.chat.0.clone(), summary);
-        true
+    change(shared, |on_hosts| {
+        on_hosts.cli_said(host, |cli| drop(cli.insert(summary.chat.0.clone(), summary)))
     });
 }
 
 /// `host`'s agent host can't be heard any more: what its CLIs said is forgotten, and told again
 /// once its chats are watched again.
 pub fn cli_unheard(shared: &Shared, host: DeviceId) {
-    change(shared, host, |on_host| {
-        let said = !on_host.cli.is_empty();
-        on_host.cli.clear();
-        said
-    });
+    change(shared, |on_hosts| on_hosts.cli_said(host, HashMap::clear));
 }
 
 #[cfg(test)]

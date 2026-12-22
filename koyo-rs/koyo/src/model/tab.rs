@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::Pane;
+use super::{Pane, TermRef};
 
 /// How a split lays its two sides out. The window's file keeps it by these names
 /// (`shell/kept/shape.rs`).
@@ -199,9 +199,15 @@ impl Tab {
             .unwrap_or(0)
     }
 
-    /// Whether a pane of it shows terminal `id`.
-    pub fn shows_terminal(&self, id: u64) -> bool {
-        self.any_pane(&|pane| pane.terminal() == Some(id))
+    /// Whether a pane of it holds `terminal`, shown or not.
+    pub fn holds_terminal(&self, terminal: &TermRef) -> bool {
+        self.any_pane(&|pane| pane.holds_terminal(terminal))
+    }
+
+    /// Whether a pane of it draws `terminal` now: holds it, and shows it rather than another of
+    /// its terminal group's.
+    pub fn draws_terminal(&self, terminal: &TermRef) -> bool {
+        self.any_pane(&|pane| pane.drawn_terminal() == Some(terminal))
     }
 
     pub fn has_pane(&self, id: u64) -> bool {
@@ -343,7 +349,7 @@ mod tests {
     use crate::model::{Pane, NewPane};
 
     fn single() -> (Tab, u64) {
-        let pane = Pane::new(NewPane::Chat);
+        let pane = Pane::new(NewPane::Chat).unwrap();
         let id = pane.id;
         (Tab::Single(pane), id)
     }

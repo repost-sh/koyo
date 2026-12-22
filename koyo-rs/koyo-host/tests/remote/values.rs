@@ -27,11 +27,11 @@ fn at_the_screen_the_jobs_loaded_over_ssh_are_taken_over_and_the_terminals_outli
 
     alpha.manager.at_the_screen(true);
     let terminals = alpha.daemons.terminals();
-    open(&terminals, "build", &alpha.home());
+    let build = open(&terminals, &alpha.home());
     assert_eq!(alpha.access().take_over(lent()), Ok(true));
     let moved = alpha.manager.ran();
     assert_eq!(bootstraps(&moved, "gui/501"), 4, "{moved:?}");
-    assert_eq!(running(&terminals), ["build"], "the terminal outlived the move");
+    assert_eq!(running(&terminals), [build], "the terminal outlived the move");
     assert_eq!(alpha.registered(), 4);
     assert_eq!(alpha.access().take_over(lent()), Ok(false));
     assert_eq!(alpha.said(&["on"]), format!("On at {}.\n", alpha.address()));

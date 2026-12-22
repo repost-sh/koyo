@@ -29,29 +29,131 @@ enum Given {
     /// The pool of seven devices in every state.
     static func pool() throws -> Update { try read(Update.self, "state-every") }
 
-    /// A phone in the pool of the scratch host, koyo-macbook, with its projects, its chat and its
-    /// terminal listed.
+    /// A phone in the pool of the scratch host, koyo-macbook, with the home the core made of it:
+    /// its projects in the one space, a chat and a terminal open in the main checkout of `koyo`,
+    /// and each worktree's sessions standing alone, as the core lists them while the Mac's app
+    /// doesn't run.
     static func home() throws -> [Update] {
-        let host = try macbook()
-        guard case .threads(let threads) = try answer("answer-threads"),
-            case .terminals(let terminals) = try answer("answer-terminals")
-        else { throw Unexpected(file: "answer-threads or answer-terminals") }
-        return [
-            try read(Update.self, "state-member"),
-            try read(Update.self, "update-projects"),
-            .threads(host: host, threads: threads),
-            .terminals(host: host, terminals: terminals),
-        ]
+        [try member(), .home(try listed()), try accounts(claudes)]
+    }
+
+    /// The scratch host's accounts, `listed`.
+    static func accounts(_ listed: [Account]) throws -> Update {
+        .accounts(host: try macbook(), accounts: listed)
+    }
+
+    /// Two accounts of Claude's, the first in use, its week nearly used and its 5 hours over the
+    /// line; and a Google profile in use.
+    static let claudes = [
+        account(
+            "ana@example.com",
+            of: .claude,
+            inUse: true,
+            using: [("7 days", 78, 79.5), ("5 hours", 93, 2.2), ("Fable 5.2", 31, 79.5)]
+        ),
+        account("bob@example.com", of: .claude, inUse: false, using: [("7 days", 12, 130.5)]),
+    ]
+    static let google = account(
+        "ana@example.com",
+        of: .antigravity,
+        inUse: true,
+        plan: "Google AI Pro",
+        using: [("7 days", 18, 50.5)]
+    )
+
+    /// An account read four and a half minutes ago, each of its windows by its name, the percent
+    /// used and the hours until it resets.
+    private static func account(
+        _ name: String,
+        of provider: Provider,
+        inUse: Bool,
+        plan: String? = nil,
+        using windows: [(String, Double, Double)]
+    ) -> Account {
+        let after = { (seconds: Double) in
+            UInt64((Date.now.timeIntervalSince1970 + seconds) * 1000)
+        }
+        return Account(
+            id: name,
+            provider: provider,
+            name: name,
+            inUse: inUse,
+            plan: plan,
+            windows: windows.map { name, percent, hours in
+                Account.Window(name: name, percent: percent, resetsAt: after(hours * 3600))
+            },
+            readAt: after(-270)
+        )
+    }
+
+    /// The pool of the scratch host, koyo-macbook, as this phone joined it.
+    static func member() throws -> Update {
+        try read(Update.self, "state-member")
+    }
+
+    /// The home the core made of the scratch host (`home`).
+    static func listed() throws -> Home {
+        guard case .home(let home) = try read(Update.self, "update-home") else {
+            throw Unexpected(file: "update-home")
+        }
+        return home
+    }
+
+    /// The projects of `home`, in its order.
+    static func projects(of home: Home) -> [Project] {
+        home.spaces.flatMap(\.projects).map(\.project)
+    }
+
+    /// `home` with the rows of each worktree as `rows` gives them, of its id and its rows.
+    static func rearranged(
+        _ home: Home,
+        _ rows: (String, [HomeRow]) -> [HomeRow]
+    ) -> Home {
+        Home(
+            spaces: home.spaces.map { space in
+                HomeSpace(
+                    id: space.id,
+                    name: space.name,
+                    shown: space.shown,
+                    projects: space.projects.map { project in
+                        HomeProject(
+                            key: project.key,
+                            name: project.name,
+                            worktrees: project.worktrees.map {
+                                HomeWorktree(
+                                    worktree: $0.worktree,
+                                    rows: rows($0.worktree.id, $0.rows),
+                                    untold: $0.untold
+                                )
+                            }
+                        )
+                    }
+                )
+            },
+            hosts: home.hosts
+        )
+    }
+
+    /// The first chat `home` lists, and the first terminal, with the host they're on.
+    static func sessions(of home: Home) throws -> (DeviceKey, ThreadSummary, TerminalSummary) {
+        let chat = home.sessions.lazy.compactMap { session -> (DeviceKey, ThreadSummary)? in
+            if case .chat(let host, let thread) = session { (host, thread) } else { nil }
+        }.first
+        let terminal = home.sessions.lazy.compactMap { session -> TerminalSummary? in
+            if case .terminal(_, let listed) = session { listed } else { nil }
+        }.first
+        guard let chat, let terminal else { throw Unexpected(file: "update-home") }
+        return (chat.0, chat.1, terminal)
     }
 
     /// The pool as the phone says it while it calls the scratch host again, its gateway gone.
     static func reconnecting() throws -> Update { try read(Update.self, "state-reconnecting") }
 
-    /// The scratch host, as its projects' worktrees name it.
+    /// The scratch host, as its home's worktrees name it.
     static func macbook() throws -> DeviceKey {
-        guard case .projects(let projects) = try read(Update.self, "update-projects"),
-            let host = projects.first?.worktrees.first?.host
-        else { throw Unexpected(file: "update-projects") }
+        guard let host = try listed().worktrees.first?.worktree.host else {
+            throw Unexpected(file: "update-home")
+        }
         return host
     }
 

@@ -152,7 +152,7 @@ impl Render for Surface {
         };
         div()
             .size_full()
-            .bg(p.floating())
+            .bg(p.card)
             .text_color(p.text)
             .child(content)
             .with_animation(

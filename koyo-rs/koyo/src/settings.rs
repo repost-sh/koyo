@@ -14,7 +14,6 @@ mod accounts;
 mod actions;
 mod carry;
 mod chat_activity;
-mod chat_backdrop;
 mod chat_cli;
 mod chat_details;
 mod chat_mode;
@@ -31,13 +30,13 @@ mod migration;
 mod picks;
 mod placement;
 mod project_scripts;
+mod terminals;
 mod themes;
 #[cfg(target_os = "macos")]
 mod watch;
 
 pub use accounts::AccountSettings;
 pub use chat_activity::{ChatActivity, SetChatActivity};
-pub use chat_backdrop::{ChatBackdrop, Quality, Surface};
 pub use chat_cli::{
     ChatCli, ClearCliArguments, CliText, Harness, RemoveCliArgument, ResetChatCli, SetChatHarness,
     SetUpCli, add_cli_arguments, cli_effort_label, cli_effort_menu, cli_mode_label,
@@ -67,6 +66,7 @@ pub use placement::SetAddressBar;
 pub use placement::{AddressBar, SetTabs, Tabs};
 pub(crate) use migration::objects_within;
 pub use project_scripts::{ProjectScript, ProjectScripts};
+pub use terminals::{ListSide, SetTerminalListSide, TerminalCleanUp};
 pub use themes::{PickTheme, Themes, theme_menu};
 
 use crate::blocking::{self, Blocking};
@@ -97,21 +97,13 @@ pub enum BranchPrefix {
 pub struct Settings {
     /// Whether the window follows the system's appearance or keeps to the light or the dark.
     pub appearance: ThemePreference,
-    /// The colour theme of each appearance, and how much of the window's blur shows through.
+    /// The colour theme of each appearance.
     pub themes: Themes,
     /// What text is in, and how big a chat's is.
     pub fonts: Fonts,
-    /// How long a tab shown in another's place, or a page coming back, takes to come into
-    /// focus from blurred, in milliseconds (`docs/layout.md`, Coming into focus). Read through
-    /// [`Settings::focus_fade`].
+    /// How long a page coming back fades in over the picture it last showed, in milliseconds
+    /// (`browser/stand_in.rs`). Read through [`Settings::focus_fade`].
     pub focus_fade_ms: u64,
-    /// How blurred a tab shown in another's place is at first, in points: how far the renderer
-    /// spreads each colour (a standard deviation), which eases to nothing over `focus_fade_ms`
-    /// (`theme::into_focus::paint`).
-    pub focus_blur_pt: f32,
-    /// Whether what the window shows anew comes into focus from blurred: with it off, it's
-    /// sharp at once ([`Settings::focus_fade`]). On unless turned off.
-    pub blur_transitions: bool,
     /// Where every tab is.
     pub tabs: Tabs,
     /// Where the address of the page shown is, with back, forward and reload.
@@ -155,8 +147,6 @@ pub struct Settings {
     pub floating_prompts: bool,
     /// What the composer's edge does while the agent or a subagent works.
     pub chat_activity: ChatActivity,
-    /// The wallpaper behind a chat (`docs/chat-backdrop.md`).
-    pub chat_backdrop: ChatBackdrop,
     /// The commands a person keeps for each project.
     pub project_scripts: ProjectScripts,
     /// How hard the agent works in a chat not set to anything else, as far as its model can.
@@ -205,6 +195,10 @@ pub struct Settings {
     pub fullscreen_fills_screen: bool,
     /// What quitting does with the terminals still running.
     pub on_quit: crate::quitting::OnQuit,
+    /// The side of a worktree's terminal group its list of terminals sits on.
+    pub terminal_list_side: ListSide,
+    /// Whether a terminal whose program ended is cleaned up, and how long after.
+    pub terminal_clean_up: TerminalCleanUp,
     /// Whether agents have a desktop of their own to drive apps on (`docs/agent-desktop.md`):
     /// on, Koyo keeps one more desktop in Mission Control while it runs. Only the person
     /// changes it, in Settings.
@@ -254,8 +248,6 @@ impl Default for Settings {
             themes: Themes::default(),
             fonts: Fonts::default(),
             focus_fade_ms: 300,
-            focus_blur_pt: 8.,
-            blur_transitions: true,
             tabs: Tabs::default(),
             address_bar: AddressBar::default(),
             sidebar_width: theme::SIDEBAR_WIDTH,
@@ -276,7 +268,6 @@ impl Default for Settings {
             chat_width: ChatWidth::default(),
             floating_prompts: true,
             chat_activity: ChatActivity::default(),
-            chat_backdrop: ChatBackdrop::default(),
             project_scripts: ProjectScripts::default(),
             chat_effort: koyo_agent::model::Effort::Xhigh,
             chat_mode: None,
@@ -298,6 +289,8 @@ impl Default for Settings {
             downloads_dir: None,
             fullscreen_fills_screen: true,
             on_quit: crate::quitting::OnQuit::default(),
+            terminal_list_side: ListSide::default(),
+            terminal_clean_up: TerminalCleanUp::default(),
             agent_desktop: false,
             simulators_at_once: 2,
             external_control: crate::control::Policy::default(),

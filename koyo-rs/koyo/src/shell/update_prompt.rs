@@ -113,7 +113,7 @@ impl Prompt {
     }
 
     /// The card: a band with what it's about over a button that does what the prompt does, all
-    /// there is to say under the pointer, on a frosted card as wide as the sidebar.
+    /// there is to say under the pointer, on a card as wide as the sidebar.
     fn card(self, p: Palette) -> AnyElement {
         let said = self.said.clone();
         let band = div()
@@ -139,10 +139,11 @@ impl Prompt {
             .flex()
             .flex_col()
             .overflow_hidden()
+            .rounded(px(CARD_ROUNDED))
             .text_sm()
             .font_weight(FontWeight::MEDIUM)
             .tooltip(move |window, cx| Tooltip::new(said.clone()).build(window, cx));
-        theme::frosted::card(card, px(CARD_ROUNDED), p)
+        theme::card::floating(card, p)
             .child(band)
             .child(div().p(px(CARD_PADDING)).child(self.act(button, p)))
             .into_any_element()

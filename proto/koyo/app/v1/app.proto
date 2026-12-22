@@ -22,25 +22,21 @@ service AppService {
   // The window's status now, as `GetAppStatus` answers it, then again each time it changes, until
   // the client lets go or its session ends.
   rpc FollowAppStatus(FollowAppStatusRequest) returns (stream FollowAppStatusResponse);
-  // Brings Koyo's window forward, opening it when it's closed.
-  rpc FocusApp(FocusAppRequest) returns (FocusAppResponse);
-  // Opens or closes the sidebar, the bottom panel and the selected worktree's Environment panel.
-  rpc SetLayout(SetLayoutRequest) returns (SetLayoutResponse);
-  // Shows Settings in the window, on a page. It only shows them: `SetSettings` changes them.
-  rpc OpenSettings(OpenSettingsRequest) returns (OpenSettingsResponse);
-  // Leaves Settings for the workspace.
-  rpc CloseSettings(CloseSettingsRequest) returns (CloseSettingsResponse);
   // What clients did in Koyo lately, newest first: every changing call, refused or not, with what
   // it did or why it failed, and every time the person was asked to allow a client or confirm a
   // destructive call, with their answer. The app keeps the latest 200 while it runs; reads aren't
   // kept.
   rpc ListActivity(ListActivityRequest) returns (ListActivityResponse);
-  // The Claude accounts Koyo shows (Settings → Accounts), and each one's usage as a chat last
-  // reported it. Switching, adding and removing accounts are the person's.
-  rpc ListClaudeAccounts(ListClaudeAccountsRequest) returns (ListClaudeAccountsResponse);
-  // The Google Antigravity profiles Koyo shows (Settings → Accounts), and each one's quota as
-  // last read. Switching and adding them are the person's.
-  rpc ListGoogleAccounts(ListGoogleAccountsRequest) returns (ListGoogleAccountsResponse);
+  // The accounts Koyo shows (Settings → Accounts), Claude's and Google Antigravity's, and each
+  // one's usage as last read. Switching, adding and removing them are the person's.
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  // The accounts now, each with the id `PickAccount` takes, then again each time one changes, until
+  // the client lets go or its session ends.
+  rpc FollowAccounts(FollowAccountsRequest) returns (stream FollowAccountsResponse);
+  // Makes an account the one its provider's chats run as, as the person picks it in the window: a
+  // Claude account for every device of the pool. Answered once it's taken. Only the person on a
+  // device of the pool may: an agent or another client is refused as `SCOPE_DENIED`.
+  rpc PickAccount(PickAccountRequest) returns (PickAccountResponse);
 }
 
 // Who opens a session, as the client says: the app checks that a chat or a terminal it names
@@ -169,38 +165,6 @@ message McpServer {
   string url = 2;
 }
 
-// Bring the window forward.
-message FocusAppRequest {}
-
-// The window brought forward.
-message FocusAppResponse {
-  // The window's status after.
-  AppStatus status = 1;
-}
-
-// Open or close the window's panels. A panel not named stays as it is.
-message SetLayoutRequest {
-  // Open (true) or close (false) the sidebar.
-  optional bool sidebar = 1;
-  // Open (true) or close (false) the bottom panel.
-  optional bool bottom_panel = 2;
-  // Open (true) or close (false) the selected worktree's Environment panel, which a worktree in
-  // Cloud setting its project's environment up has, each its own.
-  optional bool environment_panel = 3;
-}
-
-// The panels after the change.
-message SetLayoutResponse {
-  // Which are open.
-  Panels panels = 1;
-}
-
-// Show Settings.
-message OpenSettingsRequest {
-  // The page; when not said, the one shown last, else the general one.
-  SettingsPage page = 1;
-}
-
 // A page of Settings.
 enum SettingsPage {
   // Not said.
@@ -229,21 +193,8 @@ enum SettingsPage {
   SETTINGS_PAGE_REMOTE_ACCESS = 11;
   // Acknowledgements: whose work Koyo's themes are, and under what licence.
   SETTINGS_PAGE_ACKNOWLEDGEMENTS = 12;
-}
-
-// Settings shown.
-message OpenSettingsResponse {
-  // The window's status after.
-  AppStatus status = 1;
-}
-
-// Leave Settings.
-message CloseSettingsRequest {}
-
-// Settings left.
-message CloseSettingsResponse {
-  // The window's status after.
-  AppStatus status = 1;
+  // Terminal: a worktree's terminal group's list, and the clean-up of ended terminals.
+  SETTINGS_PAGE_TERMINAL = 13;
 }
 
 // Read what clients did lately.
@@ -342,31 +293,6 @@ enum Decision {
   DECISION_TIMED_OUT = 3;
 }
 
-// Read the Claude accounts.
-message ListClaudeAccountsRequest {}
-
-// The Claude accounts Koyo shows.
-message ListClaudeAccountsResponse {
-  // The accounts.
-  repeated ClaudeAccount accounts = 1;
-}
-
-// A Claude account Koyo shows.
-message ClaudeAccount {
-  // Its email.
-  string email = 1;
-  // Whether it's the account in use, which every device's chats and terminals run as.
-  bool in_use = 2;
-  // An estimate of when its token runs out, in milliseconds since the epoch: a year after it was
-  // added, as Koyo can't read a token's real expiry; 0 when Koyo can't tell.
-  uint64 token_expires_at_ms = 3;
-  // Its usage: the 7 days first, then the 5 hours when reported, then each limit of some models
-  // alone, as last read.
-  repeated UsageWindow windows = 4;
-  // When its usage was last read, in milliseconds since the epoch; 0 when never.
-  uint64 read_at_ms = 5;
-}
-
 // One window of an account's usage.
 message UsageWindow {
   reserved 4;
@@ -381,33 +307,69 @@ message UsageWindow {
   uint64 resets_at_ms = 3;
 }
 
-// Read the Google Antigravity profiles.
-message ListGoogleAccountsRequest {}
+// Read the accounts.
+message ListAccountsRequest {}
 
-// The Google Antigravity profiles Koyo keeps, and what's known of their quota.
-message ListGoogleAccountsResponse {
-  // Whether Koyo's passive quota tracking through `agy`'s status line is on.
-  bool tracking = 1;
-  // The profiles.
-  repeated GoogleAccount accounts = 2;
-  // Why quota windows may be empty; empty when there's nothing to explain.
-  string note = 3;
+// The accounts Koyo shows.
+message ListAccountsResponse {
+  // The accounts, Claude's first.
+  repeated Account accounts = 1;
 }
 
-// A Google Antigravity profile Koyo keeps.
-message GoogleAccount {
-  // The profile's id: `system` for the one in `~/.gemini`, else an isolated profile's.
-  string id = 1;
-  // Its email when known, else the profile's own label.
-  string label = 2;
-  // Its email; empty when not known.
-  string email = 3;
-  // Its subscription tier as `agy` reports it; empty when not known.
+// Whose an account is.
+enum AccountProvider {
+  // Not said.
+  ACCOUNT_PROVIDER_UNSPECIFIED = 0;
+  // Claude.
+  ACCOUNT_PROVIDER_CLAUDE = 1;
+  // Google Antigravity.
+  ACCOUNT_PROVIDER_ANTIGRAVITY = 2;
+}
+
+// An account Koyo shows.
+message Account {
+  // Whose it is.
+  AccountProvider provider = 1;
+  // Its email, or its profile's label when that's not known.
+  string name = 2;
+  // Whether it's the one its provider's chats run as.
+  bool in_use = 3;
+  // Its subscription, where its provider says; empty when not known.
   string plan = 4;
-  // Whether it's the profile Antigravity chats run as.
-  bool active = 5;
-  // Its quota windows, as last read.
+  // An estimate of when its token runs out, in milliseconds since the epoch: a year after it was
+  // added, as Koyo can't read a token's real expiry; 0 when Koyo can't tell.
+  uint64 token_expires_at_ms = 5;
+  // Its usage as last read: the 7 days first, then the 5 hours, then each limit of some models
+  // alone; none until it's read.
   repeated UsageWindow windows = 6;
-  // When its quota was last read, in milliseconds since the epoch; 0 when never.
+  // When its usage was last read, in milliseconds since the epoch; 0 when never.
   uint64 read_at_ms = 7;
 }
+
+// Follow the accounts.
+message FollowAccountsRequest {}
+
+// The accounts as they are now.
+message FollowAccountsResponse {
+  // The accounts, Claude's first.
+  repeated PickableAccount accounts = 1;
+}
+
+// An account the person may pick.
+message PickableAccount {
+  // What `PickAccount` names it by among its provider's.
+  string id = 1;
+  // The account.
+  Account account = 2;
+}
+
+// Make an account the one in use.
+message PickAccountRequest {
+  // Whose it is.
+  AccountProvider provider = 1;
+  // Its id, as `FollowAccounts` said it.
+  string id = 2;
+}
+
+// The account is the one in use.
+message PickAccountResponse {}

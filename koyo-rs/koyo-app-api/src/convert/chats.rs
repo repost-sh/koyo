@@ -294,7 +294,7 @@ impl TryFrom<ChatCreateInput> for pb::CreateChatRequest {
             mode: number::<_, pb::ChatMode>(value.mode),
             fast: value.fast.unwrap_or_default(),
             plan: value.plan.unwrap_or_default(),
-            select: value.select,
+            select: Some(value.select),
         })
     }
 }
@@ -312,7 +312,7 @@ impl TryFrom<pb::CreateChatRequest> for ChatCreateInput {
             mode: chosen::<pb::ChatMode, _>(value.mode, "a mode")?,
             fast: given(value.fast),
             plan: given(value.plan),
-            select: value.select,
+            select: value.select.unwrap_or_default(),
         })
     }
 }

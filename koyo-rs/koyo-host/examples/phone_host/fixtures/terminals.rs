@@ -1,14 +1,13 @@
-//! A terminal through the phone (`phone_host fixtures`): opened, listed, attached, typed into,
-//! styled, seen by a second phone, and closed; each screen kept packed beside the core's own
-//! reading of it (`packed::unpack`).
+//! A terminal through the phone (`phone_host fixtures`), opened as the home is captured (`home`):
+//! attached, typed into, styled, seen by a second phone, and closed; each screen kept packed
+//! beside the core's own reading of it (`packed::unpack`).
 
 use std::path::Path;
 
 use koyo_gateway_control::DeviceId;
-use koyo_phone::ffi::outcome;
 use koyo_phone::packed::Unpacked;
-use koyo_phone::{Act, Answer, Request, Update};
-use koyo_term_control::Size;
+use koyo_phone::{Act, Request, Update};
+use koyo_term_control::{Handle, Size};
 use serde_json::{Value, json};
 
 use super::{Recorder, Screen, WAIT, connected, put};
@@ -84,47 +83,31 @@ pub(super) fn grid(cols: u16, rows: u16) -> Size {
     }
 }
 
-/// A terminal opened, listed, attached, typed into, styled, and seen by a second phone at the
-/// first one's size.
+/// The terminal `terminal`, opened, attached, typed into, styled, and seen by a second phone at
+/// the first one's size, then closed.
 pub fn capture(
     host: &Host,
     phone: &Recorder,
     out: &Path,
     device: DeviceId,
-    project: &Path,
+    terminal: &Handle,
 ) -> Result<(), Failed> {
-    let open = Request::OpenTerminal {
-        host: device,
-        worktree: project.to_owned(),
-    };
-    let opened = phone.ask(open);
-    put(out, "answer-terminal.json", outcome(&opened).into_bytes())?;
-    let Ok(Answer::Terminal(record)) = opened else {
-        return Err(format!("a new terminal was answered {opened:?}").into());
-    };
-    let terminal = record.handle;
-    let list = Request::Terminals { host: device };
-    put(
-        out,
-        "answer-terminals.json",
-        outcome(&phone.ask(list)).into_bytes(),
-    )?;
-    phone.act(device, &terminal, Act::Attach { grid: grid(40, 12) })?;
+    phone.act(device, terminal, Act::Attach { grid: grid(40, 12) })?;
     phone.act(
         device,
-        &terminal,
+        terminal,
         Act::Type {
             text: "echo koyo-fixture".to_owned(),
         },
     )?;
     phone.act(
         device,
-        &terminal,
+        terminal,
         Act::Key {
             key: "enter".to_owned(),
         },
     )?;
-    let echoed = phone.screen(&terminal, "the echo", |read| {
+    let echoed = phone.screen(terminal, "the echo", |read| {
         read.text().lines().any(|line| line == "koyo-fixture")
     })?;
     put_screen(out, "frame-echo", &echoed)?;
@@ -132,12 +115,12 @@ pub fn capture(
                   \\346\\274\\242\\345\\255\\227 \\033[7minverse\\033[0m\\n'\n";
     phone.act(
         device,
-        &terminal,
+        terminal,
         Act::Type {
             text: styled.to_owned(),
         },
     )?;
-    let shown = phone.screen(&terminal, "the styled line", |read| {
+    let shown = phone.screen(terminal, "the styled line", |read| {
         read.text()
             .lines()
             .any(|line| line.starts_with("red blue curly"))
@@ -150,13 +133,13 @@ pub fn capture(
     second.state("the second phone connected", |state| {
         connected(state, device)
     })?;
-    second.act(device, &terminal, Act::Attach { grid: grid(60, 20) })?;
-    phone.act(device, &terminal, Act::Lead)?;
-    let led = second.screen(&terminal, "a screen led elsewhere", |read| {
+    second.act(device, terminal, Act::Attach { grid: grid(60, 20) })?;
+    phone.act(device, terminal, Act::Lead)?;
+    let led = second.screen(terminal, "a screen led elsewhere", |read| {
         read.flags & koyo_phone::packed::LEADS_ELSEWHERE != 0
     })?;
     put_screen(out, "frame-led-elsewhere", &led)?;
-    phone.act(device, &terminal, Act::Close)?;
+    phone.act(device, terminal, Act::Close)?;
     let closed = second.until("the terminal closed on the other phone", |update| {
         matches!(update, Update::TerminalClosed { .. }).then(|| update.clone())
     })?;
@@ -164,11 +147,5 @@ pub fn capture(
         out,
         "update-terminal-closed.json",
         serde_json::to_vec(&closed)?,
-    )?;
-    let listed = phone.until("the terminals' list without the one closed", |update| {
-        matches!(update, Update::Terminals { terminals, .. }
-            if !terminals.iter().any(|listed| listed.summary.record.handle == terminal))
-        .then(|| update.clone())
-    })?;
-    put(out, "update-terminals.json", serde_json::to_vec(&listed)?)
+    )
 }

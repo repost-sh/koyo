@@ -5,7 +5,6 @@
 
 use std::collections::BTreeMap;
 
-use koyo_term_control::terminal::is_terminal_name;
 use serde::Deserialize;
 
 /// The file's whole content.
@@ -20,37 +19,12 @@ pub struct KoyoYml {
     pub install: Option<String>,
     /// Starts what else the project runs, each time a worktree's container starts.
     pub start: Option<String>,
-    /// The project's long-running processes, a web server, a worker, a watcher, each run by
-    /// Koyo in a terminal of its own, named after it, each time a worktree's container starts,
-    /// after `start`: its command, a line run in the checkout by the container's login shell.
+    /// The project's long-running processes, a web server, a worker, a watcher, by their names,
+    /// each run by Koyo in a terminal of its own, which the terminal daemon finds by its process,
+    /// each time a worktree's container starts, after `start`: its command, a line run in the
+    /// checkout by the container's login shell.
     #[serde(default)]
-    pub processes: BTreeMap<ProcessName, String>,
-}
-
-/// A process's name, which its terminal is called by: a name the terminal daemon takes.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
-pub struct ProcessName(String);
-
-impl ProcessName {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for ProcessName {
-    type Error = String;
-
-    fn try_from(name: String) -> Result<Self, Self::Error> {
-        if is_terminal_name(&name) {
-            Ok(ProcessName(name))
-        } else {
-            Err(format!(
-                "{name:?} isn't a terminal name: lowercase letters, digits and dashes, up to 32, \
-                 starting with a letter or digit"
-            ))
-        }
-    }
+    pub processes: BTreeMap<String, String>,
 }
 
 /// The file `bytes` hold; what's wrong with it, in the parser's words, when it isn't one.
@@ -85,15 +59,13 @@ mod tests {
     }
 
     #[test]
-    fn the_processes_are_read_by_their_names_each_a_terminal_s() {
+    fn the_processes_are_read_by_their_names() {
         let yml = parse(b"processes:\n  web: pnpm dev\n  worker: pnpm worker\n").unwrap();
         let processes: Vec<(&str, &str)> = (yml.processes.iter())
             .map(|(name, command)| (name.as_str(), command.as_str()))
             .collect();
         assert_eq!(processes, [("web", "pnpm dev"), ("worker", "pnpm worker")]);
         assert_eq!(parse(b"start: make run\n").map(|yml| yml.processes.len()), Ok(0));
-        let refused = parse(b"processes:\n  Web Server: pnpm dev\n").unwrap_err();
-        assert!(refused.contains("\"Web Server\" isn't a terminal name"), "{refused}");
     }
 
     #[test]

@@ -1,12 +1,15 @@
 //! A Mac's layout as the phone reaches it through the Mac's gateway (`koyo.app.v1`), the Mac's
-//! app a stand-in on the host's control folder (`mac`): the phone follows a worktree's tabs, the
-//! state now and then the Mac's own change; splits a pane with a terminal it opened on the host's
-//! daemon, closes a pane, refused first for a chat at work, brings it back, and moves a tab,
-//! each call heard by the app from the phone's own key; and sees the terminal it opened in a tab
-//! of its own once the Mac shows it so. With the app gone the worktree's
-//! sessions stand alone while the host's other services answer, and the layout comes back with
-//! the app; a host whose gateway serves no app has it behind, as gRPC answers a package it hasn't.
-//! A Mac's branch prefix, look and spaces are followed too.
+//! app a stand-in on the host's control folder (`mac`): the phone follows every worktree's tabs
+//! of the Mac once its home is followed, and hands on a worktree's layout unasked, first once the app
+//! answered and never as none before it, then as the Mac changes it; splits a pane with a
+//! terminal it opened on the host's daemon, closes a pane, refused first for a chat at work,
+//! brings it back, and moves a tab, each call heard by the app from the phone's own key; sees the
+//! terminal it opened in a tab of its own once the Mac shows it so, and a terminal group's
+//! terminals in the group's order, puts that terminal back in the group, and takes it out into a
+//! tab of its own again. With the app gone the worktree's layout stays as the app said it last
+//! while the host's other services answer, and what the app says once back comes; a host whose
+//! gateway serves no app has it behind, as gRPC answers a package it hasn't, and its worktree
+//! stands alone. A Mac's branch prefix and look are followed too.
 
 use std::path::PathBuf;
 
@@ -16,27 +19,27 @@ use koyo_app_api::{Details, ErrorCode, Look};
 use koyo_gateway_control::DeviceId;
 use koyo_host::daemons::Machine;
 use koyo_phone::{
-    Answer, Layout, PaneAct, PaneWith, PhoneError, Request, Themed, Service, ServiceState, State, Update,
+    Answer, Layout, MoveTo, PaneAct, PaneWith, PhoneError, Request, Service, ServiceState,
+    State, Themed, Update,
 };
 use koyo_rpc::Caller;
-use koyo_workspace_control::{Key, Prefix, WorktreeId};
+use koyo_term_control::Handle;
+use koyo_workspace_control::{Prefix, WorktreeId};
 use serde_json::json;
 
 use super::host::Host;
 use super::look::LOOK;
-use super::mac::{AT_WORK, MacApp, sidebar};
-use super::{TestPhone, WAIT, started, started_as, stands};
+use super::mac::{AT_WORK, MacApp};
+use super::{TestPhone, WAIT, homes, stands, started, started_as};
 
-/// The host's project `koyo`, made now, and the id of its main checkout, once the pool's list
-/// the phone follows has it.
+/// The host's project `koyo`, made now, and the id of its main checkout, once the home the
+/// phone follows has it.
 pub fn main_checkout(phone: &TestPhone, host: &Host, device: DeviceId) -> (PathBuf, WorktreeId) {
     let project = host.project("koyo").unwrap();
-    phone.phone().request(Request::Projects { host: device }).unwrap();
-    let id = phone.until("the project listed", |update| match update {
-        Update::Projects(projects) => (projects.iter().flat_map(|project| &project.worktrees))
-            .find(|worktree| worktree.checkout.path == project)
-            .map(|worktree| worktree.checkout.id.clone()),
-        _ => None,
+    phone.phone().request(Request::Home { host: device }).unwrap();
+    let id = phone.until("the project listed", |update| {
+        let worktree = homes::at(homes::of(update)?, &project)?;
+        Some(worktree.worktree.checkout.id.clone())
     });
     (project, id)
 }
@@ -78,7 +81,7 @@ fn closes_and_brings_back(
 ) {
     let host = followed.0;
     let shows = |layout: Option<&Layout>| {
-        layout.is_some_and(|layout| layout.tabs[0].panes.iter().any(|shown| shown.pane == pane))
+        layout.is_some_and(|layout| layout.tabs[0].pages.iter().any(|shown| shown.pane == pane))
     };
     let at_work = Request::Pane {
         host,
@@ -125,29 +128,25 @@ fn the_phone_follows_a_macs_layout_and_changes_it_there() {
     phone.join(&alpha);
     let host = alpha.device().unwrap();
     let (project, worktree) = main_checkout(&phone, &alpha, host);
-    let mac = MacApp::start(&alpha.data(), &project).unwrap();
+    let mac = MacApp::start(&alpha.data(), &project, &worktree).unwrap();
     let me = Caller::Device(phone.phone().device().to_string());
     let followed = (host, &worktree);
 
-    let asked = Request::Layout {
-        host,
-        worktree: worktree.clone(),
-    };
-    assert_eq!(ask(&phone, asked), Answer::Done);
     let first = layout_where(&phone, followed, "the layout", |layout| layout.is_some()).unwrap();
-    let panes = |tab: &koyo_app_api::ops::tab::TabInfo| -> Vec<u64> {
-        tab.panes.iter().map(|pane| pane.pane).collect()
+    let panes = |tab: &koyo_phone::LaidTab| -> Vec<u64> {
+        tab.pages.iter().map(|page| page.pane).collect()
     };
     assert_eq!(first.mac, host);
     assert_eq!(first.tabs.iter().map(panes).collect::<Vec<_>>(), [vec![1, 2], vec![3]]);
-    assert_eq!(first.tabs[0].panes[1].chat.as_deref(), Some("thread-1"));
+    assert_eq!(first.tabs[0].pages[1].chat.as_deref(), Some("thread-1"));
     let read = answered(&mac, "tab_list");
-    assert_eq!((read.input["worktree"].clone(), read.caller), (json!(worktree.0), me.clone()));
+    let every = json!({ "all": true, "persons": false });
+    assert_eq!((read.input, read.caller), (every, me.clone()));
 
     mac.split_here();
-    let three = |layout: Option<&Layout>| layout.is_some_and(|layout| layout.tabs[0].panes.len() == 3);
+    let three = |layout: Option<&Layout>| layout.is_some_and(|layout| layout.tabs[0].pages.len() == 3);
     let split = layout_where(&phone, followed, "the Mac's split", three).unwrap();
-    assert_eq!(split.tabs[0].panes[2].terminal.as_deref(), Some("term_mac"));
+    assert_eq!(split.tabs[0].pages[2].terminal.as_deref(), Some("term_mac"));
 
     let opened = Request::OpenTerminal {
         host,
@@ -168,12 +167,16 @@ fn the_phone_follows_a_macs_layout_and_changes_it_there() {
     let Answer::Pane(placed) = ask(&phone, splitting) else {
         panic!("no pane placed");
     };
-    let heard = answered(&mac, "pane_split");
-    assert_eq!(heard.caller, me, "the Mac heard the phone itself");
-    let told = (heard.input["kind"].clone(), heard.input["terminal"].clone(), heard.input["select"].clone());
-    assert_eq!(told, (json!("terminal"), json!(terminal.handle.0), json!(false)));
+    let either = [answered(&mac, "tab_open"), answered(&mac, "tab_open")];
+    let (heard, revealed) = (either.iter()).partition::<Vec<_>, _>(|call| call.input["split"].is_object());
+    assert_eq!(revealed.len(), 1, "the terminal it opened, shown there, before the split or after");
+    assert_eq!(heard[0].caller, me, "the Mac heard the phone itself");
+    let told = json!({
+        "kind": "terminal", "terminal": terminal.handle.0, "split": { "pane": 1, "edge": "right" },
+    });
+    assert_eq!(heard[0].input, told, "beside the pane, out of the Mac's sight");
     let shows = |layout: Option<&Layout>| {
-        layout.is_some_and(|layout| layout.tabs[0].panes.iter().any(|pane| pane.pane == placed.pane))
+        layout.is_some_and(|layout| layout.tabs[0].pages.iter().any(|page| page.pane == placed.pane))
     };
     layout_where(&phone, followed, "the phone's split", shows);
 
@@ -188,45 +191,163 @@ fn the_phone_follows_a_macs_layout_and_changes_it_there() {
     };
     assert_eq!((moved.pane, moved.tab), (3, 0));
     let first_is_three = |layout: Option<&Layout>| {
-        layout.is_some_and(|layout| layout.tabs[0].panes.iter().any(|pane| pane.pane == 3))
+        layout.is_some_and(|layout| layout.tabs[0].pages.iter().any(|page| page.pane == 3))
     };
     layout_where(&phone, followed, "the tab moved", first_is_three);
 
     mac.show_first(&terminal.handle.0);
     let shown_first = |layout: Option<&Layout>| {
         layout.is_some_and(|layout| {
-            layout.tabs[0].panes[0].terminal == Some(terminal.handle.0.clone())
+            layout.tabs[0].pages[0].terminal == Some(terminal.handle.0.clone())
         })
     };
     layout_where(&phone, followed, "the Mac's new tab", shown_first);
+
+    mac.show_group();
+    let group = |layout: Option<&Layout>| -> Option<Vec<String>> {
+        let grouped: Vec<String> = (layout?.tabs.iter().flat_map(|tab| &tab.pages))
+            .filter(|page| page.group.is_some())
+            .map(|page| page.title.clone())
+            .collect();
+        (!grouped.is_empty()).then_some(grouped)
+    };
+    let grouped = layout_where(&phone, followed, "the Mac's group", |layout| group(layout).is_some());
+    assert_eq!(group(grouped.as_ref()).unwrap(), ["zsh", "web", "tests"], "in the group's order");
+
+    let attached = attaches(&phone, &mac, followed, &grouped.unwrap(), &terminal.handle.0);
+    detaches(&phone, &mac, followed, attached, &terminal.handle.0);
+}
+
+/// The phone puts the terminal `handle`, which `layout`, `followed`'s, shows in a pane of its
+/// own, back in the worktree's terminal group, as the Mac hears from the phone itself: answered
+/// with the group's pane, which then holds it. The layout then, and the group's pane.
+fn attaches(
+    phone: &TestPhone,
+    mac: &MacApp,
+    followed: (DeviceId, &WorktreeId),
+    layout: &Layout,
+    handle: &str,
+) -> (Layout, u64) {
+    let pages = || layout.tabs.iter().flat_map(|tab| &tab.pages);
+    let own = pages().find(|page| page.terminal.as_deref() == Some(handle)).unwrap();
+    assert_eq!(own.moves, Some(MoveTo::Group));
+    let own = own.pane;
+    let group = pages().find(|page| page.group.is_some()).unwrap().pane;
+    let attaching = Request::Pane {
+        host: followed.0,
+        act: PaneAct::Attach { pane: own },
+    };
+    let Answer::Pane(placed) = ask(phone, attaching) else {
+        panic!("nothing attached");
+    };
+    assert_eq!(placed.pane, group, "answered with the group");
+    let heard = answered(mac, "pane_attach");
+    let me = Caller::Device(phone.phone().device().to_string());
+    assert_eq!((heard.input, heard.caller), (json!({ "pane": own }), me));
+    let shown = |layout: Option<&Layout>| {
+        layout.is_some_and(|layout| {
+            (layout.tabs.iter().flat_map(|tab| &tab.pages))
+                .any(|page| page.pane == group && page.terminal.as_deref() == Some(handle))
+        })
+    };
+    let attached = layout_where(phone, followed, "the terminal in its group", shown);
+    (attached.unwrap(), group)
+}
+
+/// The phone takes the terminal `handle` out of the worktree's terminal group, `group`, the pane
+/// of `attached`, `followed`'s layout, as the Mac hears from the phone itself: answered with its
+/// new pane, in a tab of its own right after the group's, which the layout then shows. One the
+/// group doesn't hold is refused.
+fn detaches(
+    phone: &TestPhone,
+    mac: &MacApp,
+    followed: (DeviceId, &WorktreeId),
+    (attached, group): (Layout, u64),
+    handle: &str,
+) {
+    let detaching = |terminal: &str| Request::Pane {
+        host: followed.0,
+        act: PaneAct::Detach {
+            pane: group,
+            terminal: Handle(terminal.to_owned()),
+        },
+    };
+    let Err(PhoneError::App(refused)) = phone.phone().request(detaching("term_none")) else {
+        panic!("a terminal the group doesn't hold went into a tab of its own");
+    };
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+    answered(mac, "pane_detach");
+    let Answer::Pane(placed) = ask(phone, detaching(handle)) else {
+        panic!("nothing detached");
+    };
+    let at = (attached.tabs.iter())
+        .position(|tab| tab.pages.iter().any(|page| page.pane == group))
+        .unwrap();
+    assert_eq!(placed.tab as usize, at + 1, "right after the group's tab");
+    let heard = answered(mac, "pane_detach");
+    let me = Caller::Device(phone.phone().device().to_string());
+    let input = json!({ "pane": group, "terminal": handle });
+    assert_eq!((heard.input, heard.caller), (input, me));
+    let own = |layout: Option<&Layout>| {
+        layout.is_some_and(|layout| {
+            let tab = layout.tabs.get(at + 1);
+            tab.is_some_and(|tab| {
+                tab.pages.iter().any(|page| {
+                    (page.pane, page.moves, page.terminal.as_deref())
+                        == (placed.pane, Some(MoveTo::Group), Some(handle))
+                })
+            })
+        })
+    };
+    layout_where(phone, followed, "the terminal in a tab of its own", own);
 }
 
 #[test]
-fn with_the_macs_app_gone_its_sessions_stand_alone_and_its_layout_comes_back() {
+fn a_worktrees_layout_comes_unasked_from_its_macs_answer_and_never_as_none_before_it() {
+    let alpha = started("alpha");
+    let project = alpha.project("koyo").unwrap();
+    let worktree = alpha.checkout(&project).unwrap();
+    let _mac = MacApp::start(&alpha.data(), &project, &worktree).unwrap();
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    assert_eq!(ask(&phone, Request::Home { host }), Answer::Done);
+    let first = layout_where(&phone, (host, &worktree), "the main checkout's layout", |_| true);
+    let Some(first) = first else {
+        panic!("the main checkout stood alone before its Mac's app answered");
+    };
+    assert_eq!((first.mac, first.tabs.len()), (host, 2));
+}
+
+#[test]
+fn with_the_macs_app_gone_its_layout_stays_as_it_said_it_and_what_it_says_once_back_comes() {
     let alpha = started("alpha");
     let phone = TestPhone::new();
     phone.join(&alpha);
     let host = alpha.device().unwrap();
     let (project, worktree) = main_checkout(&phone, &alpha, host);
-    let mac = MacApp::start(&alpha.data(), &project).unwrap();
+    let mac = MacApp::start(&alpha.data(), &project, &worktree).unwrap();
     let followed = (host, &worktree);
-    let asked = Request::Layout {
-        host,
-        worktree: worktree.clone(),
-    };
-    ask(&phone, asked);
     layout_where(&phone, followed, "the layout", |layout| layout.is_some());
 
     drop(mac);
-    layout_where(&phone, followed, "no layout", |layout| layout.is_none());
-    phone.until_state("the app offline", |state| {
-        stands(state, host, Service::App) == Some(ServiceState::Offline)
+    phone.until("the app offline", |update| match update {
+        Update::Layout { layout: None, .. } => panic!("the layout was dropped with the app"),
+        Update::State(state) => {
+            (stands(state, host, Service::App) == Some(ServiceState::Offline)).then_some(())
+        }
+        _ => None,
     });
-    let listed = Request::Terminals { host };
-    assert!(matches!(ask(&phone, listed), Answer::Terminals(_)), "the terminals answer alone");
+    assert_eq!(ask(&phone, Request::Home { host }), Answer::Done, "the rest answers alone");
 
-    let _mac = MacApp::start(&alpha.data(), &project).unwrap();
-    layout_where(&phone, followed, "the layout back", |layout| layout.is_some());
+    let mac = MacApp::start(&alpha.data(), &project, &worktree).unwrap();
+    mac.show_group();
+    layout_where(
+        &phone,
+        followed,
+        "the tab the app opened once back",
+        |layout| layout.is_some_and(|layout| layout.tabs.len() == 3),
+    );
 }
 
 #[test]
@@ -253,18 +374,21 @@ fn a_host_that_serves_no_app_has_it_behind_and_its_sessions_stand_alone() {
         .unwrap();
     let unserved = stands(&state, host, Service::App);
     assert_eq!(unserved, Some(ServiceState::Behind { build }), "found so as it was asked");
-    let listed = Request::Terminals { host };
-    assert!(matches!(ask(&phone, listed), Answer::Terminals(_)));
+    let worktree = server.checkout(&server.project("koyo").unwrap()).unwrap();
+    assert_eq!(ask(&phone, Request::Home { host }), Answer::Done);
+    let alone = |layout: Option<&Layout>| layout.is_none();
+    layout_where(&phone, (host, &worktree), "the checkout standing alone", alone);
 }
 
 #[test]
-fn a_macs_branch_prefix_look_and_spaces_are_followed() {
+fn a_macs_branch_prefix_and_look_are_followed() {
     let alpha = started("alpha");
     let phone = TestPhone::new();
     phone.join(&alpha);
     let host = alpha.device().unwrap();
     let project = alpha.root().join("koyo");
-    let mac = MacApp::start(&alpha.data(), &project).unwrap();
+    let worktree = WorktreeId("w".to_owned());
+    let mac = MacApp::start(&alpha.data(), &project, &worktree).unwrap();
     assert_eq!(ask(&phone, Request::Settings { host }), Answer::Done);
     let prefix = phone.until("the branch prefix", |update| match update {
         Update::Settings {
@@ -280,10 +404,7 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
     assert_eq!(prefix, me);
     assert_eq!(ask(&phone, Request::Look { host }), Answer::Done);
     let look = phone.until("the look", |update| match update {
-        Update::Look {
-            host: of,
-            look: Some(look),
-        } if *of == host => Some(**look),
+        Update::Look { host: of, look } if *of == host => Some(**look),
         _ => None,
     });
     assert_eq!(look, Themed::from(LOOK));
@@ -294,10 +415,7 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         light: theme("github-light"),
     };
     phone.until("the theme picked on the Mac", |update| match update {
-        Update::Look {
-            host: of,
-            look: Some(look),
-        } if *of == host && **look == Themed::from(picked) => Some(()),
+        Update::Look { host: of, look } if *of == host && **look == Themed::from(picked) => Some(()),
         _ => None,
     });
     let Answer::Themes(themes) = ask(&phone, Request::Themes {}) else {
@@ -311,10 +429,7 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
     };
     assert_eq!(ask(&phone, nord), Answer::Done);
     phone.until("the theme picked on the phone", |update| match update {
-        Update::Look {
-            host: of,
-            look: Some(look),
-        } if *of == host && look.dark.colors == theme("nord-default") => Some(()),
+        Update::Look { host: of, look } if *of == host && look.dark.colors == theme("nord-default") => Some(()),
         _ => None,
     });
     let unknown = Request::PickTheme {
@@ -322,19 +437,5 @@ fn a_macs_branch_prefix_look_and_spaces_are_followed() {
         theme: "no-such-theme".to_owned(),
     };
     assert!(matches!(phone.phone().request(unknown), Err(PhoneError::Request(_))));
-    let (worktree, key) = (WorktreeId("w".to_owned()), Key::Minted { id: "k".to_owned() });
-    mac.lists(sidebar(&project, &worktree, &key));
-    assert_eq!(ask(&phone, Request::Sidebar { host }), Answer::Done);
-    let spaces = phone.until("the spaces", |update| match update {
-        Update::Sidebar {
-            host: of,
-            sidebar: Some(sidebar),
-        } if *of == host => Some(sidebar.clone()),
-        _ => None,
-    });
-    let names: Vec<&str> = spaces.spaces.iter().map(|space| space.name.as_str()).collect();
-    assert_eq!((names, spaces.shown), (vec!["Work", "Side"], 1));
-    assert_eq!(spaces.spaces[0].projects[0].key, key);
-    assert_eq!(spaces.spaces[0].projects[0].worktrees, [worktree]);
 }
 

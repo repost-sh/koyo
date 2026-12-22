@@ -14,14 +14,13 @@ use gpui_kit::{
     AnyWindowHandle, AppContext as _, Entity, TestAppContext, VisualTestContext, font, px,
 };
 use koyo_frame::{Behind, Side};
-use koyo_term_control::{Colors, DaemonCommand, EventKind, Handle, NameFrom, OwnDaemon, TermDir};
+use koyo_term_control::{Colors, DaemonCommand, Handle, OwnDaemon, TermDir};
 use koyo_term_engine::{Engine, Frame, Size};
 
 use super::{BLINK, Source, TerminalEvent, TerminalView};
 use crate::glyphs::Look;
-use koyo_term_session::client::TermClient;
+use koyo_term_session::client::{Notice, TermClient};
 use koyo_term_session::test_host::Host;
-use koyo_term_session::vt::Update;
 
 /// The time between two frames of a 60 Hz display.
 const FRAME: Duration = Duration::from_micros(16_667);
@@ -77,8 +76,6 @@ fn view_with_the_keyboard(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<T
     let client = own.client;
     let source = Source::Existing {
         handle: Handle::generate(),
-        name: "zsh".into(),
-        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
@@ -152,37 +149,6 @@ fn the_cursor_blinks_only_in_the_window_in_front_and_holds_still_drawn_behind(
     );
 }
 
-/// A view out of sight makes no frames to read a new title from, so the daemon's word of one
-/// retitles the terminal; its word of the same title again, as a program that sets its title
-/// over and over has it, says nothing.
-#[gpui_kit::test]
-fn the_daemons_word_of_a_new_title_retitles_the_terminal(cx: &mut TestAppContext) {
-    let (_, view) = view_with_the_keyboard(cx);
-    let titles = Rc::new(RefCell::new(Vec::new()));
-    let heard = Rc::clone(&titles);
-    let _listening = cx.update(|cx| {
-        cx.subscribe(&view, move |_, event, _| {
-            if let TerminalEvent::Title(title) = event {
-                heard.borrow_mut().push(title.clone());
-            }
-        })
-    });
-
-    let say = |title: &str, cx: &mut TestAppContext| {
-        let said = EventKind::Title {
-            title: title.into(),
-        };
-        view.update(cx, |view, cx| view.on_update(Update::Event(Box::new(said)), cx));
-    };
-    say("vim notes.md", cx);
-    assert_eq!(*titles.borrow(), ["vim notes.md"]);
-    say("vim notes.md", cx);
-    say("vim notes.md", cx);
-    assert_eq!(*titles.borrow(), ["vim notes.md"], "the same title said again");
-    say("vim todo.md", cx);
-    assert_eq!(*titles.borrow(), ["vim notes.md", "vim todo.md"]);
-}
-
 /// How long what a view waits for from its host may take.
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -196,8 +162,6 @@ fn host_view(
     cx.executor().allow_parking();
     let source = Source::Existing {
         handle: Handle::generate(),
-        name: "zsh".into(),
-        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
@@ -218,6 +182,14 @@ async fn until(
     }
 }
 
+/// Cuts what reaches `host`, and waits for `client` to hear its session ended: asked to reach the
+/// host before that, it would take the session for open.
+async fn cut(host: &Host, client: &TermClient) {
+    let mut heard = client.subscribe();
+    host.cut();
+    while !matches!(heard.next().await, Some(Notice::Disconnected) | None) {}
+}
+
 /// A host that goes away leaves the view showing its terminal as it was; once anything
 /// connects to the host again, the view attaches again from where it was, and the output
 /// carries on from there.
@@ -234,7 +206,7 @@ async fn a_view_that_loses_its_host_carries_on_from_where_it_was(cx: &mut TestAp
     until(&view, |view| view.text().contains("hello"), cx).await;
 
     host.set_up(false);
-    host.cut();
+    cut(&host, &client).await;
     until(&view, TerminalView::is_offline, cx).await;
     assert!(view.read_with(cx, |view, _| view.text().contains("hello")));
     assert!(attaches.try_recv().is_err(), "attached with no host");
@@ -243,11 +215,7 @@ async fn a_view_that_loses_its_host_carries_on_from_where_it_was(cx: &mut TestAp
     host.set_up(true);
     client.reach().unwrap();
     cx.run_until_parked();
-    assert_eq!(
-        attaches.recv_timeout(PATIENCE),
-        Ok(Some(5)),
-        "from where it was"
-    );
+    assert_eq!(attaches.recv_timeout(PATIENCE), Ok(Some(5)), "from where it was");
     until(&view, |view| view.text().contains("hello again"), cx).await;
     assert!(!view.read_with(cx, |view, _| view.is_offline()));
 }
@@ -266,7 +234,7 @@ async fn a_view_whose_terminal_ended_with_its_daemon_follows_it_run_again(
     until(&view, |view| view.text().contains("hello"), cx).await;
 
     host.set_up(false);
-    host.cut();
+    cut(&host, &client).await;
     until(&view, TerminalView::is_offline, cx).await;
     host.end();
     host.set_up(true);
@@ -283,7 +251,7 @@ async fn a_view_whose_terminal_ended_with_its_daemon_follows_it_run_again(
     assert_eq!(view.read_with(cx, |view, _| view.notice()), None);
     assert!(view.read_with(cx, |view, _| view.text().contains("hello")), "as it last was");
 
-    let handle = view.read_with(cx, |view, _| view.handle().cloned()).unwrap();
+    let handle = view.read_with(cx, |view, _| view.handle.clone());
     let mut heard = client.subscribe();
     host.run_again(&handle, "again");
     heard.next().await.expect("the client hears it opened, as the view does");
@@ -304,7 +272,7 @@ async fn the_notice_of_a_host_away_lies_above_the_grid_and_covers_none_of_it(
     assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None));
     until(&view, |view| view.text().contains("hello"), cx).await;
     host.set_up(false);
-    host.cut();
+    cut(&host, &client).await;
     until(&view, TerminalView::is_offline, cx).await;
     let said = "Can't reach Studio. Offline";
     view.update(cx, |view, cx| view.set_unreached(Some(said.into()), cx));
@@ -335,8 +303,6 @@ fn a_view_of_a_host_behind_says_what_the_host_needs(cx: &mut TestAppContext) {
     let client = TermClient::over(host.connector(), "1.0.0");
     let source = Source::Existing {
         handle: Handle::generate(),
-        name: "zsh".into(),
-        name_from: NameFrom::Made,
     };
     let shown = cx.add_window(|_, cx| TerminalView::new(client, source, look(), cx));
     let view = shown.root(cx).unwrap();
@@ -371,7 +337,7 @@ async fn focus_click_and_window_return_claim_lead_while_unfocused_attach_and_rec
     let leads = host.leads();
     let client = TermClient::over(host.connector(), "1.0.0");
     let (window, view) = host_view(Arc::clone(&client), cx);
-    let handle = view.read_with(cx, |view, _| view.handle().cloned()).unwrap();
+    let handle = view.read_with(cx, |view, _| view.handle.clone());
     assert_eq!(attaches.recv_timeout(PATIENCE), Ok(None));
     assert_eq!(attach_leads.recv_timeout(PATIENCE), Ok(false), "unfocused attach doesn't lead");
     until(&view, |view| view.text().contains("hello"), cx).await;
@@ -407,7 +373,7 @@ async fn focus_click_and_window_return_claim_lead_while_unfocused_attach_and_rec
 
     in_front(window, false, cx);
     host.set_up(false);
-    host.cut();
+    cut(&host, &client).await;
     until(&view, TerminalView::is_offline, cx).await;
     host.set_up(true);
     client.reach().unwrap();

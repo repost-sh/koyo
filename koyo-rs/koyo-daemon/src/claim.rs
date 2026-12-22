@@ -9,20 +9,52 @@ use std::io::{self, ErrorKind, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::io::AsRawFd as _;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use crate::DaemonDir;
+
+/// A daemon's lock on its folder and the sockets it listens on there, let go as it's dropped: the
+/// sockets removed, then the lock unlocked, rather than each only closed. A process this one was
+/// starting meanwhile holds them open too until its program runs, and would keep the lock taken
+/// and the sockets answering.
+struct Lock {
+    file: File,
+    sockets: Mutex<Vec<PathBuf>>,
+}
+
+impl Lock {
+    /// Listens on `path`, a socket of the folder, removed as the folder is let go.
+    fn listen(&self, path: &Path) -> io::Result<UnixListener> {
+        let listener = listen(path)?;
+        let mut sockets = self.sockets.lock().unwrap_or_else(PoisonError::into_inner);
+        sockets.push(path.to_owned());
+        Ok(listener)
+    }
+}
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let sockets = self.sockets.get_mut().unwrap_or_else(PoisonError::into_inner);
+        for socket in sockets.drain(..) {
+            let _ = fs::remove_file(socket);
+        }
+        if let Err(error) = self.file.unlock() {
+            log::warn!("couldn't let a daemon's folder go: {error}");
+        }
+    }
+}
 
 /// A daemon's hold on its folder.
 pub struct Claimed {
     /// Held for the daemon's life; dropping it lets the next daemon in.
-    _lock: File,
+    lock: Lock,
     pub listener: UnixListener,
 }
 
 /// A daemon's claim once it takes no more connections: its lock, held until it ends.
 pub struct Closed {
-    _lock: File,
+    _lock: Lock,
 }
 
 impl Claimed {
@@ -37,13 +69,13 @@ impl Claimed {
     /// hosts socket is: made the user's alone (0600), a socket left by a daemon gone replaced, as
     /// the daemon's own is.
     pub fn listen_on(&self, path: &Path) -> io::Result<UnixListener> {
-        listen(path)
+        self.lock.listen(path)
     }
 
     /// Stops listening: a client that connects from now on is refused at once rather than left
     /// waiting on a daemon that will never take it. The lock stays the daemon's.
     pub fn close(self) -> Closed {
-        Closed { _lock: self._lock }
+        Closed { _lock: self.lock }
     }
 }
 
@@ -59,13 +91,13 @@ pub fn claim(dir: &DaemonDir, daemon: &str, (number, about): (u32, &str)) -> io:
     fs::create_dir_all(dir.root())?;
     fs::set_permissions(dir.root(), fs::Permissions::from_mode(0o700))?;
     let lock_path = dir.lock();
-    let mut lock = OpenOptions::new()
+    let mut file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(&lock_path)?;
-    match lock.try_lock() {
+    match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
             let pid = fs::read_to_string(&lock_path).unwrap_or_default();
@@ -85,11 +117,15 @@ pub fn claim(dir: &DaemonDir, daemon: &str, (number, about): (u32, &str)) -> io:
         Err(TryLockError::Error(error)) => return Err(error),
     }
     fs::write(dir.version(), format!("daemon {number}\n{about}"))?;
-    let listener = listen(&dir.socket())?;
-    lock.set_len(0)?;
-    write!(lock, "{}", std::process::id())?;
+    file.set_len(0)?;
+    write!(file, "{}", std::process::id())?;
+    let lock = Lock {
+        file,
+        sockets: Mutex::default(),
+    };
+    let listener = lock.listen(&dir.socket())?;
     Ok(Claimed {
-        _lock: lock,
+        lock,
         listener,
     })
 }
@@ -178,6 +214,19 @@ pub fn same_user(stream: &UnixStream) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_let_go_is_claimed_again_while_a_process_being_started_holds_its_files_open() {
+        let root = std::env::temp_dir().join(format!("koyo-claim-held-{}", std::process::id()));
+        let dir = DaemonDir::new(&root, "probe");
+        let claimed = claim(&dir, "probe daemon", (7, "")).unwrap();
+        let held = (claimed.lock.file.try_clone().unwrap(), claimed.listener.try_clone().unwrap());
+        drop(claimed);
+        let again = claim(&dir, "probe daemon", (7, "")).map(drop);
+        drop(held);
+        let _ = fs::remove_dir_all(&root);
+        again.unwrap();
+    }
 
     #[test]
     fn a_folder_is_claimed_once_its_build_written_its_sockets_the_users_and_its_connections_this_users() {

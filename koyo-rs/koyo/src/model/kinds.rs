@@ -6,6 +6,8 @@ use gpui_kit::assets::IconName;
 pub enum PaneKind {
     Chat,
     Terminal,
+    /// A checkout's terminal group (`terminal_group.rs`).
+    TerminalGroup,
     Browser,
     /// The checkout's Editor, VS Code's workbench (`crate::editor`): one at most on each
     /// checkout.
@@ -25,7 +27,8 @@ impl PaneKind {
     pub(crate) fn new_tab_title(self) -> &'static str {
         match self {
             PaneKind::Chat => "New chat",
-            PaneKind::Terminal => "zsh",
+            PaneKind::Terminal => "Terminal",
+            PaneKind::TerminalGroup => "Terminals",
             PaneKind::Browser => "New tab",
             PaneKind::Editor => "Editor",
             PaneKind::Viewer => "File",
@@ -38,7 +41,7 @@ impl PaneKind {
     pub fn icon(self) -> IconName {
         match self {
             PaneKind::Chat => IconName::MessageSquare,
-            PaneKind::Terminal => IconName::SquareTerminal,
+            PaneKind::Terminal | PaneKind::TerminalGroup => IconName::SquareTerminal,
             PaneKind::Browser => IconName::Globe,
             PaneKind::Editor => IconName::SquareCode,
             PaneKind::Viewer => IconName::FileImage,
@@ -53,7 +56,7 @@ impl PaneKind {
     pub fn symbol(self) -> &'static str {
         match self {
             PaneKind::Chat => "bubble.left",
-            PaneKind::Terminal => "terminal",
+            PaneKind::Terminal | PaneKind::TerminalGroup => "terminal",
             PaneKind::Browser => "globe",
             PaneKind::Editor => "chevron.left.forwardslash.chevron.right",
             PaneKind::Viewer => "doc",

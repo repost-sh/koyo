@@ -215,8 +215,6 @@ fn what_an_input_leaves_out_or_clears_stays_so() {
         line: None,
         column: None,
         terminal: None,
-        name: None,
-        command: None,
         chat: None,
         viewport: None,
     };
@@ -224,6 +222,7 @@ fn what_an_input_leaves_out_or_clears_stays_so() {
     let one = TabListOutput {
         worktrees: vec![WorktreeTabs {
             path: "/w".into(),
+            worktree: "w-1".into(),
             tabs: Vec::new(),
         }],
         persons: None,
@@ -280,8 +279,6 @@ fn what_the_wire_cant_carry_or_hold_is_invalid() {
         line: None,
         column: None,
         terminal: None,
-        name: None,
-        command: None,
         chat: None,
         viewport: None,
     };

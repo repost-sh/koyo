@@ -16,8 +16,9 @@ use objc2::{AllocAnyThread, DefinedClass, Encode, Encoding, class, define_class,
 use koyo_desk_wire::link::Window;
 
 use crate::compare::{Change, Sampled};
+use crate::listing::Listing;
 use crate::ns::{self, Obj};
-use crate::shot::{self, Slot};
+use crate::shot::{self, Failure, Slot};
 use crate::sys;
 
 /// Frames a second, at most, while a tab shows the desktop or a wait watches it: a window on
@@ -93,8 +94,6 @@ struct Sink {
 const AGAIN_AFTER: Duration = Duration::from_secs(2);
 /// How long a window's size has to stand before its stream is started again at that size.
 const RESIZED_FOR: Duration = Duration::from_millis(150);
-/// How long `ScreenCaptureKit` gets to list what can be captured before it's asked again.
-const ASKS_AGAIN_AFTER: Duration = Duration::from_secs(3);
 
 define_class!(
     /// Takes a stream's frames on the stream's own queue and sends each on.
@@ -279,12 +278,7 @@ pub struct Streams {
     running: HashMap<u32, Stream>,
     /// What can be captured, as `ScreenCaptureKit` last listed it.
     listed: Slot,
-    /// The windows a listing that hasn't answered yet was asked for, and when it was asked.
-    wanted: Option<Vec<u32>>,
-    asked: Option<Instant>,
-    /// The windows the last listing was asked for and didn't have: one that shares nothing.
-    /// They're asked for again after a while, not at once.
-    lacked: Vec<u32>,
+    listing: Listing,
     /// Frames sent since the host started, and those among them in which more changed than
     /// a text cursor.
     pub frames: Arc<AtomicU64>,
@@ -302,9 +296,7 @@ impl Streams {
             scale: 1.0,
             running: HashMap::new(),
             listed: Slot::default(),
-            wanted: None,
-            asked: None,
-            lacked: Vec::new(),
+            listing: Listing::default(),
             frames: Arc::new(AtomicU64::new(0)),
             delivered: Arc::new(AtomicU64::new(0)),
             changes: Arc::new(AtomicU64::new(0)),
@@ -313,8 +305,11 @@ impl Streams {
     }
 
     /// Makes the streams match `windows` and the desktop's own picture, one for each, at the
-    /// rate for a desktop that is `watched` (a tab shows it, a wait is on) or not.
-    pub fn sync(&mut self, windows: &[Window], backdrop: Option<&Window>, watched: bool) {
+    /// rate for a desktop that is `watched` (a tab shows it, a wait is on) or not. Whether macOS
+    /// refused to list what can be captured, as it does from then on, telling the person each time:
+    /// nothing more is asked for here.
+    #[must_use]
+    pub fn sync(&mut self, windows: &[Window], backdrop: Option<&Window>, watched: bool) -> bool {
         let was = self.watched.swap(watched, Ordering::Relaxed);
         if watched && !was {
             for stream in self.running.values() {
@@ -345,7 +340,11 @@ impl Streams {
                 ];
             }
         }
-        if let Some(content) = shot::take(&self.listed) {
+        let listed = shot::take(&self.listed);
+        if matches!(listed, Some(Err(Failure::Refused))) {
+            return true;
+        }
+        if let Some(Ok(content)) = listed {
             let shareable = shot::shareable(&content);
             for window in all() {
                 if self.running.contains_key(&window.id) {
@@ -357,24 +356,16 @@ impl Streams {
                     self.running.insert(window.id, stream);
                 }
             }
-            let wanted = self.wanted.take().unwrap_or_default();
-            self.lacked = (wanted.into_iter())
-                .filter(|id| !self.running.contains_key(id))
-                .collect();
+            let running = &self.running;
+            self.listing.answered(|id| running.contains_key(&id));
         }
         let missing: Vec<u32> = (all().map(|window| window.id))
             .filter(|id| !self.running.contains_key(id))
             .collect();
-        let again = (self.asked).is_none_or(|asked| asked.elapsed() > ASKS_AGAIN_AFTER);
-        if again {
-            self.wanted = None;
-        }
-        let news = missing.iter().any(|id| !self.lacked.contains(id));
-        if !missing.is_empty() && self.wanted.is_none() && (news || again) {
-            self.wanted = Some(missing);
-            self.asked = Some(Instant::now());
+        if self.listing.due(missing, Instant::now()) {
             self.ask();
         }
+        false
     }
 
     /// Asks `ScreenCaptureKit` what can be captured; the answer comes to `listed`.
@@ -449,5 +440,29 @@ impl Streams {
                 backdrop,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use koyo_desk_wire::Rect;
+
+    use super::*;
+
+    #[test]
+    fn a_refused_listing_is_said_and_no_other_is_asked_for() {
+        let app = mach::Receiver::check_in("codes.koyo.desk.test").unwrap();
+        let mut streams = Streams::new(mach::Sender::look_up(app.name()).unwrap());
+        *streams.listed.lock().unwrap() = Some(Err(Failure::Refused));
+        let window = Window {
+            id: 7,
+            pid: 1,
+            app: String::new(),
+            title: String::new(),
+            frame: Rect { x: 0., y: 0., width: 100., height: 100. },
+            layer: 0,
+        };
+        assert!(streams.sync(&[window], None, false));
+        assert!(streams.listing.due(vec![7], Instant::now()), "none is under way");
     }
 }

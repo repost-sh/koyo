@@ -2,13 +2,12 @@
 //! (`service`) to where it's answered (`route`, the sessions): each request holds the reply its
 //! call waits on, which takes the answer that call has and no other, once.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use koyo_term_control::{
-    AttachOptions, Control, Diagnostics, Handle, LogFrom, LogKind, LogRead, OpenRequest, Pinned,
-    ProtocolError, ScreenRead, Selector, SendRequest, Signal, Size, Status, StreamRead,
-    TerminalRecord, TerminalSummary, Theme, WorktreeSummary,
+    AttachOptions, CloseAfterExit, Control, FoundTerminal, Handle, LogFrom, LogKind, LogRead,
+    OpenRequest, Pinned, Program, ProtocolError, ScreenRead, Selector, SendRequest, Size,
+    StreamRead, TerminalRecord, TerminalSummary, Theme, WaitRequest, Waited,
 };
 use tokio::sync::oneshot;
 
@@ -29,6 +28,11 @@ impl<T> Reply<T> {
         Reply { client, answer }
     }
 
+    /// Whether the call still waits for its answer: not once its client gave up on it or went.
+    pub fn is_awaited(&self) -> bool {
+        !self.answer.is_closed()
+    }
+
     pub fn send(self, answer: Result<T, ProtocolError>) {
         let _ = self.answer.send(answer);
     }
@@ -42,23 +46,29 @@ impl<T> Reply<T> {
     }
 }
 
-/// A terminal an open found or made, and whether it was there already.
-pub struct Opened {
-    pub terminal: TerminalRecord,
-    pub existed: bool,
-}
-
 pub enum RequestBody {
-    ListWorktrees(Reply<Vec<WorktreeSummary>>),
-    /// Every terminal when `worktree` is `None`, of the statuses given when any are.
+    /// Every terminal when `worktree` is `None`.
     ListTerminals {
         worktree: Option<Selector>,
-        status: Option<Vec<Status>>,
         reply: Reply<Vec<TerminalSummary>>,
     },
+    /// The terminal `handle`: open, or closed a moment ago and still kept.
+    GetTerminal {
+        handle: Handle,
+        reply: Reply<FoundTerminal>,
+    },
+    /// Makes a terminal, or finds the chat's or the process's terminal it asks for.
     Open {
         open: OpenRequest,
-        reply: Reply<Opened>,
+        reply: Reply<TerminalRecord>,
+    },
+    /// Runs the terminal again once its program ended, `program` from now on when one is given,
+    /// closed `close_after_exit` once it ends again.
+    Respawn {
+        handle: Handle,
+        program: Option<Program>,
+        close_after_exit: CloseAfterExit,
+        reply: Reply<TerminalRecord>,
     },
     /// Shows the terminal on the stream whose queue `lane` is: `Attached` first, then a
     /// snapshot (unless `since` is still in the ring) and output from there on.
@@ -75,38 +85,24 @@ pub enum RequestBody {
         cells: Option<(u16, u16)>,
         reply: Reply<(Size, Option<Pinned>)>,
     },
-    Rename {
-        handle: Handle,
-        name: Option<String>,
-        title: Option<String>,
-        labels: Option<BTreeSet<String>>,
-        reply: Reply<()>,
+    /// Answers once the terminal is as `wait` asks, or its time ran out.
+    Wait {
+        wait: WaitRequest,
+        reply: Reply<Waited>,
     },
-    Signal {
-        handle: Handle,
-        signal: Signal,
-        reply: Reply<()>,
-    },
-    /// Ends the process and forgets the terminal.
+    /// Ends the process and closes the terminal, which is kept to read for a while.
     Close {
         handle: Handle,
         reply: Reply<()>,
     },
-    /// Take control: a person's claim takes the terminal from whoever holds it; an agent's
-    /// `takeover` only displaces another agent.
+    /// Take control: a person's claim takes the terminal from whoever holds it; an agent's is
+    /// refused while anyone else holds it.
     Claim {
         handle: Handle,
-        takeover: bool,
-        reason: Option<String>,
         reply: Reply<Control>,
     },
     /// Give control up: a person's release reopens the terminal to agents.
     Release {
-        handle: Handle,
-        reply: Reply<Control>,
-    },
-    /// Extend the session's lease without acting.
-    Renew {
         handle: Handle,
         reply: Reply<Control>,
     },
@@ -136,16 +132,6 @@ pub enum RequestBody {
         from: LogFrom,
         max_bytes: u32,
         reply: Reply<LogRead>,
-    },
-    /// A screenshot's PNG.
-    ReadScreenshot {
-        handle: Handle,
-        path: String,
-        reply: Reply<Vec<u8>>,
-    },
-    Diagnostics {
-        log_bytes: u32,
-        reply: Reply<Diagnostics>,
     },
     Shutdown(Reply<()>),
 }

@@ -1,17 +1,9 @@
 import Foundation
 import KoyoWire
 
-/// Chat session lookup, LRU & disk retention, thread-list pruning, and background preloading on
-/// `Phone`.
+/// Chat session lookup, LRU & disk retention, pruning to the chats the home lists, and background
+/// preloading on `Phone`.
 extension Phone {
-    /// Watches `host`'s chats: as they are now, then as the core says they change. Its failure,
-    /// if it failed.
-    package func watchThreads(on host: DeviceKey) async -> PhoneFailure? {
-        await perform(.threads(host: host)) { answer in
-            if case .threads(let listed) = answer { applyThreads(listed, on: host) }
-        }
-    }
-
     /// The chat `key` on its host, the one session every screen showing it shares, retained in the
     /// bounded LRU cache. Pass `loadDisk: false` from background preloading so disk fallback only
     /// runs on interactive opens that race ahead of startup prehydration.
@@ -63,21 +55,18 @@ extension Phone {
         }
     }
 
-    func applyThreads(_ listed: [ThreadSummary], on host: DeviceKey) {
-        threads[host] = listed
-        let open = Set(listed.lazy.filter(\.tabOpen).map(\.id))
-        chatCache.prune(on: host, keeping: open)
-        chatDiskCache.prune(on: host, keeping: open)
-        let missing = listed.compactMap { summary -> ChatKey? in
-            guard summary.tabOpen else { return nil }
-            let key = ChatKey(host: host, thread: summary.id)
-            return chats[key]?.value == nil ? key : nil
-        }
+    /// Keeps of `host`'s chats those a tab shows, `open`, as the home lists them: the rest leave
+    /// the caches, and those not loaded yet are read from the disk's.
+    func applyChats(_ open: Set<ChatKey>, on host: DeviceKey) {
+        let ids = Set(open.map(\.thread))
+        chatCache.prune(on: host, keeping: ids)
+        chatDiskCache.prune(on: host, keeping: ids)
+        let missing = open.filter { chats[$0]?.value == nil }
         prehydrateFromDisk(Array(missing.prefix(ChatCache.maxRetained)))
     }
 
     func updatedAt(of key: ChatKey) -> String? {
-        threads[key.host]?.first { $0.id == key.thread }?.updatedAt
+        listedThread(key)?.updatedAt
     }
 
     private func session(for key: ChatKey) -> ChatSession {

@@ -9,7 +9,6 @@ use super::{
     at_prompt, has_line, lines_of, open_terminal, run_line, running, screen_until, show_terminal,
     shown, start_long, terminal_of_project,
 };
-use crate::model::Pane;
 use crate::place::Seat;
 use crate::visual::lane::{Lane, Ran, Step};
 use crate::visual::{Drawn, Result};
@@ -61,15 +60,13 @@ fn said_before(screen: &str, marker: &str) -> Vec<String> {
 /// RA-F-01: a terminal opened in the other host's project, `hostname` and the marker typed: the
 /// host's name and the marker come back, and the tab is named by the host's shell.
 pub fn opened(lane: &mut Lane, step: &Step) -> Ran {
-    let (_, id) = terminal_of_project(lane)?;
+    let (_, terminal) = terminal_of_project(lane)?;
     let member = lane.member()?;
-    let shell = lane.drawn.shell.clone();
-    let on = lane.drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.terminal_of(id).map(|(host, _)| host));
-    lane.expect(on == Some(member), format!("the terminal on {}", lane.plan.host))?;
+    lane.expect(terminal.host == member, format!("the terminal on {}", lane.plan.host))?;
     let marker = step.marker();
     let screen = answered(lane, "hostname", &marker)?;
     let host = said_before(&screen, &marker).join(" ");
-    let title = lane.pane_title(|pane| pane.terminal() == Some(id));
+    let title = lane.pane_title(|pane| pane.holds_terminal(&terminal));
     lane.saw(format!("the tab: {title}"));
     lane.expect(!title.trim().is_empty(), "the tab named by the shell")?;
     let words = lines_of(&screen);
@@ -116,23 +113,25 @@ pub fn still_running(lane: &mut Lane, step: &Step) -> Ran {
     let (_, project) = lane.on_project()?;
     let marker = step.marker();
     lane.until("the project's terminals back", |drawn| {
-        Ok(!drawn.panes_in(&project, Pane::terminal).is_empty())
+        Ok(!drawn.terminals_in(&project).is_empty())
     })?;
     let mut looked = 0;
     let mut found = None;
     lane.until(&format!("a terminal of the project showing {marker}"), |drawn| {
-        let ids = drawn.panes_in(&project, Pane::terminal);
-        let id = ids[looked % ids.len().max(1)];
+        let theirs = drawn.terminals_in(&project);
+        let Some(terminal) = theirs.get(looked % theirs.len().max(1)).cloned() else {
+                return Ok(false);
+            };
         looked += 1;
-        show_terminal(drawn, id)?;
+        show_terminal(drawn, &terminal)?;
         if text(drawn).is_ok_and(|screen| has_line(&screen, &marker)) {
-            found = Some(id);
+            found = Some(terminal);
         }
         Ok(found.is_some())
     })?;
-    let id = found.ok_or_else(|| format!("no terminal of the project shows {marker}"))?;
-    show_terminal(&mut lane.drawn, id)?;
-    lane.saw(format!("terminal {id} shows {marker}"));
+    let terminal = found.ok_or_else(|| format!("no terminal of the project shows {marker}"))?;
+    show_terminal(&mut lane.drawn, &terminal)?;
+    lane.saw(format!("terminal {} shows {marker}", terminal.handle));
     lane.until("its command running", |drawn| Ok(running(drawn)))?;
     let screen = text(&mut lane.drawn)?;
     lane.saw_all("screen", &lines_of(&screen));
@@ -142,7 +141,7 @@ pub fn still_running(lane: &mut Lane, step: &Step) -> Ran {
 /// RA-F-05: with output on the screen, the other host's network taken down from outside: the
 /// pane keeps its text, under "Can't reach <host>.", and nothing closes.
 pub fn offline(lane: &mut Lane, step: &Step) -> Ran {
-    let (project, id) = terminal_of_project(lane)?;
+    let (project, terminal) = terminal_of_project(lane)?;
     let marker = step.marker();
     let screen = answered(lane, "true", &marker)?;
     lane.left.screen = Some(screen);
@@ -160,7 +159,7 @@ pub fn offline(lane: &mut Lane, step: &Step) -> Ran {
     lane.saw_all("screen", &lines_of(&now));
     lane.expect(notice.as_deref() == Some(&format!("Can't reach {name}.")), format!("\"Can't reach {name}.\""))?;
     lane.expect(has_line(&now, &marker), "its text kept")?;
-    let kept = lane.drawn.panes_in(&project, Pane::terminal).contains(&id);
+    let kept = lane.drawn.terminals_in(&project).contains(&terminal);
     lane.expect(kept, "its tab still there")?;
     Ok(format!("the pane kept its text under \"Can't reach {name}.\""))
 }
@@ -234,14 +233,12 @@ fn tab_titles(lane: &Lane, at: &Seat) -> Vec<String> {
 /// tab closes in the window by itself, and the sidebar no longer lists it under the checkout.
 pub fn closed_elsewhere(lane: &mut Lane, step: &Step) -> Ran {
     let (_, project) = lane.on_project()?;
-    let id = open_terminal(lane)?;
+    let terminal = open_terminal(lane)?;
     let marker = step.marker();
     answered(lane, "true", &marker)?;
     let shell = lane.drawn.shell.clone();
-    let handle = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.handle_of(id).cloned());
-    lane.until("the terminal's handle known", |drawn| Ok(handle(drawn).is_some()))?;
-    let handle = handle(&lane.drawn).ok_or("the terminal has no handle")?;
-    let title = lane.pane_title(|pane| pane.terminal() == Some(id));
+    let handle = terminal.handle.clone();
+    let title = lane.pane_title(|pane| pane.holds_terminal(&terminal));
     lane.saw_all("the checkout's tabs before", &tab_titles(lane, &project));
     let name = lane.plan.host.clone();
     let asked = format!(
@@ -251,13 +248,13 @@ pub fn closed_elsewhere(lane: &mut Lane, step: &Step) -> Ran {
     let said = lane.outside("RA-F-07", &asked)?;
     lane.saw(format!("outside said: {said}"));
     let gone = |drawn: &Drawn| {
-        drawn.cx.read(|cx| shell.read(cx).shared.read(cx).workspace.find_pane(|pane| pane.terminal() == Some(id)).is_none())
+        drawn.cx.read(|cx| shell.read(cx).shared.read(cx).workspace.find_pane(|pane| pane.holds_terminal(&terminal)).is_none())
     };
     lane.until("its tab to close by itself", |drawn| Ok(gone(drawn)))?;
     lane.drawn.draw()?;
     let after = tab_titles(lane, &project);
     lane.saw_all("the checkout's tabs after", &after);
-    let listed = lane.drawn.panes_in(&project, Pane::terminal).contains(&id);
+    let listed = lane.drawn.terminals_in(&project).contains(&terminal);
     lane.expect(!listed, "the sidebar no longer lists it")?;
     Ok(format!(
         "the tab of {handle}, \"{title}\", closed by itself and the sidebar no longer lists it; \
@@ -300,7 +297,7 @@ pub fn pasted(lane: &mut Lane, step: &Step) -> Ran {
 
 /// RA-F-10: the terminal's Activity, ⌘⇧L: its commands and output, read from the other host.
 pub fn activity(lane: &mut Lane, step: &Step) -> Ran {
-    let (_, id) = terminal_of_project(lane)?;
+    let (_, terminal) = terminal_of_project(lane)?;
     let marker = step.marker();
     let typed = format!("echo {marker}");
     run_line(lane, &typed)?;
@@ -308,7 +305,7 @@ pub fn activity(lane: &mut Lane, step: &Step) -> Ran {
     let window = lane.drawn.window;
     lane.press_in(window, "cmd-shift-l")?;
     let shell = lane.drawn.shell.clone();
-    let panel = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.panels.get(&id).cloned());
+    let panel = |drawn: &Drawn| drawn.cx.read(|cx| shell.read(cx).shared.read(cx).terminals.panels.get(&terminal).cloned());
     lane.until("the Activity panel to list the command", |drawn| {
         Ok(panel(drawn).is_some_and(|panel| {
             drawn.cx.read(|cx| (panel.read(cx).commands().iter()).any(|(command, _)| command.contains(&typed)))

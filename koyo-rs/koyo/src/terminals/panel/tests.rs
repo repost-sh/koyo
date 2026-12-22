@@ -21,18 +21,18 @@ fn reading_output(
     cx: &mut TestAppContext,
 ) -> (Entity<ActivityPanel>, u64) {
     terminal_shown(window, shell, root, cx);
-    let (pane, id) = shell.read_with(cx, |shell, cx| {
+    let (pane, terminal) = shell.read_with(cx, |shell, cx| {
         let pane = (shell.shared.read(cx).workspace)
             .tab_shown(shell.win)
             .unwrap()
             .first();
-        (pane.id, pane.terminal().unwrap())
+        (pane.id, pane.drawn_terminal().unwrap().clone())
     });
     shell.update(cx, |shell, cx| {
-        (shell.shared).update(cx, |shared, cx| shared.toggle_activity(id, cx));
+        (shell.shared).update(cx, |shared, cx| shared.toggle_activity(&terminal, cx));
     });
     let panel = shell.read_with(cx, |shell, cx| {
-        shell.shared.read(cx).terminals.panels[&id].clone()
+        shell.shared.read(cx).terminals.panels[&terminal].clone()
     });
     panel.update(cx, |panel, cx| {
         panel.output.mark = Some(0);

@@ -16,7 +16,7 @@ fn deleting_says_what_it_loses_in_the_macs_words_and_takes_the_branch_only_when_
             made_here: true,
         },
         terminals: vec![Terminal {
-            name: "server".into(),
+            title: "server".into(),
             status: Status::Running,
             reason: "command running".into(),
             chat: None,

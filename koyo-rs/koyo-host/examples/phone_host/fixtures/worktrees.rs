@@ -1,8 +1,7 @@
 //! New Worktree and Delete on the host's project (`phone_host fixtures`): what its new worktrees
 //! start from and where they go, the pool's Linux servers (none on a Mac alone), the files git
 //! ignores it offers, what a name makes, a worktree made on a new branch from the default, what
-//! deleting it loses,
-//! and deleting it.
+//! deleting it loses, and deleting it, until the home lists it no more.
 
 use std::path::Path;
 
@@ -12,6 +11,7 @@ use koyo_phone::{Answer, NewWorktree, On, Project, Request};
 use koyo_workspace_control::{Prefix, Start};
 
 use super::{Recorder, put};
+use crate::homes;
 use crate::host::Failed;
 
 /// Captures what `phone` answers as New Worktree and Delete go on `project` of the host, the
@@ -75,9 +75,13 @@ pub fn capture(
     let deleted = phone.ask(Request::DeleteWorktree {
         host: device,
         project: project.to_owned(),
-        worktree: made.checkout.id,
+        worktree: made.checkout.id.clone(),
         loss: deleting.loss,
         delete_branch: deleting.delete_branch,
     });
-    put(out, "answer-deleted.json", outcome(&deleted).into_bytes())
+    put(out, "answer-deleted.json", outcome(&deleted).into_bytes())?;
+    phone.until("the worktree deleted gone from the home", |update| {
+        let home = homes::of(update)?;
+        homes::at(home, &made.checkout.path).is_none().then_some(())
+    })
 }

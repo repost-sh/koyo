@@ -10,9 +10,10 @@ use gpui_kit::{
 
 use super::branches::{glyph_column, header, titled};
 use super::projects::{named, title_row};
-use super::rows::{AWAY, ROW_END, end_place, restore_button};
+use super::rows::{AWAY, ROW_END, restore_button};
 use super::Look;
 use crate::shell::Shell;
+use crate::shell::end_place;
 use crate::symbol::symbol;
 
 /// The project at `project_index`, named `name`, that another window holds, as its row in the
@@ -55,7 +56,7 @@ pub(super) fn away_branch(
     cx: &Context<Shell>,
 ) -> Stateful<Div> {
     let id = project_index * 100 + branch_index;
-    let shape = (header(("sidebar-branch", id)).text_color(look.muted))
+    let shape = (header(("sidebar-branch", id)).text_color(look.p.muted))
         .debug_selector(move || format!("sidebar-branch-away-{project_index}-{branch_index}"));
     let pick = move |this: &mut Shell, cx: &mut Context<Shell>| {
         let by = this.win;

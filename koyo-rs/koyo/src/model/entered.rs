@@ -33,7 +33,9 @@ mod tests {
     /// the workspace and the panes' ids, left to right.
     fn split(count: usize) -> (Workspace, Vec<u64>) {
         let mut workspace = workspace(&[]);
-        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(NewPane::Chat)).collect();
+        let panes: Vec<Pane> = (0..count)
+            .map(|_| Pane::new(NewPane::Chat).unwrap())
+            .collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         let tab = (panes.into_iter().map(Tab::Single)).reduce(Tab::beside);
         workspace.push_tab(Win::Main, tab.expect("a pane"));

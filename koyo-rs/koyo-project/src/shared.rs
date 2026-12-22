@@ -124,6 +124,8 @@ pub(crate) struct Shared {
     pub counters: Counters,
     /// Set when the project is dropped, for the worker and readers to stop.
     pub stopped: AtomicBool,
+    /// Whether the checkout is watched.
+    watched: AtomicBool,
     unwatched: Mutex<Option<String>>,
     scanned: Mutex<Option<Scanned>>,
     files: Mutex<Files>,
@@ -140,6 +142,7 @@ impl Shared {
             subscribers: Mutex::default(),
             counters: Counters::default(),
             stopped: false.into(),
+            watched: AtomicBool::default(),
             unwatched: Mutex::default(),
             scanned: Mutex::default(),
             files: Mutex::default(),
@@ -229,6 +232,7 @@ impl Shared {
     pub(crate) fn subscribe(&self, feed: Feed) -> Arc<Inbox> {
         let mut subscribers = lock(&self.subscribers);
         let mut first = Update {
+            watched: self.watched.load(Ordering::Acquire),
             unwatched: self.unwatched(),
             ..Update::default()
         };
@@ -254,6 +258,15 @@ impl Shared {
         for inbox in subscribers.iter().filter_map(Weak::upgrade) {
             inbox.deliver(update);
         }
+    }
+
+    /// Whatever is written from now on is told.
+    pub(crate) fn set_watched(&self) {
+        self.watched.store(true, Ordering::Release);
+        self.publish(&Update {
+            watched: true,
+            ..Update::default()
+        });
     }
 
     pub(crate) fn set_unwatched(&self, why: String) {

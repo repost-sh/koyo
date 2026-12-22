@@ -9,7 +9,7 @@ import Observation
 final class PaneTerminals {
     let input = TerminalInput()
     /// The terminal as it stands now, while the Mac's question before closing it is asked.
-    var busy: TerminalRecord?
+    var busy: TerminalSummary?
     var composing = false
     /// Which terminal pane of the split tab is currently active, if any.
     var activeKey: TerminalKey?
@@ -62,7 +62,9 @@ final class PaneTerminals {
     /// Keeps every terminal pane in `tab` watched as an observer while the split tab is open.
     func syncWatchers(for tab: SessionTab) {
         let wanted = Set(
-            tab.panes.compactMap(\.terminal).map { TerminalKey(host: tab.host, terminal: $0) }
+            tab.infos.values.compactMap(\.terminal).map {
+                TerminalKey(host: tab.host, terminal: $0)
+            }
         )
         for added in wanted.subtracting(watched) {
             _ = session(for: added)
@@ -77,11 +79,11 @@ final class PaneTerminals {
         watched = wanted
     }
 
-    /// Moves active terminal focus to `key` inside this split tab, keeping the keyboard up when
-    /// handing off from an open terminal or chat keyboard.
-    func activate(_ key: TerminalKey, keepKeyboard: Bool = false) {
+    /// Moves active terminal focus to `key` inside this split tab, the keyboard taken there while
+    /// the person wants it up (`TerminalInput.activate`).
+    func activate(_ key: TerminalKey) {
         if activeKey != key { activeKey = key }
-        input.activate(key, keepKeyboard: keepKeyboard)
+        input.activate(key)
     }
 
     /// Detaches all live and watched sessions held for this split tab.
@@ -95,18 +97,14 @@ final class PaneTerminals {
         }
     }
 
-    /// Asks first when the active terminal's program is busy; else closes it on every device.
+    /// Asks first when the active terminal's program is busy, as the home lists it; else closes
+    /// it on every device.
     func askToClose() async {
         guard let target = activeSession else { return }
-        let failed = await phone.perform(.terminals(host: target.key.host)) { answer in
-            guard case .terminals(let listed) = answer else { return }
-            let now = listed.map(\.record).first { $0.handle == target.key.terminal }
-            if let now, now.busy {
-                busy = now
-            } else {
-                await target.close()
-            }
+        if let now = phone.listedTerminal(target.key), now.record.busy {
+            busy = now
+        } else {
+            await target.close()
         }
-        if let failed { target.failure = failed }
     }
 }

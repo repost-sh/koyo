@@ -418,7 +418,7 @@ fn the_persons_change_takes_nothing_and_an_agents_needs_the_lease(cx: &mut TestA
         label: "claude-code:7f3a".into(),
     };
     view.update(cx, |view, cx| {
-        view.agent_claims(agent.clone(), false, None, cx).unwrap();
+        view.agent_claims(agent.clone(), None, cx).unwrap();
     });
     view.update(cx, |view, cx| view.pick_device(Some(iphone()), cx));
     view.read_with(cx, |view, _| {

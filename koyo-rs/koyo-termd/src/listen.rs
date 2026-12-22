@@ -2,8 +2,9 @@
 //! forwarded socket, where the gateway passes the calls of the pool's devices and of the
 //! containers' doors, each socket on the loop every daemon of the app's shares
 //! (`koyo_daemon::serve`), and hands each to its gRPC server with the socket it came on, which
-//! serves it with a `service` made for that socket; writes its registry out now and then; and
-//! stops on a signal or when asked, taking its programs with it.
+//! serves it with a `service` made for that socket; writes its registry out now and then, and
+//! closes the terminals without a session that ended long enough ago; and stops on a signal or
+//! when asked, taking its programs with it.
 
 use std::io::{self, Write as _};
 use std::sync::Arc;
@@ -43,7 +44,7 @@ pub fn run(
     );
     let claimed = claim::claim(&dir, host.release)?;
     let forwarded = claimed.listen_forwarded(&dir.daemon())?;
-    let registry = Registry::load(dir.registry());
+    let registry = Registry::load(dir.registry(), &host);
     log::info!(
         "{} terminals remembered from before",
         registry.iter().count()
@@ -101,15 +102,19 @@ pub fn run(
     daemon.finish(programs);
     server.stop_within(ENDS_WITHIN);
     daemon.persist();
-    let _ = std::fs::remove_file(daemon.dir.socket());
-    let _ = std::fs::remove_file(daemon.dir.daemon().forwarded());
     drop(claimed);
     Ok(())
 }
 
+/// Writes the registry out now and then, lets go of what closed terminals left, and closes the terminals without a session whose
+/// programs ended as long ago as whoever opened them chose, as each falls due.
 fn housekeeping(daemon: &Daemon) {
     while !daemon.is_stopping() {
-        std::thread::park_timeout(PERSIST_EVERY);
+        let next = daemon
+            .close_outlived()
+            .map_or(PERSIST_EVERY, |next| next.min(PERSIST_EVERY));
+        std::thread::park_timeout(next);
+        daemon.let_closed_go();
         daemon.persist();
     }
 }

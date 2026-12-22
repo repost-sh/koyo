@@ -21,7 +21,7 @@ use gpui_kit::{
 };
 use koyo_accounts::pool::{Email, SetupToken};
 use koyo_term::TermClient;
-use koyo_term_control::{Account, Naming, OpenRequest, Place, Program};
+use koyo_term_control::{Account, OpenRequest, Place, Program};
 
 use crate::accounts::{self, Accounts};
 use crate::modal::{self, Button, SMALL_LINE, Tone};
@@ -95,14 +95,14 @@ impl Asks {
 }
 
 /// What opens the terminal that runs `claude setup-token` in `home`, this Mac's: of no worktree,
-/// so no tab adopts it, named after Claude Code's program, and given none of the account in use,
-/// so the CLI signs in on its own login rather than say it has one already.
+/// so no tab adopts it, and given none of the account in use, so the CLI signs in on its own
+/// login rather than say it has one already.
 fn request(home: PathBuf) -> OpenRequest {
     let place = Place::NoWorktree { cwd: home };
     let program = Program::Line(SETUP_TOKEN.to_owned());
     OpenRequest {
         account: Account::Withheld,
-        ..OpenRequest::new(place, Naming::After("claude".to_owned()), program)
+        ..OpenRequest::new(place, program)
     }
 }
 
@@ -294,7 +294,7 @@ impl TokenSheet {
     fn footer(&self, cx: &mut Context<Self>) -> Div {
         let p = theme::palette(cx);
         if self.closing {
-            let running = (self.terminal.as_ref()).map_or_else(String::new, |held| held.name(cx));
+            let running = (self.terminal.as_ref()).map_or_else(String::new, Held::name);
             let ids = ["accounts-token-stay", "accounts-token-end"];
             let keeps = cx.listener(|this, _, _, cx| {
                 this.closing = false;

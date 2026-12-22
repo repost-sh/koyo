@@ -1,5 +1,5 @@
-//! The window's switches as the shell's keys and buttons set them, and as app control reads
-//! and sets them: the sidebar and the bottom panel. Where the keyboard is among the panes is
+//! The window's switches as app control reads them, the sidebar and the bottom panel; and the agent
+//! desktop's one pane. Where the keyboard is among the panes is
 //! `keys.rs`'s, and the Settings tab `settings_tab.rs`'s.
 
 use gpui_kit::{AppContext as _, Context};
@@ -21,17 +21,9 @@ impl Shell {
         }
     }
 
-    /// Whether the bottom panel is open.
+    /// Whether the bottom panel is open, as ⌘J opens and closes it.
     pub(crate) fn bottom_panel_open(&self) -> bool {
         self.bottom_panel_open
-    }
-
-    /// Opens or closes the bottom panel, as ⌘J does.
-    pub(crate) fn set_bottom_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        if self.bottom_panel_open != open {
-            self.bottom_panel_open = open;
-            cx.notify();
-        }
     }
 }
 

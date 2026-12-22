@@ -254,9 +254,8 @@ fn consent_is_one_clients_in_one_session_for_one_page_while_its_lease_lasts(
     assert!(!cx.has_pending_prompt());
     for (name, input) in [
         ("tab_select", json!({ "pane": pinned })),
-        ("pane_focus", json!({ "pane": pinned })),
         ("tab_close", json!({ "pane": pinned })),
-        ("pane_split", json!({ "pane": pinned, "edge": "right", "kind": "terminal" })),
+        ("tab_open", json!({ "split": { "pane": pinned, "edge": "right" }, "kind": "chat" })),
     ] {
         let refused = call(&agent, name, input, cx).unwrap_err();
         assert_eq!(refused.code, ErrorCode::NotFound, "{name}");
@@ -320,7 +319,8 @@ fn two_sessions_of_one_name_dont_share_the_persons_consent(cx: &mut TestAppConte
     let refused = call(&second, "browser_claim", json!({ "pane": page }), cx).unwrap_err();
     assert_eq!((refused.code, refused.message.as_str()), (ErrorCode::ControlRequired, ANOTHER));
     assert!(!cx.has_pending_prompt());
-    let claim = json!({ "pane": page, "takeover": true });
+    call(&first, "browser_release", json!({ "pane": page }), cx).unwrap();
+    let claim = json!({ "pane": page });
     let asking = send(&second, None, op("browser_claim", claim), cx);
     cx.run_until_parked();
     cx.simulate_prompt_answer("Allow");
@@ -333,7 +333,7 @@ fn two_sessions_of_one_name_dont_share_the_persons_consent(cx: &mut TestAppConte
 
 /// How a claim of the person's page another client holds is refused: naming nobody.
 const ANOTHER: &str =
-    "Another agent holds this page; browser_claim with takeover asks the person for it.";
+    "Another agent holds this page: ask for a copy in your worktree with browser_duplicate.";
 
 #[gpui_kit::test]
 fn a_refusal_on_the_persons_page_names_no_other_client(cx: &mut TestAppContext) {

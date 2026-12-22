@@ -3,20 +3,15 @@
 //! the shell rendering only when something it shows changed. A test fails as a regression when
 //! its trigger costs more, and as better when a fix has lowered it, which takes the new number.
 
-use std::cell::Cell;
-
 use gpui_kit::{AppContext as _, TestAppContext, point, px};
 
 use crate::budget::{Built, built_after, built_again, built_during, frame_of, ratchet, settle};
 use crate::browser::profiles::{self, AgentPages};
-use crate::checkout::Touched;
 use crate::keyboard::{self, Holder};
 use super::Shared;
 use crate::navigation::SettingsPage;
 use crate::settings::{self, Tabs};
-use crate::test_support::{
-    center_of, draw, hover, open_page, open_page_view, scratch, shell_on, write,
-};
+use crate::test_support::{center_of, draw, hover, open_page, open_page_view, scratch, shell_on};
 
 /// Puts the tabs in the sidebar, where a branch's row lists its tabs, and lets it settle.
 fn tabs_in_the_sidebar(cx: &mut TestAppContext) {
@@ -104,7 +99,7 @@ fn a_tab_switch_in_the_sidebar_renders_the_shell_twice(cx: &mut TestAppContext) 
 
     let held = Built {
         shell: 2,
-        views: 18,
+        views: 16,
         frames: 2,
     };
     let built = built_again(window, cx, switch);
@@ -137,9 +132,8 @@ fn the_sidebars_address_bars_hover_fade_leaves_the_page_alone(cx: &mut TestAppCo
     ratchet(built, held, "the pointer onto the sidebar's address bar");
 }
 
-/// A notify of the selected checkout, as each git re-read makes, leaves the shell alone while
-/// its totals stay as they were: the shell keeps them beside the checkout and reads them, not
-/// the checkout.
+/// A notify of the selected checkout, as each git re-read makes, leaves the shell alone: what
+/// reads the checkout is its own view's.
 #[gpui_kit::test]
 fn a_notify_of_the_selected_checkout_leaves_the_shell_alone(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("budget-checkout", cx);
@@ -152,41 +146,12 @@ fn a_notify_of_the_selected_checkout_leaves_the_shell_alone(cx: &mut TestAppCont
     ratchet(built, Built::default(), "a notify of the checkout");
 }
 
-/// A read of the selected checkout that changes how many lines its changes add and remove renders
-/// the shell, whose Changes button says so.
-#[gpui_kit::test]
-fn the_selected_checkouts_totals_changed_render_the_shell(cx: &mut TestAppContext) {
-    let (window, shell, root) = shell_on("budget-totals", cx);
-    settle(cx);
-    let checkout = shell.read_with(cx, |shell, cx| {
-        (shell.shared.read(cx).checkouts.selected(shell.win).unwrap()).clone()
-    });
-    let edited = |cx: &mut TestAppContext| {
-        write(&root, "README.md", b"hi\nthere\n");
-        checkout.update(cx, |checkout, cx| {
-            checkout.touched(vec![Touched::File("README.md".into())], cx);
-        });
-    };
-
-    let held = Built {
-        shell: 1,
-        views: 1,
-        frames: 1,
-    };
-    ratchet(built_after(window, cx, edited), held, "the checkout's totals changed");
-    let totals = shell.read_with(cx, |shell, cx| {
-        shell.shared.read(cx).checkouts.totals_in(shell.win, &root)
-    });
-    assert_eq!(totals, (1, 0), "the button says a line was added");
-}
-
 /// ⌘B closing the sidebar renders the shell at each frame of the rails' spring as they fold
 /// away, as the shell runs the spring as it renders. With the rails in a view of their own, the
 /// shell would render once and the rails at each frame. The sidebar's search field, a view of
 /// its own, is built again in the frames that move it, and so are the launcher and its field in
-/// the launcher pane of the branch with no tab, views of their own the shell's frame draws, and
-/// the tab coming into focus over the tab's place, sized anew. The top rail stays, its tabs with
-/// it, so only the sidebar moves.
+/// the launcher pane of the branch with no tab, views of their own the shell's frame draws. The
+/// top rail stays, its tabs with it, so only the sidebar moves.
 #[gpui_kit::test]
 fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut TestAppContext) {
     let (window, shell, _) = shell_on("budget-sidebar-close", cx);
@@ -195,7 +160,7 @@ fn closing_the_sidebar_renders_the_shell_at_each_frame_of_the_rails(cx: &mut Tes
 
     let held = Built {
         shell: 12,
-        views: 55,
+        views: 44,
         frames: 12,
     };
     let close = |cx: &mut TestAppContext| {
@@ -221,7 +186,7 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
 
     let once = Built {
         shell: 1,
-        views: 6,
+        views: 5,
         frames: 1,
     };
     ratchet(
@@ -235,51 +200,6 @@ fn the_sidebar_resized_renders_the_shell_once_and_its_save_not_at_all(cx: &mut T
         "the settings saved",
     );
     assert!(file.exists(), "the settings were saved");
-}
-
-/// A stop of the transparency slider, as Settings → Appearance moves it, changes the window's
-/// colours, and what's drawn in them is built again: in the shell's window, the launcher and its
-/// field in the launcher pane of the branch with no tab among it.
-#[gpui_kit::test]
-fn a_transparency_stop_builds_what_the_theme_colours(cx: &mut TestAppContext) {
-    let (window, _, _) = shell_on("budget-theme", cx);
-    settle(cx);
-    let along = Cell::new(0.5);
-    let step = |cx: &mut TestAppContext| {
-        along.set(1.3 - along.get());
-        let opacity = along.get();
-        cx.update(|cx| settings::update(cx, |settings| settings.themes.opacity = opacity));
-    };
-
-    let shell = Built {
-        shell: 1,
-        views: 4,
-        frames: 1,
-    };
-    ratchet(built_again(window, cx, step), shell, "a transparency stop, the shell's window");
-}
-
-/// The chat backdrop turned off or on in the settings builds what draws it, or the card in its
-/// place, again: the panes' backdrops and what floats over a chat, and the launcher and its field
-/// in the launcher pane of the branch with no tab.
-#[gpui_kit::test]
-fn the_chat_backdrop_turned_off_builds_what_draws_it(cx: &mut TestAppContext) {
-    let (window, _, _) = shell_on("budget-backdrop", cx);
-    settle(cx);
-    let turned = |cx: &mut TestAppContext| {
-        cx.update(|cx| {
-            settings::update(cx, |settings| {
-                settings.chat_backdrop.on = !settings.chat_backdrop.on;
-            });
-        });
-    };
-
-    let held = Built {
-        shell: 1,
-        views: 4,
-        frames: 1,
-    };
-    ratchet(built_again(window, cx, turned), held, "the chat backdrop turned off or on");
 }
 
 /// A change of a setting the window doesn't draw from, as whether the sidebar opens with the app,

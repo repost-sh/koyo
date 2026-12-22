@@ -17,7 +17,7 @@ mod view;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
-use gpui_kit::{App, Image, ImageFormat, Styled as _, Svg, px, svg};
+use gpui_kit::{App, Image, ImageFormat};
 
 pub use view::{EditorEvent, EditorView};
 
@@ -62,10 +62,4 @@ static MARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
 /// chat's shows its provider's: the workbench's own letterpress, in the mark's blue.
 pub fn mark() -> Arc<Image> {
     Arc::clone(&MARK)
-}
-
-/// The same mark `size` across, in the one colour of what it's drawn in, as a button's glyph
-/// is: the button that shows the Editor has it.
-pub fn glyph(size: f32) -> Svg {
-    svg().data(DRAWN).size(px(size)).flex_shrink_0()
 }

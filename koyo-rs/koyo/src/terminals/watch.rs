@@ -21,14 +21,16 @@ use std::time::Duration;
 
 use futures::StreamExt as _;
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, WeakEntity};
-use koyo_term::{Notice, OwnTerminals, Source, TermClient};
+use koyo_term::{Notice, OwnTerminals, TermClient};
 use koyo_term_control::{
     ActorKind, ClientError, Event, EventKind, TerminalRecord, TerminalSummary,
 };
 
+use super::open::Goes;
 use super::states::Change;
 use crate::hosts::{self, Daemon, Heard, Hosts, REACHING, Retry};
-use crate::place::{HostId, Seat};
+use crate::model::{TermRef, Win};
+use crate::place::HostId;
 use crate::shell::Shared;
 
 /// What asking a host's daemon for its terminals came to.
@@ -55,7 +57,7 @@ impl Listed {
         };
         let answered = session.and_then(|session| {
             session
-                .map(|session| session.list_terminals(None, &[]))
+                .map(|session| session.list_terminals(None))
                 .transpose()
         });
         match answered {
@@ -172,41 +174,44 @@ impl Shared {
     }
 
     /// The connection to `host`'s daemon ended: what's known of its terminals may miss what
-    /// happened since, so its panes wait for the list it gives once it's back.
+    /// happened since, so its panes wait for the list it gives once it's back, but those whose
+    /// terminals ended for good, which show new ones once they're shown.
     pub(super) fn lost_terminals(&mut self, host: HostId, cx: &mut Context<Self>) {
         self.terminals.of_mut(host).states.fell_behind();
-        let waiting: Vec<u64> = (self.workspace.terminal_tabs())
-            .map(|(_, id)| id)
-            .filter(|id| matches!(self.terminals.terminal_of(*id), Some((on, _)) if on == host))
+        let waiting: Vec<TermRef> = (self.workspace.terminals_held())
+            .map(|(_, terminal)| terminal)
+            .filter(|terminal| terminal.host == host && !self.terminals.renews(terminal))
+            .cloned()
             .collect();
         self.terminals.unconfirmed.extend(waiting);
         hosts::heard(cx, &host, Daemon::Terminals, Heard::Ended);
     }
 
     pub(super) fn terminal_notice(&mut self, host: HostId, event: &Event, cx: &mut Context<Self>) {
+        let terminal = TermRef {
+            host,
+            handle: event.handle.clone(),
+        };
         match &event.kind {
-            EventKind::Opened { terminal }
-                if matches!(terminal.created_by.kind, ActorKind::Agent | ActorKind::System)
-                    || terminal.created_by.is_mobile() =>
+            EventKind::Opened { terminal: record }
+                if matches!(record.created_by.kind, ActorKind::Agent | ActorKind::System)
+                    || record.created_by.is_mobile() =>
             {
-                self.reveal(host, terminal, cx);
+                self.reveal(host, record, cx);
             }
             EventKind::Closed => {
                 self.terminals.ended(host, &event.handle);
-                if let Some(id) = self.terminals.tab_of(host, &event.handle) {
-                    self.terminal_closed(id, cx);
-                }
+                self.terminal_closed(&terminal, cx);
             }
-            EventKind::Renamed { name, .. } => self.terminals.renamed(host, &event.handle, name),
             _ => {}
         }
         let change = self.terminals.of_mut(host).states.apply(event);
-        if change != Change::Nothing {
-            self.type_waiting(cx);
+        if let (EventKind::Title { .. }, Change::Terminal) = (&event.kind, change) {
+            self.retitle_tab(&terminal, cx);
         }
         let shown = match change {
             Change::Nothing => false,
-            Change::Terminal => self.terminal_drawn(host, &event.handle),
+            Change::Terminal => self.terminal_drawn(&terminal),
             Change::Counts => true,
         };
         if shown {
@@ -232,22 +237,14 @@ impl Shared {
 }
 
 impl Shared {
-    /// Adds a tab for `host`'s terminal `record` on its checkout, unless one shows it already.
+    /// Adds a tab for `host`'s terminal `record` on its checkout, out of sight, unless one shows
+    /// it already.
     fn reveal(&mut self, host: HostId, record: &TerminalRecord, cx: &mut Context<Self>) {
-        let Some(path) = (record.worktree.as_ref()).map(|worktree| worktree.path.clone()) else {
-            return;
-        };
-        if self.terminals.tab_of(host, &record.handle).is_some() {
-            return;
-        }
-        let source = Source::Existing {
+        self.terminals.of_mut(host).states.upsert(record);
+        let terminal = TermRef {
+            host,
             handle: record.handle.clone(),
-            name: record.name.clone(),
-            name_from: record.name_from,
         };
-        let id = self.terminals.add(host, source);
-        let title = record.name.clone().into();
-        (self.workspace).add_terminal_tab(&Seat { host, path }, id, title, false);
-        cx.notify();
+        self.reveal_terminal(Win::Main, &terminal, (Goes::ToGroup, false), cx);
     }
 }

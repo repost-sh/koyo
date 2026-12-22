@@ -5,6 +5,7 @@ use gpui_kit::{App, Entity};
 use koyo_term::TerminalView;
 
 use super::{Terminals, panel::ActivityPanel};
+use crate::model::TermRef;
 
 /// A terminal tab whose sight changed: its view, its activity panel if it has one, and whether
 /// it's in sight now.
@@ -18,14 +19,14 @@ impl Terminals {
     /// The terminal tabs whose sight changed, as `seen` says of each terminal it decides on,
     /// noted as told: a window decides on the terminals of the tabs it holds alone, `seen`
     /// saying nothing of the others.
-    pub(crate) fn sight_changed(&self, seen: impl Fn(u64) -> Option<bool>) -> Vec<Sighted> {
+    pub(crate) fn sight_changed(&self, seen: impl Fn(&TermRef) -> Option<bool>) -> Vec<Sighted> {
         let mut changed = Vec::new();
-        for (id, made) in &self.views {
-            let Some(now) = seen(*id) else {
+        for (terminal, made) in &self.views {
+            let Some(now) = seen(terminal) else {
                 continue;
             };
             if made.seen.replace(now) != now {
-                let panel = self.panels.get(id).cloned();
+                let panel = self.panels.get(terminal).cloned();
                 changed.push(Sighted {
                     view: made.view.clone(),
                     panel,

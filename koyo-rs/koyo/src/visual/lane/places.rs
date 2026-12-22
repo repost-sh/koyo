@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use super::Lane;
 use crate::hosts::Hosts;
-use crate::model::{Pane, Tab};
+use crate::model::{Pane, Tab, TermRef};
 use crate::place::{HostId, Seat};
 use crate::visual::{Drawn, Result};
 
@@ -120,15 +120,26 @@ impl Drawn {
         })
     }
 
-    /// What `pick` takes of each pane of the checkout `at`, where it takes something.
-    pub fn panes_in(&self, at: &Seat, pick: impl Fn(&Pane) -> Option<u64>) -> Vec<u64> {
+    /// The terminals the panes of the checkout `at` hold: a terminal's own, each of its terminal
+    /// group's, and the ones chats' CLIs run in.
+    pub fn terminals_in(&self, at: &Seat) -> Vec<TermRef> {
+        self.panes_in(at, |pane| pane.terminals().cloned().collect::<Vec<_>>())
+    }
+
+    /// What `pick` takes of each pane of the checkout `at`: nothing, one id, or several, as a
+    /// terminal group's terminals.
+    pub fn panes_in<T, I: IntoIterator<Item = T>>(
+        &self,
+        at: &Seat,
+        pick: impl Fn(&Pane) -> I,
+    ) -> Vec<T> {
         let shell = self.shell.clone();
         self.cx.read(|cx| {
             (shell.read(cx).shared.read(cx).workspace.projects.iter())
                 .flat_map(|project| &project.branches)
                 .filter(|unit| unit.is_at(at))
                 .flat_map(|unit| unit.tabs().iter().flat_map(Tab::panes))
-                .filter_map(pick)
+                .flat_map(pick)
                 .collect()
         })
     }
@@ -146,6 +157,26 @@ impl Drawn {
                 };
                 shell.pick_tab(project, branch, tab, cx);
                 true
+            })
+        })
+    }
+
+    /// Shows `terminal`, as a click on its row in its group or on its tab does: whether a pane
+    /// holds it.
+    pub fn show_terminal(&mut self, terminal: &TermRef) -> bool {
+        let shell = self.shell.clone();
+        self.cx.update(|cx| {
+            shell.update(cx, |shell, cx| {
+                let by = shell.win;
+                let shown = shell.shared.update(cx, |shared, cx| {
+                    let shown = shared.workspace.show_terminal(by, terminal);
+                    cx.notify();
+                    shown
+                });
+                if shown.is_some() {
+                    shell.keys_to_shown_tab(cx);
+                }
+                shown.is_some()
             })
         })
     }

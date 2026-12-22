@@ -4,9 +4,12 @@ import Foundation
 package enum PhoneRequest: Encodable, Hashable, Sendable {
     case join(code: String)
     case remove(device: DeviceKey)
-    /// Follows a host's projects and the worktrees of each, in the one list of the pool's.
-    case projects(host: DeviceKey)
-    case threads(host: DeviceKey)
+    /// Follows what the home is made of on `host`, each part asked for again now: its projects
+    /// and their worktrees, its chats, its terminals, and of a Mac its spaces.
+    case home(host: DeviceKey)
+    /// Says the host the person picked on the home, or every host: the home is listed in its
+    /// spaces while it's a Mac whose spaces are followed.
+    case homeHost(host: DeviceKey?)
     case createThread(host: DeviceKey, cwd: String)
     case openThread(host: DeviceKey, thread: String)
     /// Preloads a chat into the core's cache and delivers its snapshot without keeping a live
@@ -38,7 +41,6 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// again as it shows then.
     case chatVerbosity(preset: VerbosityPreset)
     case respond(host: DeviceKey, respond: Respond)
-    case terminals(host: DeviceKey)
     case openTerminal(host: DeviceKey, worktree: String)
     case terminal(host: DeviceKey, terminal: String, act: TerminalAct)
     /// What new worktrees of `project`, the main checkout on `host`, start from, a new branch
@@ -78,11 +80,6 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         loss: Loss,
         deleteBranch: Bool
     )
-    /// Follows the layout of the worktree `worktree`, by its id, current on `host`, as the
-    /// projects list has it: the Mac's tabs, as updates, until `leaveLayout`.
-    case layout(host: DeviceKey, worktree: String)
-    /// Lets go of the layout of the worktree `worktree` on `host`.
-    case leaveLayout(host: DeviceKey, worktree: String)
     /// Follows what the checkout of the worktree `worktree`, by its id, current on `host`, has
     /// changed and how its branch stands, as updates, until `leaveCheckout`.
     case checkout(host: DeviceKey, worktree: String)
@@ -106,8 +103,11 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// Sets the Mac `host` to the theme `theme` names, by its id, for the appearance it's a
     /// theme of.
     case pickTheme(host: DeviceKey, theme: String)
-    /// Follows the spaces of the Mac `host`'s sidebar, as updates.
-    case sidebar(host: DeviceKey)
+    /// Follows the accounts of the Mac `host` and their usage, as updates.
+    case accounts(host: DeviceKey)
+    /// Makes the account `pick` names the one its provider's chats run as, on the Mac `host`: a
+    /// Claude account for every device of the pool.
+    case pickAccount(host: DeviceKey, pick: AccountPick)
 
     /// The answer to `requestId`, what the agent working in `threadId` asks (`RespondParams`).
     package struct Respond: Encodable, Hashable, Sendable {
@@ -123,7 +123,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case join, remove, projects, threads, send, stop, queue, respond, terminals, terminal
+        case join, remove, home, send, stop, queue, respond, terminal
+        case homeHost = "home_host"
         case createThread = "create_thread"
         case openThread = "open_thread"
         case warmThread = "warm_thread"
@@ -140,12 +141,12 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case createWorktree = "create_worktree"
         case inspectWorktree = "inspect_worktree"
         case deleteWorktree = "delete_worktree"
-        case layout
-        case leaveLayout = "leave_layout"
         case checkout
         case leaveCheckout = "leave_checkout"
-        case pane, settings, look, appearance, themes, acknowledgements, sidebar
+        case pane, settings, look, appearance, themes, acknowledgements
         case pickTheme = "pick_theme"
+        case accounts
+        case pickAccount = "pick_account"
     }
 
     enum CreateWorktreeCodingKeys: String, CodingKey {

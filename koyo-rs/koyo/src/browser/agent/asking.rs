@@ -90,7 +90,7 @@ impl BrowserView {
         text: Option<String>,
         cx: &mut Context<Self>,
     ) -> Result<(), Unanswered> {
-        (self.agent_claims(actor.clone(), false, None, cx)).map_err(Unanswered::Refused)?;
+        (self.agent_claims(actor.clone(), None, cx)).map_err(Unanswered::Refused)?;
         let Some(question) = self.dialogs.front() else {
             return match (self.chooser.is_some(), action) {
                 (false, _) => Err(Unanswered::NothingAsked),

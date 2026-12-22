@@ -4,8 +4,8 @@
 //! files are its Editor's (`crate::editor`). Each such worktree keeps its panel while it's in the
 //! sidebar, and whether it's open, one for every window (`Environments`), so leaving it and coming
 //! back finds it as it was left; each window keeps how it shows it (`RightPanel`). Its
-//! button in the header of each of the worktree's chats and terminals (`button`) and
-//! `layout_set` open and close it, the one in its own header closes it, and Set Up Environment
+//! button in the header of each of the worktree's chats and terminals (`button`)
+//! opens and closes it, the one in its own header closes it, and Set Up Environment
 //! opens it as it makes the worktree. Its left edge, dragged, sizes it, kept in settings once
 //! it's let go. It takes no key: a press in it, or the pointer over it while focus follows the
 //! mouse, puts the person in it (`shell/entering.rs`), and the keyboard stays where it was. It
@@ -233,8 +233,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// Opens or closes the panel of the worktree the window selects, if it has one, as
-    /// `layout_set` asks; the Settings tab and a pinned or a loose page, which the panel isn't
+    /// Opens or closes the panel of the worktree the window selects, if it has one; the Settings
+    /// tab and a pinned or a loose page, which the panel isn't
     /// drawn beside, are left for the worktree's tab when it opens.
     pub(crate) fn set_environment_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
         let by = self.win;

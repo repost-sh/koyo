@@ -191,7 +191,7 @@ impl TryFrom<ProjectAddInput> for pb::AddProjectRequest {
     fn try_from(value: ProjectAddInput) -> Result<Self, Invalid> {
         Ok(pb::AddProjectRequest {
             path: value.path,
-            select: value.select,
+            select: Some(value.select),
         })
     }
 }
@@ -202,7 +202,7 @@ impl TryFrom<pb::AddProjectRequest> for ProjectAddInput {
     fn try_from(value: pb::AddProjectRequest) -> Result<Self, Invalid> {
         Ok(ProjectAddInput {
             path: value.path,
-            select: value.select,
+            select: value.select.unwrap_or_default(),
         })
     }
 }
@@ -356,7 +356,7 @@ impl TryFrom<WorktreeCreateInput> for pb::CreateWorktreeRequest {
             name: value.name,
             base: value.base.unwrap_or_default(),
             existing: value.existing.unwrap_or_default(),
-            select: value.select,
+            select: Some(value.select),
         })
     }
 }
@@ -370,7 +370,7 @@ impl TryFrom<pb::CreateWorktreeRequest> for WorktreeCreateInput {
             name: value.name,
             base: given(value.base),
             existing: given(value.existing),
-            select: value.select,
+            select: value.select.unwrap_or_default(),
         })
     }
 }

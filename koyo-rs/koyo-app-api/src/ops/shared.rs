@@ -36,6 +36,9 @@ pub enum PaneKind {
     Device,
     /// A new tab not yet anything: the launcher, until what's picked in it takes its place.
     Launcher,
+    /// A worktree's terminal group: the terminals opened on it, one shown at a time, listed in
+    /// its `terminals`. One on each worktree; opening a terminal adds it there.
+    TerminalGroup,
 }
 
 impl PaneKind {
@@ -50,16 +53,17 @@ impl PaneKind {
             PaneKind::Desktop => "desktop",
             PaneKind::Device => "device",
             PaneKind::Launcher => "launcher",
+            PaneKind::TerminalGroup => "terminal_group",
         }
     }
 }
 
-/// What a new pane shows, as `tab_open` and `pane_split` open it: a pane of any kind but a
+/// What a new pane shows, as `tab_open` opens it: a pane of any kind but a
 /// viewer's, which the Editor's kind opens for a picture, a drawing or a PDF.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OpenKind {
-    /// A terminal the daemon runs.
+    /// A terminal that's open, by its handle.
     Terminal,
     /// A browser page.
     Browser,
@@ -127,8 +131,9 @@ pub struct PaneInfo {
     /// A viewer's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
-    /// A terminal pane's handle (`term_…`), for the `terminal_*` tools; a chat's pane's too when
-    /// the chat runs in its provider's own CLI, which that terminal draws.
+    /// A terminal pane's handle (`term_…`), for the `terminal_*` tools: the one a terminal group
+    /// shows; a chat's pane's too when the chat runs in its provider's own CLI, which that
+    /// terminal draws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
     /// A chat's pane's chat, once it has one: its id, as `chat_list` lists it, or, when it runs
@@ -137,6 +142,19 @@ pub struct PaneInfo {
     pub chat: Option<String>,
     /// Whether it's the pane the person is in: it has the keyboard, or had it last.
     pub focused: bool,
+    /// A terminal group's terminals, in its order: those the daemon runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terminals: Vec<GroupedTerminal>,
+}
+
+/// A terminal of a terminal group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupedTerminal {
+    /// Its handle (`term_…`), for the `terminal_*` tools.
+    pub terminal: String,
+    /// Its title, as the group lists it: the one its program set, else what it runs.
+    pub title: String,
 }
 
 /// How a tab's panes are laid out: a pane, or a split of two layouts.
@@ -315,7 +333,7 @@ pub struct Closed {
     pub reopen: Option<u64>,
 }
 
-/// What a new pane shows, from `tab_open`'s or `pane_split`'s fields.
+/// What a new pane shows, from `tab_open`'s fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneSpec {
     pub kind: OpenKind,
@@ -323,9 +341,8 @@ pub struct PaneSpec {
     pub file: Option<String>,
     pub line: Option<u32>,
     pub column: Option<u32>,
+    /// The terminal shown, by its handle.
     pub terminal: Option<String>,
-    pub name: Option<String>,
-    pub command: Option<String>,
     /// An existing chat to show, by its id, instead of a new one.
     pub chat: Option<String>,
     /// A browser page's viewport as it opens; the person's default when `None`.

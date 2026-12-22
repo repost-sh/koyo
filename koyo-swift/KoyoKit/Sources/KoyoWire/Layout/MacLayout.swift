@@ -7,27 +7,13 @@ package struct MacLayout: Decodable, Hashable, Sendable {
     package let tabs: [LayoutTab]
 }
 
-extension MacLayout {
-    /// What its tabs' panes show, each once, tab by tab and each tab's panes in order: a
-    /// terminal by its handle, else a chat by its thread's id.
-    package var shows: [PaneWith] {
-        var seen = Set<PaneWith>()
-        let shown = tabs.flatMap(\.panes).compactMap { pane in
-            pane.terminal.map(PaneWith.terminal) ?? pane.chat.map(PaneWith.chat)
-        }
-        return shown.filter { seen.insert($0).inserted }
-    }
-}
-
-/// One tab of a Mac's layout: its place, whether its worktree shows it on the Mac, its pane
-/// tree, its panes in layout order, and the pane the person at the Mac is in, which the phone
-/// doesn't follow.
+/// One tab of a Mac's layout: its pane tree; its pages, in layout order, a terminal group's
+/// terminals each one in the group's order, any other pane itself; and the page the person at the
+/// Mac is in, by its place among them, which the phone doesn't follow, nil while it's none.
 package struct LayoutTab: Decodable, Hashable, Sendable {
-    package let index: Int
-    package let selected: Bool
     package let layout: PaneTree
-    package let panes: [PaneInfo]
-    package let current: UInt64
+    package let pages: [PaneInfo]
+    package let current: Int?
 }
 
 /// How a tab's panes are laid out: a split of two layouts, `first` left of or above `second`,
@@ -60,34 +46,45 @@ package enum PaneAxis: String, Decodable, Hashable, Sendable {
     case row, column
 }
 
-/// One pane of a tab: its id, what it shows, its title, and what it holds, a page by its
-/// address, a viewer by its file, a terminal by its handle, a chat by its thread's id once it has
-/// one (a chat in its provider's own CLI has its terminal too).
+/// One page of a tab as the core lays it out (`koyo_phone::LaidPage`), a pane of the tab or a
+/// terminal of its terminal group: the pane it is, or is in, by its id, what it shows, its title,
+/// and what it holds, a page by its address, a viewer by its file, a terminal by its handle, a chat
+/// by its thread's id once it has one (a chat in its provider's own CLI has its terminal too).
 package struct PaneInfo: Decodable, Hashable, Sendable {
     package let pane: UInt64
     package let kind: PaneKind
     package let title: String
+    /// The title of the terminal group its terminal is of; nil for a pane of its own.
+    package let group: String?
     package let url: String?
     package let file: String?
     package let terminal: String?
     package let chat: String?
-    /// Whether it's the pane the person at the Mac is in.
-    package let focused: Bool
+    /// Where its menu offers to move its terminal; nil when it offers no move.
+    package let moves: MoveTo?
 
     /// A pane no Mac lays out, which shows the terminal or the chat named.
     package init(pane: UInt64, kind: PaneKind, terminal: String?, chat: String?) {
         self.pane = pane
         self.kind = kind
         title = ""
-        self.terminal = terminal
-        self.chat = chat
+        group = nil
         url = nil
         file = nil
-        focused = false
+        self.terminal = terminal
+        self.chat = chat
+        moves = nil
     }
 }
 
-/// What a pane shows.
+/// Where a page's menu offers to move its terminal: out of its worktree's terminal group into a tab
+/// of its own, or out of a pane of its own back in the group.
+package enum MoveTo: String, Decodable, Hashable, Sendable {
+    case newTab = "new_tab"
+    case group
+}
+
+/// What a page shows.
 package enum PaneKind: String, Decodable, Hashable, Sendable {
     case terminal, browser, editor, viewer, chat, desktop, device, launcher
 }

@@ -58,23 +58,23 @@ pub fn island(p: Palette) -> Div {
         .on_children_prepainted(|_, _, _| PREPAINTED.set(None))
 }
 
-/// What floats over a browser page: a card in the theme's colour, solid, a hairline round it
-/// and a shadow under it. The page is a native view the renderer can't see under a card, so it
-/// couldn't show through one blurred; what floats over the app's own content is frosted
-/// (`theme::frosted`).
+/// What floats over the panes, over the app's own content and over a browser page alike: the
+/// composer, a chat's floating prompt and pills, the suggestions, a subagent's bar, the update's
+/// card, a page's find bar and the rest. A card in the theme's colour, a hairline round it and a
+/// shadow under it.
 pub fn floating<E: Styled>(surface: E, p: Palette) -> E {
-    edged(surface, p.floating(), p).shadow_md()
+    edged(surface, p).shadow_md()
 }
 
 /// What fills a floating window drawn in its own shape, whose shadow macOS draws round it
 /// (`native::window::borderless`), or sits on what floats: [`floating`] without the shadow.
 pub fn window<E: Styled>(surface: E, p: Palette) -> E {
-    edged(surface, p.floating(), p)
+    edged(surface, p)
 }
 
-/// `surface` filled in `fill`, the hairline round it.
-fn edged<E: Styled>(surface: E, fill: Hsla, p: Palette) -> E {
-    hairlined(surface.bg(fill), p)
+/// `surface` filled in the card's colour, the hairline round it.
+fn edged<E: Styled>(surface: E, p: Palette) -> E {
+    hairlined(surface.bg(p.card), p)
 }
 
 /// `surface` with the hairline round it that sets an island, and what floats, off what's under

@@ -39,8 +39,7 @@ extension Phone {
     /// The theme the screens are drawn in: that of the Mac `picked`, else of the first Mac, in the
     /// order of their keys, whose theme is followed, else Koyo's own; nil before the core starts.
     package func theme(near picked: DeviceKey?) -> MacTheme? {
-        if let picked, let look = looks[picked] { return look }
-        return looks.min { $0.key.hex < $1.key.hex }?.value ?? ownTheme
+        looks.keys.near(picked).flatMap { looks[$0] } ?? ownTheme
     }
 
     /// The theme the terminals of `host` are drawn in: its Mac's, else Koyo's own.

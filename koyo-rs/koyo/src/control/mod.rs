@@ -8,6 +8,7 @@
 //! lives in a global rather than in the shell, as the window may close and open again while the
 //! app runs.
 
+mod accounts;
 mod activity;
 mod auth;
 mod caller;
@@ -83,6 +84,8 @@ pub(crate) enum Request {
     Call(Box<dyn pipeline::Call>),
     /// A session follows a read.
     Follow(Box<dyn follows::Start>),
+    /// A session picks the account in use.
+    PickAccount(Box<accounts::Picking>),
     /// The session `session` ended: its follows end, and the consents the person gave it for
     /// their pages.
     Ended { session: u64 },
@@ -279,6 +282,7 @@ pub(crate) fn handle(request: Request, cx: &mut App) {
         }
         Request::Call(call) => call.call(cx),
         Request::Follow(follow) => follow.start(cx),
+        Request::PickAccount(picking) => picking.start(cx),
         Request::Ended { session } => {
             follows::ended(session, cx);
             exec::client_left(session, cx);

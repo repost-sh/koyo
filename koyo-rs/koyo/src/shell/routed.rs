@@ -75,6 +75,20 @@ impl Shared {
             .map(|(_, handle, shell)| (*handle, shell.clone()))
     }
 
+    /// Says `title` and `message` over window `win`, or the main window once `win` is closed:
+    /// what couldn't be done that no view of a pane is there to say.
+    pub(crate) fn alert_over(&self, win: Win, title: &str, message: &str, cx: &mut App) {
+        let Some((window, _)) = self.window(win).or_else(|| self.window(Win::Main)) else {
+            return log::warn!("{title}: {message}");
+        };
+        let said = window.update(cx, |_, window, cx| {
+            crate::modal::alert(title.to_owned(), message.to_owned(), window, cx);
+        });
+        if said.is_err() {
+            log::warn!("{title}: {message}");
+        }
+    }
+
     /// The window holding the tab of `host`'s thread `id`'s chat, while it's open: the main
     /// window for a chat with no tab.
     pub(crate) fn window_holding_chat(

@@ -6,17 +6,18 @@ import SwiftUI
 /// the order its marks show, swiped between sideways as the Mac's sidebar is: it opens on the
 /// space the Mac shows and stays on the one swiped to (`Navigator.space`), whichever the Mac
 /// shows after, or the one its marks in the bar are dragged to. With no Mac's spaces known it's
-/// one page of every repository. The bar floats at the bottom, the spaces' marks in a row over
-/// it. Kept in its own view so pushing onto `Navigator.stack` never forces the list `ForEach` to
+/// one page of every repository. The bar floats at the bottom, the spaces' marks in its
+/// middle. Kept in its own view so pushing onto `Navigator.stack` never forces the list `ForEach` to
 /// re-evaluate on the tap frame.
 struct HomeList: View {
     @Environment(\.palette) private var palette
-    /// The status bar's bottom, which each page starts under.
+    /// The status bar's bottom, which each page starts under, and the window's width.
     let status: CGFloat
+    let screenWidth: CGFloat
     /// What asking each host something last failed with, in the phone's words.
     let failures: [DeviceKey: String]
-    /// Told what making a session on a host came to: its failure, or nil.
-    let made: (DeviceKey, PhoneFailure?) -> Void
+    /// Told what asking a host something came to: its failure, or nil.
+    let asked: (DeviceKey, PhoneFailure?) -> Void
     @Environment(Navigator.self) private var navigator
 
     var body: some View {
@@ -26,7 +27,7 @@ struct HomeList: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(pages) { page in
-                    SpacePage(page: page, status: status, failures: failures, made: made)
+                    SpacePage(page: page, status: status, failures: failures, asked: asked)
                         .containerRelativeFrame(.horizontal)
                 }
             }
@@ -49,13 +50,8 @@ struct HomeList: View {
                 .ignoresSafeArea()
         }
         .background(palette.rail)
-        .contentShape(.rect)
-        .simultaneousGesture(
-            TapGesture().onEnded { navigator.blurSearch() },
-            isEnabled: navigator.searching
-        )
         .safeAreaBar(edge: .bottom, spacing: 0) {
-            HomeBar(marks: marks(of: pages, shown: shown))
+            HomeBar(marks: marks(of: pages, shown: shown), wide: screenWidth)
         }
         .toolbarVisibility(.hidden, for: .navigationBar)
     }

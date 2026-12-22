@@ -17,13 +17,12 @@
 //! stands on the host isn't the enrolment's to say: a chat on the host says it (`docs/hosts.md`
 //! 5.2). Nothing here draws.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use koyo_gateway_control::{CodeId, DeviceId, JoinCode, Member};
 use koyo_host::enrol::{self, Facts};
-use koyo_term_control::{Naming, OpenRequest, Place, Program};
+use koyo_term_control::{OpenRequest, Place, Program};
 use koyo_workspace_control::{Readiness, Step, Unready};
 
 use crate::checklist::{self, Line, Mark};
@@ -36,9 +35,6 @@ pub const CODE_LIFETIME: Duration = Duration::from_hours(1);
 
 /// The system's `ssh`, with the person's config, agents, jump hosts and keys.
 const SSH: &str = "/usr/bin/ssh";
-
-/// What the daemon labels an enrolment's terminals with.
-pub const LABEL: &str = "koyo-enrolment";
 
 /// What adding a server over SSH can add, as this Koyo's build says: a Linux server, never a
 /// Mac, where the enrolment stops (`docs/cloud.md` C2).
@@ -129,17 +125,10 @@ pub fn over_ssh(destination: &str, command: String) -> Program {
     }
 }
 
-/// What the daemon names an enrolment's terminal after: its own kind of name, never the
-/// destination's, as a host called `build.box` isn't one.
-const TERMINAL_NAME: &str = "add-host";
-
 /// What opens an enrolment's terminal, running `program` in `cwd` on this Mac: of no worktree,
-/// whichever checkout `cwd` is in, so no tab adopts it, and labelled as the enrolment's.
+/// whichever checkout `cwd` is in, so no tab adopts it.
 pub fn terminal(program: Program, cwd: PathBuf) -> OpenRequest {
-    let place = Place::NoWorktree { cwd };
-    let mut request = OpenRequest::new(place, Naming::After(TERMINAL_NAME.to_owned()), program);
-    request.labels = BTreeSet::from([LABEL.to_owned()]);
-    request
+    OpenRequest::new(Place::NoWorktree { cwd }, program)
 }
 
 /// The host `destination` names, as the enrolment calls it until it joins and says its own

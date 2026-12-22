@@ -1,6 +1,5 @@
-//! A terminal's logs: what was done to it, the commands its shell
-//! ran, and the screenshots taken of it, one JSON object a line in `activity.jsonl`,
-//! `commands.jsonl` and `screenshots.jsonl` under its folder. The daemon appends; the app and
+//! A terminal's logs: what was done to it and the commands its shell ran, one JSON object a
+//! line in `activity.jsonl` and `commands.jsonl` under its folder. The daemon appends; the app and
 //! the MCP ask it for what came past the byte offset they reached (`ReadLog`), so an idle log
 //! costs nothing.
 
@@ -20,17 +19,15 @@ pub const KEPT_OUTPUT_BYTES: usize = 64 * 1024;
 pub enum LogKind {
     Activity,
     Commands,
-    Screenshots,
 }
 
 impl LogKind {
-    pub const ALL: [LogKind; 3] = [LogKind::Activity, LogKind::Commands, LogKind::Screenshots];
+    pub const ALL: [LogKind; 2] = [LogKind::Activity, LogKind::Commands];
 
     pub fn file_name(self) -> &'static str {
         match self {
             LogKind::Activity => "activity.jsonl",
             LogKind::Commands => "commands.jsonl",
-            LogKind::Screenshots => "screenshots.jsonl",
         }
     }
 }
@@ -41,7 +38,7 @@ pub struct ActivityEntry {
     /// RFC 3339 in UTC, to the millisecond.
     pub time: String,
     pub actor: Actor,
-    /// The call as a line that does it again: `type "pnpm test"`, `claim --takeover`.
+    /// The call as a line that does it again: `type "pnpm test"`, `claim`.
     pub command: String,
     /// What it did, in words: `typed "pnpm test"`, `pressed enter 3 times`.
     pub action: String,
@@ -56,8 +53,6 @@ pub struct ActivityEntry {
     pub offset: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub screenshots: Vec<String>,
     /// What the call gave back, kept up to [`KEPT_OUTPUT_BYTES`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
@@ -100,21 +95,6 @@ pub struct CommandRecord {
     pub by: Option<Actor>,
     /// Its output as plain text, kept up to [`KEPT_OUTPUT_BYTES`].
     pub output: String,
-}
-
-/// A capture of the terminal's screen, its file under the terminal's folder.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ScreenshotEntry {
-    pub time: String,
-    pub offset: u64,
-    /// Relative to the terminal's folder: `screenshots/2026-10-30T14-22-05.006.png`.
-    pub path: String,
-    pub by: Actor,
-    pub width: u32,
-    pub height: u32,
-    pub scale: f64,
-    pub cols: u16,
-    pub rows: u16,
 }
 
 /// The complete lines a log gained past an offset, as `ReadLog` answers.

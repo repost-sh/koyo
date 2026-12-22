@@ -1,15 +1,16 @@
 //! A host's daemon of the tests' own: a stand-in for `koyo.term.v1.TerminalService`, served on
 //! gRPC's runtime in this process (`koyo_rpc`) through the streams the gateway would hand out, or
-//! at a socket in a folder as a daemon serves. It welcomes a session as another build's daemon;
-//! told it's behind, it lacks every call, the session's first among them, as a daemon of a
-//! release before this side's does. It answers an attach with the terminal's output from where
+//! at a socket in a folder as a daemon serves. It welcomes a session as another release's daemon
+//! that takes this side's calls; told it's older, as a daemon that takes them otherwise; told it's
+//! behind, it lacks every call, the session's first among them, as a daemon of a release before
+//! this side's does. It answers an attach with the terminal's output from where
 //! the attach asks, says what each attach asked for and which terminal each stream that ends
 //! was of, and can be taken away and brought back. Its terminal can end with it, as a restart
 //! ends it, refusing attaches until it runs again, which every session is told. It opens a
-//! terminal by a fresh handle, keeping it until it's closed, and lists those it keeps; told to,
-//! it holds the opens that come until it's told to let them through. It says each size a view
-//! asks for on its stream, and takes what's typed there to nowhere. A call that only sets what
-//! it doesn't keep (a name, a signal, a theme) is answered done; one that reads or holds what it
+//! terminal by a fresh handle, keeping it until it's closed, lists those it keeps and finds
+//! each by its handle, a respawn answering it as it is; told to, it holds the opens that come
+//! until it's told to let them through. It says each size a view asks for on its stream, and
+//! takes what's typed there to nowhere. A call that only sets what it doesn't keep (a theme) is answered done; one that reads or holds what it
 //! doesn't keep, or stops it, is refused as unsupported.
 
 mod service;
@@ -18,7 +19,7 @@ use std::io;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crossbeam_channel::{Receiver, Sender};
 use futures::channel::mpsc::UnboundedSender;
@@ -26,8 +27,7 @@ use koyo_proto::term::v1 as pb;
 use koyo_rpc::Origin;
 use koyo_rpc::serve::{Accepted, Incoming};
 use koyo_term_api::{
-    Account, Actor, Control, Event, EventKind, Handle, NameFrom, OpenRequest, Size, Status,
-    TerminalRecord,
+    Account, Actor, Control, Event, EventKind, Handle, OpenRequest, Size, Status, TerminalRecord,
 };
 use parking_lot::Mutex;
 use tonic::service::Routes;
@@ -50,6 +50,8 @@ struct State {
     up: AtomicBool,
     /// Whether it lacks every call.
     behind: AtomicBool,
+    /// The daemon version it welcomes a session as.
+    daemon_version: AtomicU32,
     /// The terminal's output so far.
     output: Mutex<Vec<u8>>,
     /// The host's end of every connection made through its connector, to take them away.
@@ -58,6 +60,8 @@ struct State {
     sessions: Mutex<Vec<UnboundedSender<Result<pb::WatchResponse, tonic::Status>>>>,
     /// The number the next session is known by.
     next_session: AtomicU32,
+    /// The version of the last event said, which the next takes one past.
+    version: AtomicU64,
     /// Whether the terminal's program ended with the daemon it ran under, so an attach is
     /// refused until it runs again.
     ended: AtomicBool,
@@ -88,10 +92,12 @@ impl Host {
         let state = State {
             up: AtomicBool::new(true),
             behind: AtomicBool::new(false),
+            daemon_version: AtomicU32::new(koyo_term_api::DAEMON_VERSION),
             output: Mutex::new(output.as_bytes().to_vec()),
             streams: Mutex::default(),
             sessions: Mutex::default(),
             next_session: AtomicU32::new(1),
+            version: AtomicU64::new(0),
             ended: AtomicBool::new(false),
             attaches,
             let_go: crossbeam_channel::unbounded(),
@@ -164,6 +170,13 @@ impl Host {
         self.state.behind.store(true, Ordering::Release);
     }
 
+    /// Welcomes sessions from now on as a daemon of a build before the oldest whose calls this
+    /// side's are taken rightly by (`OLDEST_DAEMON`), which has every call.
+    pub fn older(&self) {
+        let older = koyo_term_api::OLDEST_DAEMON - 1;
+        self.state.daemon_version.store(older, Ordering::Release);
+    }
+
     /// The terminal prints `more`, which attaches from now on are sent.
     pub fn print(&self, more: &str) {
         self.state.output.lock().extend_from_slice(more.as_bytes());
@@ -181,10 +194,16 @@ impl Host {
     pub fn run_again(&self, handle: &Handle, output: &str) {
         *self.state.output.lock() = output.as_bytes().to_vec();
         self.state.ended.store(false, Ordering::Release);
+        let version = self.state.version.fetch_add(1, Ordering::AcqRel) + 1;
+        let terminal = TerminalRecord {
+            version,
+            ..record(handle.clone())
+        };
         let said = pb::WatchResponse::from(&Event {
             handle: handle.clone(),
+            version,
             kind: EventKind::Opened {
-                terminal: Box::new(record(handle.clone())),
+                terminal: Box::new(terminal),
             },
         });
         (self.state.sessions.lock())
@@ -251,7 +270,6 @@ fn record(handle: Handle) -> TerminalRecord {
     TerminalRecord {
         handle,
         worktree: None,
-        name: "zsh".into(),
         title: None,
         cwd: "/".into(),
         runs_in: "/".into(),
@@ -259,14 +277,13 @@ fn record(handle: Handle) -> TerminalRecord {
         env: std::collections::BTreeMap::new(),
         account: Account::InUse,
         size: Size::cells(80, 24),
-        labels: std::collections::BTreeSet::new(),
         created_ms: 0,
         created_by: Actor::system(),
         incarnation: 1,
         pid: Some(1),
         exit: None,
-        status: Status::Idle,
-        status_reason: "prompt".into(),
+        status: Status::Prompt,
+        status_reason: String::new(),
         last_exit: None,
         progress: None,
         control: Control::default(),
@@ -274,7 +291,9 @@ fn record(handle: Handle) -> TerminalRecord {
         last_output_ms: 0,
         pinned: None,
         chat: None,
-        name_from: NameFrom::Given,
-        lead: None,
+        runs: "zsh".into(),
+        process: None,
+        close_after_exit: koyo_term_api::CloseAfterExit::Never,
+        version: 0,
     }
 }

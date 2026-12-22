@@ -25,6 +25,8 @@ mod agents;
 mod asking;
 mod chats;
 mod cuts;
+#[path = "../support/daemons.rs"]
+mod daemons;
 mod filters;
 mod fix;
 #[path = "../support/login.rs"]
@@ -64,8 +66,8 @@ const WAIT: Duration = Duration::from_secs(60);
 /// The remote both hosts' clones fetch from, which gives the project one key on both.
 const REMOTE: &str = "https://example.test/team/app.git";
 
-/// A host: its folder, its daemons, and a session with its workspace service. Its daemons are
-/// stopped and its folder removed when it's dropped.
+/// A host: its folder, its daemons, and a session with its workspace service. Its terminals are
+/// ended, its daemons stopped and its folder removed when it's dropped.
 struct Host {
     name: String,
     root: PathBuf,
@@ -298,14 +300,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        for daemon in [
-            self.daemons.gateway().dir(),
-            self.daemons.workspace().dir(),
-            &self.agents,
-            self.daemons.terminal().dir(),
-        ] {
-            let _ = koyo_daemon::stop(daemon, |_| false);
-        }
+        daemons::end_all(&self.daemons, &self.agents);
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

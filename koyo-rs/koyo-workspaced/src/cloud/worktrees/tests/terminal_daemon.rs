@@ -1,7 +1,8 @@
 //! A stand-in for the host's terminal daemon, which a test that runs processes starts where the
 //! service is told it listens, serving `koyo.term.v1.TerminalService` as the daemon does: it
 //! welcomes a client, and keeps each open it's asked, beside the kind of client whose session
-//! asked, running the terminal it names unless one by that name runs, which it leaves as it is.
+//! asked, running the terminal of the process it asks for unless that one runs, which it leaves
+//! as it is.
 //! It runs no program, and refuses every other call. Restarted, it ends every terminal and every
 //! connection, as the daemon's restart does, and listens on.
 
@@ -17,8 +18,8 @@ use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalSer
 use koyo_rpc::Origin;
 use koyo_term_control::client::SESSION_HEADER;
 use koyo_term_control::{
-    Account, Actor, ClientKind, Control, Handle, Hello, NameFrom, Naming, OpenRequest, Place,
-    Selector, Size, Status, TerminalRecord, Welcome,
+    Account, Actor, ClientKind, Control, Handle, Hello, OpenRequest, Place, Program, Selector,
+    Size, Status, TerminalRecord, Welcome,
 };
 use parking_lot::{Condvar, Mutex};
 use tokio_stream::StreamExt as _;
@@ -38,7 +39,7 @@ pub(super) struct TerminalDaemon {
 pub(super) struct Opens {
     /// Each open asked, in order, beside the kind of client that asked.
     pub asked: Vec<(ClientKind, OpenRequest)>,
-    /// The terminals that run, by name.
+    /// The terminals that run, by the process each runs.
     pub running: BTreeSet<String>,
 }
 
@@ -126,10 +127,9 @@ impl TerminalService for Serving {
             return Err(tonic::Status::failed_precondition("no such session"));
         };
         let open = OpenRequest::try_from(request.into_inner())?;
-        let (terminal, existed) = opened(&self.0, kind, open)?;
+        let terminal = opened(&self.0, kind, open)?;
         Ok(Response::new(pb::OpenResponse {
             terminal: Some(terminal.into()),
-            existed,
         }))
     }
 
@@ -140,11 +140,11 @@ impl TerminalService for Serving {
         Err(unasked("Attach"))
     }
 
-    async fn list_worktrees(
+    async fn get_terminal(
         &self,
-        _: Request<pb::ListWorktreesRequest>,
-    ) -> Answer<pb::ListWorktreesResponse> {
-        Err(unasked("ListWorktrees"))
+        _: Request<pb::GetTerminalRequest>,
+    ) -> Answer<pb::GetTerminalResponse> {
+        Err(unasked("GetTerminal"))
     }
 
     async fn list_terminals(
@@ -158,12 +158,12 @@ impl TerminalService for Serving {
         Err(unasked("Pin"))
     }
 
-    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
-        Err(unasked("Rename"))
+    async fn respawn(&self, _: Request<pb::RespawnRequest>) -> Answer<pb::RespawnResponse> {
+        Err(unasked("Respawn"))
     }
 
-    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
-        Err(unasked("Signal"))
+    async fn wait(&self, _: Request<pb::WaitRequest>) -> Answer<pb::WaitResponse> {
+        Err(unasked("Wait"))
     }
 
     async fn close(&self, _: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
@@ -176,10 +176,6 @@ impl TerminalService for Serving {
 
     async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
         Err(unasked("Release"))
-    }
-
-    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
-        Err(unasked("Renew"))
     }
 
     async fn send(&self, _: Request<pb::SendRequest>) -> Answer<pb::SendResponse> {
@@ -208,20 +204,6 @@ impl TerminalService for Serving {
         Err(unasked("ReadLog"))
     }
 
-    async fn read_screenshot(
-        &self,
-        _: Request<pb::ReadScreenshotRequest>,
-    ) -> Answer<pb::ReadScreenshotResponse> {
-        Err(unasked("ReadScreenshot"))
-    }
-
-    async fn get_diagnostics(
-        &self,
-        _: Request<pb::GetDiagnosticsRequest>,
-    ) -> Answer<pb::GetDiagnosticsResponse> {
-        Err(unasked("GetDiagnostics"))
-    }
-
     async fn shutdown(&self, _: Request<pb::ShutdownRequest>) -> Answer<pb::ShutdownResponse> {
         Err(unasked("Shutdown"))
     }
@@ -232,21 +214,19 @@ fn unasked(call: &str) -> tonic::Status {
     tonic::Status::internal(format!("the terminal daemon wasn't to be asked {call}"))
 }
 
-/// Keeps `open`, which a client of `kind` asked, and runs its terminal unless one by its name
-/// runs: the stand-in's answer, the terminal and whether it was there already.
+/// Keeps `open`, which a client of `kind` asked, and runs the terminal of its process unless
+/// that one runs: the stand-in's answer, the terminal.
 fn opened(
     state: &State,
     kind: ClientKind,
     open: OpenRequest,
-) -> Result<(TerminalRecord, bool), tonic::Status> {
+) -> Result<TerminalRecord, tonic::Status> {
     let terminal = record(&open)?;
     let mut opens = state.opens.lock();
-    let named = |(_, asked): &(ClientKind, OpenRequest)| asked.name == open.name;
-    let existed = opens.asked.iter().any(named);
-    opens.running.insert(terminal.name.clone());
+    opens.running.extend(terminal.process.clone());
     opens.asked.push((kind, open));
     state.changed.notify_all();
-    Ok((terminal, existed))
+    Ok(terminal)
 }
 
 fn welcome(session: String) -> Welcome {
@@ -254,7 +234,7 @@ fn welcome(session: String) -> Welcome {
         session,
         actor: Actor::system(),
         release: "1.0.0".into(),
-        daemon_version: 1,
+        daemon_version: koyo_term_control::DAEMON_VERSION,
     }
 }
 
@@ -267,13 +247,12 @@ fn record(open: &OpenRequest) -> Result<TerminalRecord, tonic::Status> {
     else {
         return Err(unasked(&format!("for {:?}", open.place)));
     };
-    let Naming::Exactly(name) = &open.name else {
-        return Err(unasked(&format!("for {:?}", open.name)));
+    let Some(Program::Process { process, line }) = &open.program else {
+        return Err(unasked(&format!("for {:?}", open.program)));
     };
     Ok(TerminalRecord {
-        handle: Handle(format!("term_{name}")),
+        handle: Handle(format!("term_{process}")),
         worktree: None,
-        name: name.clone(),
         title: None,
         cwd: cwd.clone(),
         runs_in: cwd.clone(),
@@ -281,7 +260,6 @@ fn record(open: &OpenRequest) -> Result<TerminalRecord, tonic::Status> {
         env: BTreeMap::new(),
         account: Account::InUse,
         size: Size::cells(80, 24),
-        labels: BTreeSet::new(),
         created_ms: 0,
         created_by: Actor::system(),
         incarnation: 1,
@@ -296,7 +274,7 @@ fn record(open: &OpenRequest) -> Result<TerminalRecord, tonic::Status> {
         last_output_ms: 0,
         pinned: None,
         chat: None,
-        name_from: NameFrom::Given,
-        lead: None,
+        runs: line.clone(),
+        process: Some(process.clone()),
     })
 }

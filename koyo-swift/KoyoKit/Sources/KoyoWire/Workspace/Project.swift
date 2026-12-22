@@ -9,6 +9,12 @@ package struct Project: Decodable, Hashable, Sendable, Identifiable {
 
     package var id: Key { key }
 
+    package init(key: Key, name: String, worktrees: [Worktree]) {
+        self.key = key
+        self.name = name
+        self.worktrees = worktrees
+    }
+
     /// What a project is known by on every host that holds it: its repository's remote,
     /// normalised, or the key a host minted for it.
     package enum Key: Codable, Hashable, Sendable {

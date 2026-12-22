@@ -5,8 +5,8 @@ import SwiftUI
 /// The strip of a session's tab, floating persistently at the bottom of `TabPanes`: a glass capsule
 /// of a glyph for each of its panes and, at the far right, its info's, with a lighter pill that
 /// slides continuously with `scroll.page` across the slots without rebuilding the strip; and beside
-/// it the glass `+`, which pops out a centered menu above it to open a new terminal or chat right
-/// after the pane shown.
+/// it the glass `+`, which pops out a centered menu above it to open a new terminal, in the tab's
+/// terminal group when it has one, or a new chat right after the pane shown (`PaneKeeper.add`).
 struct PaneStrip: View {
     fileprivate static let slotWidth: CGFloat = 30
     fileprivate static let slotHeight: CGFloat = 24
@@ -24,15 +24,18 @@ struct PaneStrip: View {
     @Environment(Phone.self) private var phone
 
     var body: some View {
+        let panes = tab.panes
         HStack(spacing: 8) {
             HStack(spacing: Self.slotGap) {
-                ForEach(Array(tab.panes.enumerated()), id: \.element.pane) { at, info in
-                    slot(.pane(info.pane), called: Words.pane(at + 1, of: tab.panes.count)) {
-                        PaneGlyph(
-                            kind: info.kind,
-                            provider: info.provider(on: tab.host, of: phone),
-                            monochrome: true
-                        )
+                ForEach(Array(panes.enumerated()), id: \.element) { at, pane in
+                    slot(.pane(pane), called: Words.pane(at + 1, of: panes.count)) {
+                        if let info = tab.info(pane) {
+                            PaneGlyph(
+                                kind: info.kind,
+                                provider: info.provider(on: tab.host, of: phone),
+                                monochrome: true
+                            )
+                        }
                     }
                 }
                 slot(.info, called: Words.info) {
@@ -42,13 +45,13 @@ struct PaneStrip: View {
                 .accessibilityIdentifier("show-info")
             }
             .background(alignment: .leading) {
-                PaneStripHighlight(count: tab.panes.count + 1, scroll: scroll)
+                PaneStripHighlight(count: panes.count + 1, scroll: scroll)
             }
             .padding(Self.capsuleInset)
             .glassCapsule()
             PlusPicker(
-                accessibilityLabel: Words.splitPane,
-                accessibilityID: "split-pane",
+                accessibilityLabel: Words.newSession,
+                accessibilityID: "new-session",
                 disabled: split == nil
             ) { kind in split?(kind) }
         }

@@ -21,9 +21,10 @@ use gpui_kit::{
 
 use super::hover::Hovered;
 use super::rows::TAB_ICON;
-use super::{Look, PILL_ROUNDED, ROUNDED, pill, shown_on_hover};
+use super::{Look, PILL_ROUNDED, ROUNDED, pill};
 use crate::model::Pinned;
 use crate::pane::{ROW_GLYPH, row_sized, sized_close_button};
+use crate::shell::shown_on_hover;
 use crate::shell::{
     Arrange, Face, Landing, Shell, TileHand, drag_chip, hides_pinned_zone, pinned_picture,
     pinned_zone_says,
@@ -84,7 +85,7 @@ pub fn region(
     look: Look,
     cx: &Context<Shell>,
 ) -> Option<Stateful<Div>> {
-    let region = shell.pinned_region("sidebar-pinned", (taking, look.tile_hover), cx)?;
+    let region = shell.pinned_region("sidebar-pinned", (taking, look.p.hover), cx)?;
     let region = region.relative();
     let grid = ("sidebar-pinned-grid", (Arrange::Grid(per_row), px(GAP)));
     let landing = Landing {
@@ -106,7 +107,7 @@ pub fn region(
         .rounded(px(PILL_ROUNDED + OUTLINE))
         .border_1()
         .border_dashed()
-        .border_color(look.label.opacity(0.6));
+        .border_color(look.p.muted.opacity(0.6));
     Some(pill(region, look).child(grid).when(taking, |pill| pill.child(outline)))
 }
 
@@ -136,9 +137,9 @@ fn zone(taking: bool, look: Look) -> Div {
         .rounded(px(10.))
         .border_1()
         .border_dashed()
-        .border_color(look.label.opacity(if taking { 0.6 } else { 0.35 }))
+        .border_color(p.muted.opacity(if taking { 0.6 } else { 0.35 }))
         .text_xs()
-        .text_color(look.label.opacity(if taking { 1. } else { 0.8 }))
+        .text_color(p.muted.opacity(if taking { 1. } else { 0.8 }))
         .child(pinned_zone_says(taking))
         .when(!taking, |zone| zone.child(end))
 }
@@ -152,7 +153,7 @@ pub(super) fn takes_pins(
     cx: &Context<Shell>,
     unpinned: impl Fn(&mut Shell, u64, &mut Context<Shell>) + 'static,
 ) -> Stateful<Div> {
-    row.drag_over::<DraggedPin>(move |style, _, _, _| style.bg(look.row_hover))
+    row.drag_over::<DraggedPin>(move |style, _, _, _| style.bg(look.p.hover))
         .on_drop(cx.listener(move |this, pin: &DraggedPin, _, cx| unpinned(this, pin.key, cx)))
 }
 
@@ -188,9 +189,9 @@ fn tile(
         .justify_center()
         .rounded(px(ROUNDED))
         .cursor_pointer()
-        .when(shown, |tile| tile.bg(look.tile_selected))
-        .when(!shown, |tile| tile.hover(|style| style.bg(look.tile_hover)))
-        .when(lifted, |tile| tile.bg(look.tile_selected).shadow_md())
+        .when(shown, |tile| tile.bg(look.p.selected))
+        .when(!shown, |tile| tile.hover(|style| style.bg(look.p.hover)))
+        .when(lifted, |tile| tile.bg(look.p.selected).shadow_md())
         .on_prepaint(shell.sidebar_hover.noting(hovered))
         .on_hover(cx.listener(move |this, over: &bool, window, cx| {
             this.hover(hovered, *over, window, cx);

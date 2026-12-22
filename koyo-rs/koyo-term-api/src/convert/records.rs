@@ -5,11 +5,12 @@ use std::path::PathBuf;
 use koyo_proto::term::v1 as pb;
 
 use super::{Invalid, cells, required, text};
-use crate::protocol::{Account, WorktreeSummary};
+use crate::protocol::Account;
 use crate::terminal::{
-    Actor, ActorKind, CliChat, Control, Controller, Exit, Handle, NameFrom, Pinned, Progress,
-    Selector, Size, Status, TerminalRecord, TerminalSummary, WorktreeRef,
+    Actor, ActorKind, CliChat, Control, Controller, Exit, Pinned, Progress, Selector, Size, Status,
+    TerminalRecord, TerminalSummary, WorktreeRef,
 };
+use crate::ulid::Handle;
 
 impl From<&WorktreeRef> for pb::WorktreeRef {
     fn from(worktree: &WorktreeRef) -> Self {
@@ -141,7 +142,8 @@ impl From<Status> for pb::Status {
         match status {
             Status::Unknown => pb::Status::Unspecified,
             Status::Running => pb::Status::Running,
-            Status::Idle => pb::Status::Idle,
+            Status::Prompt => pb::Status::Prompt,
+            Status::Quiet => pb::Status::Quiet,
             Status::NeedsInput => pb::Status::NeedsInput,
             Status::Exited => pb::Status::Exited,
         }
@@ -152,7 +154,8 @@ impl From<Status> for pb::Status {
 pub fn status(number: i32) -> Status {
     match pb::Status::try_from(number) {
         Ok(pb::Status::Running) => Status::Running,
-        Ok(pb::Status::Idle) => Status::Idle,
+        Ok(pb::Status::Prompt) => Status::Prompt,
+        Ok(pb::Status::Quiet) => Status::Quiet,
         Ok(pb::Status::NeedsInput) => Status::NeedsInput,
         Ok(pb::Status::Exited) => Status::Exited,
         Ok(pb::Status::Unspecified) | Err(_) => Status::Unknown,
@@ -202,12 +205,10 @@ impl From<&Controller> for pb::Controller {
                 actor,
                 since_ms,
                 lease_until_ms,
-                reason,
             } => Kind::Agent(pb::AgentControl {
                 actor: Some(actor.into()),
                 since_ms: *since_ms,
                 lease_until_ms: *lease_until_ms,
-                reason: reason.clone(),
             }),
         };
         pb::Controller { kind: Some(kind) }
@@ -228,7 +229,6 @@ impl TryFrom<pb::Controller> for Controller {
                 actor: required(agent.actor, "actor")?.into(),
                 since_ms: agent.since_ms,
                 lease_until_ms: agent.lease_until_ms,
-                reason: agent.reason,
             },
         })
     }
@@ -238,7 +238,6 @@ impl From<&Control> for pb::Control {
     fn from(control: &Control) -> Self {
         pb::Control {
             holder: control.holder.as_ref().map(Into::into),
-            observers: control.observers.iter().map(Into::into).collect(),
         }
     }
 }
@@ -249,7 +248,6 @@ impl TryFrom<pb::Control> for Control {
     fn try_from(control: pb::Control) -> Result<Self, Invalid> {
         Ok(Control {
             holder: control.holder.map(TryInto::try_into).transpose()?,
-            observers: control.observers.into_iter().map(Into::into).collect(),
         })
     }
 }
@@ -260,6 +258,7 @@ impl From<Exit> for pb::Exit {
             code: exit.code,
             signal: exit.signal,
             daemon_restart: exit.daemon_restart,
+            ended_ms: exit.ended_ms,
         }
     }
 }
@@ -270,6 +269,7 @@ impl From<pb::Exit> for Exit {
             code: exit.code,
             signal: exit.signal,
             daemon_restart: exit.daemon_restart,
+            ended_ms: exit.ended_ms,
         }
     }
 }
@@ -312,14 +312,9 @@ pub fn account(number: i32) -> Account {
 
 impl From<TerminalRecord> for pb::Terminal {
     fn from(record: TerminalRecord) -> Self {
-        let name_from = match record.name_from {
-            NameFrom::Given => pb::NameFrom::Given,
-            NameFrom::Made => pb::NameFrom::Made,
-        };
         pb::Terminal {
             handle: record.handle.0,
             worktree: record.worktree.as_ref().map(Into::into),
-            name: record.name,
             title: record.title,
             cwd: text(&record.cwd),
             runs_in: text(&record.runs_in),
@@ -327,7 +322,6 @@ impl From<TerminalRecord> for pb::Terminal {
             env: record.env.into_iter().collect(),
             account: pb::Account::from(record.account).into(),
             size: Some(record.size.into()),
-            labels: record.labels.into_iter().collect(),
             created_ms: record.created_ms,
             created_by: Some((&record.created_by).into()),
             incarnation: record.incarnation,
@@ -342,8 +336,10 @@ impl From<TerminalRecord> for pb::Terminal {
             last_output_ms: record.last_output_ms,
             pinned: record.pinned.as_ref().map(Into::into),
             chat: record.chat.as_ref().map(Into::into),
-            name_from: name_from.into(),
-            lead: record.lead.as_ref().map(Into::into),
+            runs: record.runs,
+            process: record.process,
+            version: record.version,
+            close_after_exit: record.close_after_exit.into(),
         }
     }
 }
@@ -358,14 +354,9 @@ impl TryFrom<pb::Terminal> for TerminalRecord {
     type Error = Invalid;
 
     fn try_from(terminal: pb::Terminal) -> Result<Self, Invalid> {
-        let name_from = match pb::NameFrom::try_from(terminal.name_from) {
-            Ok(pb::NameFrom::Made) => NameFrom::Made,
-            Ok(pb::NameFrom::Given | pb::NameFrom::Unspecified) | Err(_) => NameFrom::Given,
-        };
         Ok(TerminalRecord {
             handle: Handle(terminal.handle),
             worktree: terminal.worktree.map(Into::into),
-            name: terminal.name,
             title: terminal.title,
             cwd: PathBuf::from(terminal.cwd),
             runs_in: PathBuf::from(terminal.runs_in),
@@ -373,7 +364,6 @@ impl TryFrom<pb::Terminal> for TerminalRecord {
             env: terminal.env.into_iter().collect(),
             account: account(terminal.account),
             size: required(terminal.size, "size")?.try_into()?,
-            labels: terminal.labels.into_iter().collect(),
             created_ms: terminal.created_ms,
             created_by: required(terminal.created_by, "created_by")?.into(),
             incarnation: terminal.incarnation,
@@ -392,8 +382,10 @@ impl TryFrom<pb::Terminal> for TerminalRecord {
             last_output_ms: terminal.last_output_ms,
             pinned: terminal.pinned.map(TryInto::try_into).transpose()?,
             chat: terminal.chat.map(Into::into),
-            name_from,
-            lead: terminal.lead.map(Into::into),
+            runs: terminal.runs,
+            process: terminal.process,
+            close_after_exit: terminal.close_after_exit.into(),
+            version: terminal.version,
         })
     }
 }
@@ -414,28 +406,6 @@ impl TryFrom<pb::TerminalSummary> for TerminalSummary {
         Ok(TerminalSummary {
             record: required(summary.terminal, "terminal")?.try_into()?,
             preview: summary.preview,
-        })
-    }
-}
-
-impl From<&WorktreeSummary> for pb::WorktreeSummary {
-    fn from(summary: &WorktreeSummary) -> Self {
-        pb::WorktreeSummary {
-            worktree: Some((&summary.worktree).into()),
-            terminals: summary.terminals,
-            needs_input: summary.needs_input,
-        }
-    }
-}
-
-impl TryFrom<pb::WorktreeSummary> for WorktreeSummary {
-    type Error = Invalid;
-
-    fn try_from(summary: pb::WorktreeSummary) -> Result<Self, Invalid> {
-        Ok(WorktreeSummary {
-            worktree: required(summary.worktree, "worktree")?.into(),
-            terminals: summary.terminals,
-            needs_input: summary.needs_input,
         })
     }
 }

@@ -111,7 +111,6 @@ fn terminals_config() -> std::io::Result<Config> {
         release: env!("CARGO_PKG_VERSION"),
         grants: TerminalScope::AGENT.to_vec(),
         cwd: None,
-        session: None,
         client: None,
     })
 }

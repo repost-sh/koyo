@@ -39,7 +39,7 @@ impl BrowserView {
             return None;
         };
         let pane = self.pane;
-        let base = argb(theme::palette(cx).floating());
+        let base = argb(theme::palette(cx).card);
         let cookie = OwnCookie {
             url: workbench.server.clone(),
             name: workbench.cookie.name.to_owned(),

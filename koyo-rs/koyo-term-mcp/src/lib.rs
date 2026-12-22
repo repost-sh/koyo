@@ -15,12 +15,9 @@ mod contained;
 mod guide;
 pub mod http;
 mod launch;
-mod resources;
 mod server;
 mod socket;
-mod subscriptions;
 mod tools;
-mod watch;
 
 use std::io::{self, Write as _};
 use std::path::PathBuf;
@@ -112,8 +109,6 @@ pub struct Config {
     pub grants: Vec<Scope>,
     /// Where the agent runs: the worktree `current` means.
     pub cwd: Option<PathBuf>,
-    /// The agent's own session, when the app launched it.
-    pub session: Option<String>,
     /// The name to call as, instead of the MCP client's own (`--client`).
     pub client: Option<String>,
     /// The release of Koyo the server came with, which it tells the daemon.
@@ -223,7 +218,6 @@ pub fn main(
         daemon,
         grants: options.grants,
         cwd: std::env::current_dir().ok(),
-        session: std::env::var("KOYO_AGENT_SESSION").ok(),
         client: options.client,
         release,
     };

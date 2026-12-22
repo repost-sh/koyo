@@ -5,7 +5,7 @@ use koyo_rpc::call::{Invalid, required};
 use koyo_rpc::said_as;
 
 use crate::convert::{all, enumerated, enumeration, given, read_all};
-use crate::ops::shared::{Axis, OpenKind, PaneInfo, PaneTree};
+use crate::ops::shared::{Axis, GroupedTerminal, OpenKind, PaneInfo, PaneTree};
 use crate::ops::tab::{PersonsTabs, TabInfo, TabListInput, TabListOutput, WorktreeTabs};
 
 enumeration!(Axis { Row, Column });
@@ -22,7 +22,7 @@ impl TryFrom<pb::PaneKind> for OpenKind {
             pb::PaneKind::Desktop => OpenKind::Desktop,
             pb::PaneKind::Device => OpenKind::Device,
             pb::PaneKind::Launcher => OpenKind::Launcher,
-            pb::PaneKind::Viewer | pb::PaneKind::Unspecified => {
+            pb::PaneKind::Viewer | pb::PaneKind::TerminalGroup | pb::PaneKind::Unspecified => {
                 return Err(Invalid("no new pane is of that kind".to_owned()));
             }
         })
@@ -77,9 +77,12 @@ impl From<PaneInfo> for pb::Pane {
             terminal: value.terminal.unwrap_or_default(),
             chat: value.chat.unwrap_or_default(),
             focused: value.focused,
+            terminals: all(value.terminals),
         }
     }
 }
+
+said_as!(GroupedTerminal { terminal; title } in GroupedTerminal);
 
 impl TryFrom<pb::Pane> for PaneInfo {
     type Error = Invalid;
@@ -94,6 +97,7 @@ impl TryFrom<pb::Pane> for PaneInfo {
             terminal: given(value.terminal),
             chat: given(value.chat),
             focused: value.focused,
+            terminals: read_all(value.terminals)?,
         })
     }
 }
@@ -131,6 +135,7 @@ impl From<TabListOutput> for pb::Tabs {
                 .map(|worktree| pb::WorktreeTabs {
                     path: worktree.path,
                     tabs: all(worktree.tabs),
+                    worktree: worktree.worktree,
                 })
                 .collect(),
             persons: value.persons.map(|persons| pb::PersonsTabs {
@@ -151,6 +156,7 @@ impl TryFrom<pb::Tabs> for TabListOutput {
                     Ok(WorktreeTabs {
                         path: worktree.path,
                         tabs: read_all(worktree.tabs)?,
+                        worktree: worktree.worktree,
                     })
                 })
                 .collect::<Result<_, Invalid>>()?,
@@ -171,6 +177,7 @@ said_as!(TabListOutput => tabs in ListTabsResponse, FollowTabsResponse);
 said_as!(
     TabListInput {
         worktree: Option::unwrap_or_default, given;
-        all: Option::unwrap_or_default, given
+        all: Option::unwrap_or_default, given;
+        persons
     } in ListTabsRequest, FollowTabsRequest
 );

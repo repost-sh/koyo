@@ -4,12 +4,13 @@ use gpui_kit::App;
 use koyo_app_api::ControlError;
 use koyo_app_api::ops::shared::{
     self,
-    Axis, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, ProjectKey, WorktreeInfo,
+    Axis, GroupedTerminal, PaneInfo, PaneKind, PanePlace, PaneTree, ProjectInfo, ProjectKey,
+    WorktreeInfo,
 };
 use koyo_git::Head;
 
 use super::select::{self, TabAt};
-use crate::model::{BranchUnit, Content, Pane, Project, SplitAxis, Tab};
+use crate::model::{BranchUnit, Content, Pane, Project, SplitAxis, Tab, TermRef};
 use crate::place::Key;
 use crate::shell::Shell;
 
@@ -88,9 +89,9 @@ pub(crate) fn worktree_at(
 
 /// Pane `pane`, the one with the keyboard when `focused`: what it is, and what it shows, a
 /// page's address, a viewer's file whether it's open or waits for its tab to be shown, a
-/// terminal's handle, a chat's id, once it has one, and its CLI's terminal when it runs in one.
+/// terminal's handle, a terminal group's terminals, a chat's id, once it has one, and its CLI's terminal when it runs in one.
 /// What the Editor shows is the workbench's own, and isn't said.
-pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneInfo {
+pub(crate) fn pane(pane: &Pane, focused: bool, cx: &App) -> PaneInfo {
     let of = |kind| PaneInfo {
         pane: pane.id,
         kind,
@@ -100,6 +101,7 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
         terminal: None,
         chat: None,
         focused,
+        terminals: Vec::new(),
     };
     match &pane.content {
         Content::Chat(chat) => PaneInfo {
@@ -107,13 +109,23 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
             ..of(PaneKind::Chat)
         },
         Content::CliChat(chat) => PaneInfo {
-            terminal: terminal_handle(shell, chat.terminal, cx),
+            terminal: chat.terminal.as_ref().map(handle_of),
             chat: Some(chat.chat.id.clone()),
             ..of(PaneKind::Chat)
         },
-        Content::Terminal(id) => PaneInfo {
-            terminal: id.and_then(|id| terminal_handle(shell, id, cx)),
+        Content::Terminal(terminal) => PaneInfo {
+            terminal: Some(handle_of(terminal)),
             ..of(PaneKind::Terminal)
+        },
+        Content::TerminalGroup(group) => PaneInfo {
+            terminal: Some(handle_of(&group.shown().terminal)),
+            terminals: (group.terminals().iter())
+                .map(|grouped| GroupedTerminal {
+                    terminal: handle_of(&grouped.terminal),
+                    title: grouped.title.to_string(),
+                })
+                .collect(),
+            ..of(PaneKind::TerminalGroup)
         },
         Content::Browser(browser) => PaneInfo {
             url: browser.address().map(str::to_owned),
@@ -130,16 +142,9 @@ pub(crate) fn pane(shell: &Shell, pane: &Pane, focused: bool, cx: &App) -> PaneI
     }
 }
 
-/// Terminal `id`'s handle in the daemon: its view's, once it's made, else the one it was
-/// brought back or opened with.
-fn terminal_handle(shell: &Shell, id: u64, cx: &App) -> Option<String> {
-    let shown = shell.shared.read(cx).terminals.view(id);
-    let handle = shown
-        .as_ref()
-        .and_then(|view| view.read(cx).handle().cloned());
-    handle
-        .or_else(|| shell.shared.read(cx).terminals.handle(id).cloned())
-        .map(|handle| handle.to_string())
+/// `terminal`'s handle in its daemon, as app control names it.
+fn handle_of(terminal: &TermRef) -> String {
+    terminal.handle.to_string()
 }
 
 /// `value` as its shortest decimal, as a person would write it: 0.3, not the

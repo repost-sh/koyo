@@ -8,6 +8,7 @@ use koyo_chat_api::ids::{ItemId, ThreadId};
 use koyo_chat_api::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
 use koyo_chat_api::model::{Item, Thread};
 use koyo_chat_api::verbosity::Preset;
+use koyo_app_api::accounts::AccountPick;
 use koyo_app_api::ops::shared::{Closed, PanePlace};
 use koyo_pool_api::{DeviceId, JoinCode};
 use koyo_term_api::{Handle, TerminalRecord};
@@ -20,15 +21,13 @@ use crate::chats::{self, FileToSend};
 use crate::checkouts;
 use crate::deleting::{self, Deleting};
 use crate::error::PhoneError;
-use crate::lists;
+use crate::home;
 use crate::macs;
 use crate::panes::{self, PaneAct};
 use crate::projects::Worktree;
 use crate::shared::Shared;
-use crate::spaces;
 use crate::terminals::{self, Act};
 use crate::themes::{self, Acknowledgement, ThemeChoice};
-use crate::update::{ListedTerminal, ListedThread};
 use crate::worktrees::{self, Bases, NewWorktree, OfferedFile, Server};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,12 +39,20 @@ pub enum Request {
     /// Removes `device` from the pool for good. This phone leaves, and is answered done
     /// whether or not a host could be told.
     Remove { device: DeviceId },
-    /// Follows `host`'s projects and the worktrees of each, in one list with those of every
-    /// other host followed (`docs/hosts.md` 6.6): answered done once they're followed, the list
-    /// coming as `Update::Projects`, then again each time it changes.
-    Projects { host: DeviceId },
-    /// `host`'s threads, as they are now, and each time they change, `Update::Threads`.
-    Threads { host: DeviceId },
+    /// Follows what the home is made of on `host` (`home`), each part asked for again now and
+    /// each time the host's connection is back: its projects and the worktrees of each, in one
+    /// list with those of every other host followed (`docs/hosts.md` 6.6), its threads, its
+    /// terminals, and of a Mac the spaces of its sidebar. Answered done once each answered, the
+    /// home coming as `Update::Home` once it took something of every host, then again each time
+    /// it changes; the first that failed, else.
+    Home { host: DeviceId },
+    /// Says the host the person picked on the home, or every host: the home is listed in its
+    /// spaces from now on while it's a Mac that has any, else in those of the first Mac, in the
+    /// order of their keys, that has any. Answered done.
+    HomeHost {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        host: Option<DeviceId>,
+    },
     /// A new thread on `host`, working in `cwd`.
     CreateThread { host: DeviceId, cwd: String },
     /// Follows `thread` on `host`: answered done once it's open, the thread coming as
@@ -108,9 +115,6 @@ pub enum Request {
         host: DeviceId,
         respond: RespondParams,
     },
-    /// `host`'s terminals, as they are now, and each time one opens, closes, is renamed or has
-    /// something else going on there, `Update::Terminals`.
-    Terminals { host: DeviceId },
     /// A new terminal in `worktree` on `host`, running the host's shell.
     OpenTerminal { host: DeviceId, worktree: PathBuf },
     /// Does `act` to `terminal` on `host`.
@@ -143,9 +147,9 @@ pub enum Request {
     /// The files git ignores in `project`, the main checkout on `host`, which a worktree made in
     /// Cloud takes along when ticked, each ticked at first or not.
     OfferedFiles { host: DeviceId, project: PathBuf },
-    /// Makes the worktree `new` asks for: answered with it once it's made, the pool's list
-    /// showing it as its host's follow hears it; in Cloud each step of its container's making
-    /// comes in that list too (`Update::Projects`).
+    /// Makes the worktree `new` asks for: answered with it once it's made, the home showing it as
+    /// its host's follow hears it; in Cloud each step of its container's making comes in the home
+    /// too (`Update::Home`).
     CreateWorktree(NewWorktree),
     /// What deleting the worktree `worktree` of `project`, the main checkout on `host`, would
     /// lose and do, as `host` says it: Delete's first question.
@@ -164,15 +168,6 @@ pub enum Request {
         loss: Loss,
         delete_branch: bool,
     },
-    /// Follows the layout of the worktree `worktree`, by its id, current on `host`, as the pool's
-    /// list has it: its tabs as the app of the Mac where its project lives lays them out (`host`
-    /// on a Mac; for a worktree on a server, the Mac that holds its project), `Update::Layout`
-    /// now and each time it changes, and with none while it has none, until `LeaveLayout`.
-    /// Answered done.
-    Layout { host: DeviceId, worktree: WorktreeId },
-    /// Lets go of the layout of the worktree `worktree` on `host`, as its sessions leave the
-    /// screen.
-    LeaveLayout { host: DeviceId, worktree: WorktreeId },
     /// Does `act` to the layout of the Mac `host`, a layout's `mac`, as the phone's person does:
     /// the Mac's window stays where it is, and the Mac asks no one.
     Pane { host: DeviceId, act: PaneAct },
@@ -190,8 +185,7 @@ pub enum Request {
     /// Answered done.
     Settings { host: DeviceId },
     /// Follows the theme of the Mac `host`, in either appearance, which its terminals on the phone
-    /// are drawn in: `Update::Look` now and each time its theme changes, with none while its app
-    /// can't be reached. Answered done.
+    /// are drawn in: `Update::Look` now and each time its theme changes. Answered done.
     Look { host: DeviceId },
     /// Koyo's colour themes, every one a Mac can pick, from the phone's own catalogue:
     /// `Answer::Themes`.
@@ -201,23 +195,24 @@ pub enum Request {
     /// Picks the theme `theme` names, by its id, on the Mac `host`, for the appearance it's a
     /// theme of: answered done once the Mac has it, which its look and settings then tell.
     PickTheme { host: DeviceId, theme: String },
+    /// Follows the accounts of the Mac `host` and their usage: `Update::Accounts` now and each time
+    /// one changes. Answered done.
+    Accounts { host: DeviceId },
+    /// Makes the account `pick` names the one its provider's chats run as, as the person picks it
+    /// on the Mac `host`: a Claude account for every device of the pool. Answered done once it's
+    /// taken, which `Update::Accounts` then says.
+    PickAccount { host: DeviceId, pick: AccountPick },
     /// Says the appearance the phone shows, dark when `dark`, which the Macs' terminals are
     /// drawn in the theme of from now on. Answered done.
     Appearance { dark: bool },
-    /// Follows the spaces of the Mac `host`'s sidebar, each with its projects and their
-    /// worktrees in the sidebar's order: `Update::Sidebar` now and each time they change, with
-    /// none while its app can't be reached. Answered done.
-    Sidebar { host: DeviceId },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Answer {
     Done,
-    Threads(Vec<ListedThread>),
     Thread(Box<Thread>),
     Catalog(Box<Catalog>),
-    Terminals(Vec<ListedTerminal>),
     Terminal(Box<TerminalRecord>),
     Branches(Box<Bases>),
     Preview(Option<Preview>),
@@ -256,8 +251,11 @@ pub fn handle(
             phone.join(&code).map(|()| Answer::Done)
         }
         Request::Remove { device } => phone.remove(device).map(|()| Answer::Done),
-        Request::Projects { host } => lists::projects(shared, host).map(|()| Answer::Done),
-        Request::Threads { host } => lists::threads(shared, host).map(Answer::Threads),
+        Request::Home { host } => home::follow(shared, host).map(|()| Answer::Done),
+        Request::HomeHost { host } => {
+            home::pick(shared, host);
+            Ok(Answer::Done)
+        }
         Request::CreateThread { host, cwd } => {
             chats::create(shared, host, cwd).map(|thread| Answer::Thread(Box::new(thread)))
         }
@@ -307,9 +305,6 @@ pub fn handle(
             let answered = services.chats.request::<RequestsRespond>(&respond);
             shared.answer(host, answered).map(|_| Answer::Done)
         }
-        Request::Terminals { host } => {
-            lists::terminals::follow(shared, host).map(Answer::Terminals)
-        }
         Request::OpenTerminal { host, worktree } => terminals::open(shared, host, worktree)
             .map(|terminal| Answer::Terminal(Box::new(terminal))),
         Request::Terminal {
@@ -317,11 +312,6 @@ pub fn handle(
             terminal,
             act,
         } => terminals::act(shared, host, &terminal, act),
-        Request::Layout { host, worktree } => macs::layout(shared, host, worktree).map(|()| Answer::Done),
-        Request::LeaveLayout { host, worktree } => {
-            macs::leave_layout(shared, host, worktree);
-            Ok(Answer::Done)
-        }
         Request::Pane { host, act } => panes::act(shared, host, act),
         Request::Checkout { host, worktree } => {
             checkouts::follow(shared, host, worktree).map(|()| Answer::Done)
@@ -337,11 +327,14 @@ pub fn handle(
         Request::PickTheme { host, theme } => {
             themes::pick(shared, host, &theme).map(|()| Answer::Done)
         }
+        Request::Accounts { host } => macs::accounts(shared, host).map(|()| Answer::Done),
+        Request::PickAccount { host, pick } => {
+            macs::pick_account(shared, host, pick).map(|()| Answer::Done)
+        }
         Request::Appearance { dark } => {
             shared.terminals_open.take_appearance(dark);
             Ok(Answer::Done)
         }
-        Request::Sidebar { host } => spaces::follow(shared, host).map(|()| Answer::Done),
         worktree => handle_worktree(shared, worktree),
     }
 }

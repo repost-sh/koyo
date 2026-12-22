@@ -2,7 +2,7 @@
 //! how its branch stands against where it's published, and its pull request. Each checkout
 //! followed is opened once, however many follow it, and kept with two tasks on gRPC's runtime,
 //! whose reads each run where they may block. One keeps the changes (`koyo_checkout::Kept`), read
-//! as the follow begins, then again as the checkout's project says what was written. The other
+//! once its project watches it, then again as the project says what was written. The other
 //! keeps how the branch stands (`koyo_checkout::Known`), a round of reading it begun each time the
 //! last is old, and on another branch, where nothing known of the last one holds. Each state that differs from the last is sent to every follower, the first as soon as the
 //! changes are read. The tasks end, and the project with them, when the last follower lets go, or
@@ -213,7 +213,6 @@ async fn keep(path: PathBuf, told: Arc<Told>) {
     let mut kept = Kept::new(git, head);
     let mut standing = JoinSet::new();
     standing.spawn(stand(Arc::clone(kept.git()), Arc::clone(&told)));
-    read(&mut kept, &told).await;
     while let Some(update) = written.next().await {
         if let Some(why) = &update.unwatched {
             kept.unwatched(why);

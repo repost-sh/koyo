@@ -89,7 +89,7 @@ fn the_running_engine_is_told_each_new_length_a_page_fades_in_over(cx: &mut Test
     cx.update(crate::test_support::init);
     let host = FakeHost::serve("browser-fade-in-changed", cx);
     cx.update(|cx| crate::settings::update(cx, |settings| settings.focus_fade_ms = 400));
-    cx.update(|cx| crate::settings::update(cx, |settings| settings.focus_blur_pt = 20.));
+    cx.update(|cx| crate::settings::update(cx, |settings| settings.fade_inactive_tabs = true));
     cx.run_until_parked();
     let told = [AppRequest::FadeIn { ms: 300 }, AppRequest::FadeIn { ms: 400 }];
     assert_eq!(host.asked(cx), told, "once as it started, once as the length changed");

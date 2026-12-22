@@ -15,6 +15,7 @@
 //! program ended and a manager released it, it removes its socket and the program's environment
 //! file, and ends.
 
+pub mod manager;
 pub mod spec;
 pub mod wire;
 

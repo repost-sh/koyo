@@ -1,8 +1,7 @@
 //! The colour themes, drawn: a terminal printing the sixteen colours a program names by number,
 //! the Appearance settings and the Acknowledgements of whose work they are, in Andromeda and Kanso Pearl, Koyo's own, and in Catppuccin Mocha and
 //! Latte, saved as PNGs in `.artifacts/qa/themes/`, with the colours each theme gives the window.
-//! The window is drawn solid, the transparency slider at its right end, so the terminal's ground
-//! is the theme's exactly, as a phone draws it.
+//! The terminal's ground is the theme's exactly, as a phone draws it.
 //!
 //! ```sh
 //! mkdir -p .artifacts/t/home .artifacts/t/tmp && touch .artifacts/t/home/.zshrc &&
@@ -17,7 +16,7 @@ use std::time::{Duration, Instant};
 use gpui_kit::Action;
 use koyo_themes::Theme;
 
-use super::drive::{act, focused, in_focus, type_line, wait};
+use super::drive::{act, focused, type_line, wait};
 use super::{own_daemon, scratch_repository, select_repository, stop_own_daemon};
 use crate::navigation::SettingsPage;
 use crate::projects::read_worktrees;
@@ -59,7 +58,6 @@ fn shots(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     act(drawn, Box::new(NewTerminal))?;
     wait(drawn, "the prompt", |text| !text.trim().is_empty())?;
     focused(drawn)?;
-    in_focus(drawn)?;
     type_line(drawn, "export PS1='$ '")?;
     type_line(drawn, SWATCH)?;
     wait(drawn, "the colours", |text| {
@@ -104,7 +102,6 @@ fn pick(drawn: &mut Drawn, id: &str) -> Result<&'static Theme> {
     drawn.cx.update(|cx| {
         settings::update(cx, |settings| {
             settings.themes.pick(theme);
-            settings.themes.opacity = 1.;
         });
         cx.dispatch_action(appearance);
     });

@@ -10,8 +10,8 @@ use crate::place::{Key, WorktreeId};
 impl Workspace {
     /// Moves the tab at `from`, as `(project, branch, tab)`, to the checkout `to`, as
     /// `(project, branch)`, at `at` among its tabs, held by `by`, which shows it there. False
-    /// when it's on that checkout already, either isn't there, or it holds its checkout's Editor,
-    /// which shows that checkout's folder and stays with it.
+    /// when it's on that checkout already, either isn't there, or it holds its checkout's Editor
+    /// or terminal group, which show that checkout's folder and stay with it.
     pub fn move_tab_to_checkout(
         &mut self,
         by: Win,
@@ -19,8 +19,10 @@ impl Workspace {
         to: (usize, usize),
         at: usize,
     ) -> bool {
-        let editor = |held: &Tab| held.any_pane(&|pane| pane.kind() == PaneKind::Editor);
-        if (project, branch) == to || self.tab((project, branch, tab)).is_some_and(editor) {
+        let stays = |held: &Tab| {
+            held.any_pane(&|pane| matches!(pane.kind(), PaneKind::Editor | PaneKind::TerminalGroup))
+        };
+        if (project, branch) == to || self.tab((project, branch, tab)).is_some_and(stays) {
             return false;
         }
         self.settle(by, to, at, |workspace| {

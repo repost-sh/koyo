@@ -17,7 +17,7 @@ which answers `You said: <text>`, so no Claude session runs and nothing reaches 
 - `chat-stop`: ⌘. or Escape stops a running turn.
 - `chat-recall`: ↑ in an empty composer recalls the last prompt.
 - `chat-plan`: ⇧Tab toggles plan mode in the composer's footer.
-- `chat-look`: how the chat looks (its backdrop, its width, its markdown).
+- `chat-look`: how the chat looks (its width, its markdown).
 
 ## How to get to it (user POV)
 
@@ -52,7 +52,7 @@ Preconditions: the baseline, and the window made key and main (SKILL.md, Keyboar
   `chat_list` shows the chat `idle`.
 - **Show your work.** Text that starts with `Show your work` makes the fake emit tool work, an
   edit and a plan, so the timeline's rows for them can be shot.
-- **How it looks.** For a visual change (a backdrop, a width), take `$B shot chat-<state>` of the
+- **How it looks.** For a visual change (a width, the composer's card), take `$B shot chat-<state>` of the
   chat tab before and after, at the same window size. Add `$B probe windows` to the transcript
   so the size is on record.
 - **Proof.** The `chat_read` answers in the transcript, a shot of the timeline with the answer,
@@ -67,7 +67,7 @@ Preconditions: the baseline, and the window made key and main (SKILL.md, Keyboar
   `chat_send` refuse unless `probe state` prints `main true`. Return pressed through the probe
   isn't guarded, so check `state` yourself before sending with a key. If a prompt did go to the
   owner, tell them.
-- Selecting a chat tab (`tab_select`, `pane_focus`, `chat_open`, a click on its row) leaves the
+- Selecting a chat tab (`tab_select`, `chat_open`, a click on its row) leaves the
   keyboard at the window root, not in the composer. Only a new chat from the launcher, or a
   press in the composer, puts the keyboard there. Type only after `state` confirms it.
 - `chat_create` without `"select": true` doesn't show the chat.

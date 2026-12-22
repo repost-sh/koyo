@@ -10,17 +10,7 @@ use std::collections::BTreeSet;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::{DeviceState, State};
 
-use super::{TestPhone, started};
-
-/// How `device` stands in `state`; `None` when it isn't listed.
-fn standing(state: &State, device: DeviceId) -> Option<DeviceState> {
-    let State::Member { devices, .. } = state else {
-        return None;
-    };
-    (devices.iter())
-        .find(|listed| listed.key == device)
-        .map(|listed| listed.state.clone())
-}
+use super::{TestPhone, standing, started};
 
 /// The devices `state` lists.
 fn listed(state: &State) -> BTreeSet<DeviceId> {

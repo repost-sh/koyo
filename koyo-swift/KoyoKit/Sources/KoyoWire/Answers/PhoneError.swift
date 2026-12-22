@@ -13,9 +13,6 @@ package enum PhoneError: Decodable, Hashable, Sendable {
     case unknownDevice(DeviceKey)
     case notAHost(DeviceKey)
     case noHost
-    /// No Mac of the pool holds the project of a worktree on that host, a server's: it has no
-    /// layout, and its sessions stand alone.
-    case noMac(DeviceKey)
     case noAnswer
     case service(Service, detail: String)
     /// A Mac's app refused what it was asked, as it says it.
@@ -55,7 +52,6 @@ package enum PhoneError: Decodable, Hashable, Sendable {
         case "unknown_device": self = .unknownDevice(try tagged.value())
         case "not_a_host": self = .notAHost(try tagged.value())
         case "no_host": self = .noHost
-        case "no_mac": self = .noMac(try tagged.value())
         case "no_answer": self = .noAnswer
         case "service":
             let fields = try tagged.value(ServiceFailed.self)

@@ -4,11 +4,11 @@ import Observation
 
 /// Where the app is: the sessions open on the navigation stack over the home's list (`stack`),
 /// each with its tab (`OpenTab`); the pane shown of each tab of the Macs' layouts (`panes`); what
-/// the home keeps, the host shown, one picked or every host, the filter and the search, the space
+/// the home keeps, the host shown, one picked or every host, the filter, the space
 /// the list shows, and the repositories and worktrees folded away; and whether Settings or a
 /// host's code shows. A session opened is pushed over what shows, and a worktree picked in a
-/// session's header opens its first session in place of the one shown. New chats and terminals
-/// are made here, then opened.
+/// session's header opens its first session in place of the one shown, as a terminal moved to
+/// another tab of a Mac's layout does. New chats and terminals are made here, then opened.
 @MainActor
 @Observable
 final class Navigator {
@@ -22,13 +22,16 @@ final class Navigator {
     @ObservationIgnored private var stackTabs: [Route: OpenTab] = [:]
     /// What the phone does to the Macs' layouts, and the pane it shows of each of their tabs.
     let panes: PaneKeeper
-    /// The host the home shows; nil for every host.
-    var host: DeviceKey?
-    /// What the home keeps of the sessions, the words searched for, and whether the search field
-    /// is open.
+    /// The host the person picked; nil for every host. The core is told, and lists the home for
+    /// it, in that host's spaces while it's a Mac that has any: the list narrows to it once that
+    /// home comes (`Directory`).
+    var host: DeviceKey? {
+        didSet {
+            if host != oldValue { phone.pickHost(host) }
+        }
+    }
+    /// What the home keeps of the sessions.
     var shown = Directory.Shown.all
-    var query = ""
-    var searching = false
     /// The worktrees whose sessions are folded away in the list, by id.
     var folded: Set<String> = []
     /// The repositories whose worktrees are folded away in the list, by key.
@@ -37,22 +40,10 @@ final class Navigator {
     /// list shows the space the Mac shows.
     var space: Directory.Page.Key?
     /// Whether Settings shows, over everything, and the code of a host to add.
-    var settings = false {
-        didSet {
-            if settings, !oldValue { dismissSearch() }
-        }
-    }
-    var joining = false {
-        didSet {
-            if joining, !oldValue { dismissSearch() }
-        }
-    }
+    var settings = false
+    var joining = false
     /// New Worktree or Delete Worktree, over the home.
-    var worktree: WorktreeSheet? {
-        didSet {
-            if worktree != nil, oldValue == nil { dismissSearch() }
-        }
-    }
+    var worktree: WorktreeSheet?
 
     @ObservationIgnored private let phone: Phone
     /// The worktree this phone made in Cloud, by its id, whose container is still being made: a
@@ -64,16 +55,14 @@ final class Navigator {
         panes = PaneKeeper(phone: phone)
     }
 
-    /// The sessions the home lists: those it keeps, on the host shown, whose words hold the
-    /// search's.
+    /// The sessions the home lists: those it keeps, on the host the home was listed for.
     var directory: Directory {
-        Directory(phone, host: host, shown: shown, query: query)
+        Directory(phone, shown: shown)
     }
 
     /// Pushes `route`'s session onto the navigation stack at once, its tab made first so it
     /// catches up with its session before the push's transition starts.
     func open(_ route: Route) {
-        dismissSearch()
         guard stack.last != route else { return }
         _ = stackTab(for: route)
         stack.append(route)
@@ -84,6 +73,19 @@ final class Navigator {
     func open(firstOf place: Directory.Place) {
         guard let route = place.sessions.first?.route, let shown = stack.indices.last,
             stack[shown] != route
+        else { return }
+        _ = stackTab(for: route)
+        stack[shown] = route
+    }
+
+    /// Moves the terminal `move` names, of `tab`, between its worktree's terminal group and a tab
+    /// of its own, and follows it there: the screen shown shows it in its tab, in place of the
+    /// session it showed when that's another.
+    func move(_ move: TerminalMove, of tab: MacTab) async {
+        let moved = SessionID.terminal(TerminalKey(host: tab.key.host, terminal: move.terminal))
+        guard await panes.move(move, of: tab.key, on: tab.mac) == nil,
+            let shown = stack.indices.last,
+            stack[shown].session != moved, let route = Session.open(moved, on: phone)?.route
         else { return }
         _ = stackTab(for: route)
         stack[shown] = route
@@ -120,21 +122,6 @@ final class Navigator {
         }
     }
 
-    /// Puts the home's search away, clears its words and ends keyboard editing.
-    func dismissSearch() {
-        guard searching || !query.isEmpty else { return }
-        if searching { searching = false }
-        if !query.isEmpty { query = "" }
-        Keyboard.dismiss()
-    }
-
-    /// Ends keyboard editing while searching, closing the search field too when it holds no words.
-    func blurSearch() {
-        guard searching else { return }
-        Keyboard.dismiss()
-        if query.isEmpty { searching = false }
-    }
-
     /// Opens a chat in `made`, a worktree this phone made, once it's ready, as the Mac does: at
     /// once for a folder, else once the pool's list says its container runs. Its failure, if
     /// opening one failed.
@@ -146,13 +133,11 @@ final class Navigator {
         return await makeChat(in: made)
     }
 
-    /// The pool's list as it is now: a chat opens in the worktree awaited once its container runs,
-    /// and one whose making failed is awaited no more, its row saying why. The host and the failure
-    /// of opening one, if one was opened.
-    func listed(_ projects: [Project]) async -> (host: DeviceKey, failure: PhoneFailure?)? {
-        guard let awaited,
-            let made = projects.lazy.flatMap(\.worktrees).first(where: { $0.id == awaited })
-        else { return nil }
+    /// The home's worktrees as they are now: a chat opens in the worktree awaited once its container
+    /// runs, and one whose making failed is awaited no more, its row saying why. The host and the failure of
+    /// opening one, if one was opened.
+    func listed(_ worktrees: HomeWorktrees) async -> (host: DeviceKey, failure: PhoneFailure?)? {
+        guard let awaited, let made = worktrees.worktree(id: awaited) else { return nil }
         switch made.container {
         case .working?:
             return nil

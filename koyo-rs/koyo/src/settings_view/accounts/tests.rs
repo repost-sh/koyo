@@ -42,7 +42,7 @@ fn ana() -> Email {
 /// The accounts shown, each email with whether it's in use.
 fn shown(cx: &mut TestAppContext) -> Vec<(String, bool)> {
     cx.read(|cx| {
-        let rows = crate::accounts::view(cx).rows.iter();
+        let rows = crate::accounts::accounts(cx).read(cx).shown().rows.iter();
         rows.map(|row| (row.email.to_string(), row.in_use)).collect()
     })
 }

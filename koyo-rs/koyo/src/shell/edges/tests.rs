@@ -42,7 +42,7 @@ fn a_dragged_sidebar_edge_follows_the_pointer_and_writes_the_settings_once(
     };
     let per_move = Built {
         shell: MOVES,
-        views: 13 * MOVES as u64,
+        views: 12 * MOVES as u64,
         frames: MOVES as u64,
     };
     ratchet(built_after(window, cx, moves), per_move, "the edge moved");
@@ -67,7 +67,7 @@ fn a_dragged_sidebar_edge_follows_the_pointer_and_writes_the_settings_once(
     };
     let once = Built {
         shell: 1,
-        views: 12,
+        views: 11,
         frames: 1,
     };
     ratchet(built_after(window, cx, let_go), once, "the edge let go");

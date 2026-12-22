@@ -11,10 +11,10 @@
 //! moment its stream ends until it's attached again it takes no keys, and the app is told both
 //! (`Update::TerminalLink`). The app turns its wheel as the Mac's wheel turns over a terminal,
 //! through the VT thread's own (`Command::Wheel`), and clicks a cell as the Mac's click does
-//! (`Command::Mouse`). A terminal a split tab keeps in a pane is watched: attached as an
-//! observer, which never sizes it nor types in it, its frames at the size another device leads;
-//! its page takes it in control and, let go while it's watched, returns to watching, both on a
-//! stream attached anew from where its engine is.
+//! (`Command::Mouse`). A terminal a split tab keeps in a pane is watched: attached, as every view
+//! is, in control, but sizing it nor typing in it until its page takes it, its frames at the size
+//! another device leads; its page takes it on the stream it has, sizing it to the page's grid and
+//! leading, and, let go while it's watched, is watched still, on the same stream.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,7 +26,7 @@ use futures::channel::mpsc::unbounded;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::client::REQUEST_TIMEOUT;
 use koyo_term_api::{
-    AttachOptions, Handle, Naming, OpenRequest, Place, Program, Selector, Size, TerminalRecord,
+    AttachOptions, Handle, OpenRequest, Place, Program, Selector, Size, TerminalRecord,
     TerminalSummary, clamp_pin_cells,
 };
 use koyo_term_engine::{Frame, GridPoint, KeyAction, chord};
@@ -115,8 +115,8 @@ struct Attached {
     vt: Vt,
     /// Which of the terminal's views the client knows it as, which lets it go.
     view: Mutex<u64>,
-    /// The grid the phone shows it in, as it attached in control and last resized; `None` while
-    /// it's only watched.
+    /// The grid its page shows it in, as the page took it and last resized it; `None` while it's
+    /// only watched.
     grid: Mutex<Option<Size>>,
     /// Whether a split tab watches it, which keeps it attached once its page lets it go.
     watched: AtomicBool,
@@ -160,11 +160,11 @@ impl Terminals {
 pub fn list(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<TerminalSummary>, PhoneError> {
     let services = shared.services(host)?;
     let listed = (services.terminals.connection_now())
-        .and_then(|daemon| daemon.list_terminals(None, &[]));
+        .and_then(|daemon| daemon.list_terminals(None));
     shared.answer(host, listed)
 }
 
-/// A new terminal in `worktree` on `host`: the host's shell, which the host names. When a Mac
+/// A new terminal in `worktree` on `host`: the host's shell. When a Mac
 /// manages `worktree` and is reachable, also asks its app to show a tab for the terminal out of
 /// sight so desktop reflects it even if it had not yet attached to `koyo-termd`.
 pub fn open(
@@ -175,11 +175,10 @@ pub fn open(
     let services = shared.services(host)?;
     let request = OpenRequest::new(
         Place::worktree(Selector::Path(worktree.clone())),
-        Naming::Shell,
         Program::Shell,
     );
     let opened = (services.terminals.connection_now()).and_then(|daemon| daemon.open(&request));
-    let record = shared.answer(host, opened).map(|(terminal, _)| terminal)?;
+    let record = shared.answer(host, opened)?;
     if let Some(mac) = crate::macs::mac_of_path(shared, host, &worktree) {
         let shared = Arc::clone(shared);
         let handle = record.handle.clone();
@@ -192,36 +191,34 @@ pub fn open(
     Ok(record)
 }
 
-/// How a view in `grid` attaches: in control (claiming lead when `lead`), or as an observer.
+/// How a view in `grid`, when its page shows it, attaches: sized to it and claiming lead when
+/// `lead`; watched, at no size of its own, leading nothing.
 fn attach_options(grid: Option<Size>, since: Option<u64>, lead: bool) -> AttachOptions {
-    grid.map_or_else(
-        || AttachOptions::observe(since),
-        |grid| AttachOptions::control(Some(grid), since).with_lead(lead),
-    )
+    AttachOptions::new(grid, since).with_lead(lead && grid.is_some())
 }
 
-/// Attaches `terminal` on `host` in control, in a `grid` of the phone's, claiming lead, and
-/// returns once its first screen is in, so what's typed after has a screen to go to: its frames
-/// go to the app from now on. One already attached in control is resized to `grid` and takes lead,
-/// and one watched is taken in control.
+/// Shows `terminal` on `host` in its page, in a `grid` of the phone's, leading, and returns once
+/// its first screen is in, so what's typed after has a screen to go to: its frames go to the app
+/// from now on. One attached already, by its page or watched, is sized to `grid` on the stream it
+/// has and takes the lead.
 fn attach(
     shared: &Arc<Shared>,
     host: DeviceId,
     terminal: &Handle,
     grid: Size,
 ) -> Result<(), PhoneError> {
-    match shared.terminals_open.get(host, terminal) {
-        Ok(attached) if attached.grid.lock().is_some() => {
-            resize(shared, host, terminal, grid)?;
-            input(shared, host, terminal, Command::Lead)
-        }
-        Ok(attached) => switch(shared, host, terminal, &attached, Some(grid)),
-        Err(_) => start(shared, host, terminal, Some(grid), false),
-    }
+    let Ok(attached) = shared.terminals_open.get(host, terminal) else {
+        return start(shared, host, terminal, Some(grid), false);
+    };
+    *attached.grid.lock() = Some(grid);
+    attached.vt.send(Command::Resize(grid));
+    attached.vt.send(Command::Lead);
+    hand_on(shared, host, terminal, &attached);
+    Ok(())
 }
 
-/// Watches `terminal` on `host`, attaching it as an observer unless it's attached already, and
-/// returns once its first screen is in.
+/// Watches `terminal` on `host`, attaching it unless it's attached already, and returns once its
+/// first screen is in.
 fn watch(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     match shared.terminals_open.get(host, terminal) {
         Ok(attached) => {
@@ -232,8 +229,8 @@ fn watch(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), 
     }
 }
 
-/// Attaches `terminal` on `host` as `grid` says, in control or as an observer, `watched` or not,
-/// with a VT thread of its own, and returns once its first screen is in.
+/// Attaches `terminal` on `host`, shown in its page in `grid` or watched, `watched` or not, with a
+/// VT thread of its own, and returns once its first screen is in.
 fn start(
     shared: &Arc<Shared>,
     host: DeviceId,
@@ -276,38 +273,10 @@ fn start(
     }
 }
 
-/// Attaches `attached`, `terminal` on `host`, anew as `grid` says, in control or as an observer,
-/// from where its engine is, its VT thread going on with the new stream; the view it had is let
-/// go once the new one is in.
-fn switch(
-    shared: &Arc<Shared>,
-    host: DeviceId,
-    terminal: &Handle,
-    attached: &Attached,
-    grid: Option<Size>,
-) -> Result<(), PhoneError> {
-    let services = shared.services(host)?;
-    let since = attached.vt.offset();
-    let attaching = services
-        .terminals
-        .attach(terminal, attach_options(grid, since, true));
-    let attachment = shared.answer(host, attaching)?;
-    let before = std::mem::replace(&mut *attached.view.lock(), attachment.view);
-    *attached.grid.lock() = grid;
-    attached.vt.send(Command::Reattach {
-        typist: attachment.typist,
-        stream: attachment.stream,
-        size: attachment.record.size,
-    });
-    services.terminals.detach(terminal, before);
-    hand_on(shared, host, terminal, attached);
-    Ok(())
-}
-
-/// `terminal` attached on `host` in control, taking input, with the grid the phone shows it in:
-/// refused while it's only watched, and while its stream is down and it's being attached again,
-/// as the Mac's terminal takes no keys while it can't reach its host: what's typed then would go
-/// nowhere.
+/// `terminal` attached on `host` and shown in its page, taking input, with the grid the page
+/// shows it in: refused while it's only watched, and while its stream is down and it's being
+/// attached again, as the Mac's terminal takes no keys while it can't reach its host: what's
+/// typed then would go nowhere.
 fn taking(
     shared: &Shared,
     host: DeviceId,
@@ -346,7 +315,7 @@ fn key(written: &str) -> Result<Command, PhoneError> {
     }))
 }
 
-/// Shows `terminal`, attached in control, in `grid` from now on, as the phone turns or its
+/// Shows `terminal`, shown in its page, in `grid` from now on, as the phone turns or its
 /// keyboard comes and goes: its stream tells the daemon, which takes it when the phone leads the
 /// size. While the stream is down, the terminal is attached again in `grid`.
 fn resize(
@@ -367,20 +336,19 @@ fn resize(
     Ok(())
 }
 
-/// Lets `terminal`'s control go: watched, it's watched still, as an observer; else it's let go,
-/// and keeps running on the host.
+/// Its page lets `terminal` go: watched, it's watched still, on the stream it has, at the size it
+/// last led, until another device leads it; else it's let go, and keeps running on the host.
 fn detach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
     if attached.watched.load(Ordering::Acquire) {
-        if attached.grid.lock().is_none() {
-            return Ok(());
-        }
-        return switch(shared, host, terminal, &attached, None);
+        *attached.grid.lock() = None;
+        hand_on(shared, host, terminal, &attached);
+        return Ok(());
     }
     let_go(shared, host, terminal)
 }
 
-/// Watches `terminal` no more: let go unless it's attached in control.
+/// Watches `terminal` no more: let go unless its page shows it.
 fn unwatch(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle) -> Result<(), PhoneError> {
     let attached = shared.terminals_open.get(host, terminal)?;
     attached.watched.store(false, Ordering::Release);

@@ -10,6 +10,8 @@ use koyo_agent::methods::{RespondParams, UpdateParams};
 use koyo_agent::model::{Effort, Mode};
 use koyo_agent::requests::{Decision, PlanDecision, Response};
 use koyo_agent::verbosity::Preset;
+use koyo_app_api::accounts::AccountPick;
+use koyo_app_api::ops::accounts::AccountProvider;
 use koyo_app_api::ops::shared::Edge;
 use koyo_gateway_control::{Build, DeviceId, System};
 use koyo_phone::{
@@ -41,8 +43,9 @@ pub fn requests() -> Vec<Request> {
         Request::Remove {
             device: DeviceId::from_bytes([8; 32]),
         },
-        Request::Projects { host },
-        Request::Threads { host },
+        Request::Home { host },
+        Request::HomeHost { host: Some(host) },
+        Request::HomeHost { host: None },
         Request::CreateThread {
             host,
             cwd: "/Users/me/koyo".to_owned(),
@@ -108,13 +111,10 @@ pub fn requests() -> Vec<Request> {
         preset: Preset::Quiet,
     });
     requests.extend(responses(&thread));
-    requests.extend([
-        Request::Terminals { host },
-        Request::OpenTerminal {
-            host,
-            worktree: project.clone(),
-        },
-    ]);
+    requests.push(Request::OpenTerminal {
+        host,
+        worktree: project.clone(),
+    });
     requests.extend(acts());
     requests.extend(worktrees(&project));
     requests.extend(layouts(&thread));
@@ -136,7 +136,7 @@ fn queue_acts() -> Vec<QueueAct> {
     ]
 }
 
-/// The worktree the requests of a layout and a checkout name.
+/// The worktree the requests of a checkout name.
 fn worktree() -> WorktreeId {
     WorktreeId("0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77".to_owned())
 }
@@ -164,7 +164,7 @@ pub fn checkout() -> Update {
     }
 }
 
-/// One of each request of a worktree's layout and checkout, and a Mac's settings and look.
+/// One of each request of a worktree's checkout, and of a Mac's layout, settings and look.
 fn layouts(thread: &ThreadId) -> Vec<Request> {
     let host = host();
     let worktree = worktree();
@@ -186,16 +186,13 @@ fn layouts(thread: &ThreadId) -> Vec<Request> {
         },
         PaneAct::Reopen { closed: 12 },
         PaneAct::MoveTab { pane: 4, to: 0 },
+        PaneAct::Attach { pane: 4 },
+        PaneAct::Detach {
+            pane: 4,
+            terminal: Handle("term_1".to_owned()),
+        },
     ];
     let mut requests = vec![
-        Request::Layout {
-            host,
-            worktree: worktree.clone(),
-        },
-        Request::LeaveLayout {
-            host,
-            worktree: worktree.clone(),
-        },
         Request::Checkout {
             host,
             worktree: worktree.clone(),
@@ -213,7 +210,14 @@ fn layouts(thread: &ThreadId) -> Vec<Request> {
             host,
             theme: "github-dark".to_owned(),
         },
-        Request::Sidebar { host },
+        Request::Accounts { host },
+        Request::PickAccount {
+            host,
+            pick: AccountPick {
+                provider: AccountProvider::Claude,
+                id: "ana@example.com".to_owned(),
+            },
+        },
     ]);
     requests
 }
@@ -416,7 +420,6 @@ pub fn errors() -> Vec<PhoneError> {
         },
         PhoneError::Request("expected value".to_owned()),
         PhoneError::Failed("couldn't start a thread".to_owned()),
-        PhoneError::NoMac(host()),
         PhoneError::Service {
             service: Service::App,
             detail: "Koyo's app couldn't be reached: app isn't running on that host.".to_owned(),

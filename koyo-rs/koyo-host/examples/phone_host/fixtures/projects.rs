@@ -1,22 +1,24 @@
-//! The host's projects through the phone (`phone_host fixtures`): followed as one list with the
-//! worktrees of each, and the update a worktree the host's Mac makes brings, which New Worktree's
+//! The host's projects through the phone (`phone_host fixtures`): the home followed, which lists
+//! them with the worktrees of each, the main checkout's layout before it, none while the Mac's app
+//! never answered, and the home a worktree the host's Mac makes brings, which New Worktree's
 //! project is taken from.
 
 use std::path::Path;
 
 use koyo_gateway_control::DeviceId;
-use koyo_phone::ffi::outcome;
-use koyo_phone::{Project, Request, Update};
+use koyo_phone::{Answer, Home, Project, Request, Update};
 use koyo_workspace_control::{Ref, Start};
 
 use super::{Recorder, put};
+use crate::homes;
 use crate::host::{Failed, Host};
 
-/// The host's projects followed, as one list with the worktrees of each, and the update a
-/// worktree the host's Mac makes of a project brings, once the project it adds is listed with its
-/// own: the list it gives. The worktree is made through the workspace service, which tells its
-/// followers at once, as a worktree made outside it is told only once the system says its git
-/// folder changed.
+/// The home followed on the host, which lists its projects with the worktrees of each, the
+/// layout handed on before it of a worktree of the Mac whose app doesn't run, kept in `out`, and
+/// the home a worktree the host's Mac makes of a project brings, once the project it adds is listed
+/// with its own: the projects it lists. The worktree is made through the workspace service, which
+/// tells its followers at once, as a worktree made outside it is told only once the system says
+/// its git folder changed.
 pub fn capture(
     on: &Host,
     phone: &Recorder,
@@ -24,22 +26,21 @@ pub fn capture(
     host: DeviceId,
     project: &Path,
 ) -> Result<Vec<Project>, Failed> {
-    put(
-        out,
-        "answer-projects.json",
-        outcome(&phone.ask(Request::Projects { host })).into_bytes(),
-    )?;
+    let followed = phone.ask(Request::Home { host })?;
+    if followed != Answer::Done {
+        return Err(format!("following the home was answered {followed:?}").into());
+    }
+    let alone = phone.until("a worktree standing alone", |update| match update {
+        Update::Layout { layout: None, .. } => Some(update.clone()),
+        _ => None,
+    })?;
+    put(out, "update-layout-none.json", serde_json::to_vec(&alone)?)?;
     on.project("site")?;
     phone.until(
         "the project the host's Mac added, with its worktrees",
-        |update| match update {
-            Update::Projects(projects)
-                if projects.len() > 1
-                    && projects.iter().all(|listed| !listed.worktrees.is_empty()) =>
-            {
-                Some(())
-            }
-            _ => None,
+        |update| {
+            let projects = listed(homes::of(update)?);
+            (projects.len() > 1).then_some(())
         },
     )?;
     let side = Start::NewBranch {
@@ -49,12 +50,22 @@ pub fn capture(
         prefix: None,
     };
     on.local()?.create_worktree(project, "side", side)?;
-    let projects = phone.until("the new worktree", |update| match update {
-        Update::Projects(projects) if projects.iter().any(|listed| listed.worktrees.len() > 1) => {
-            Some(projects.clone())
+    phone.until("the new worktree", |update| {
+        let projects = listed(homes::of(update)?);
+        projects
+            .iter()
+            .any(|listed| listed.worktrees.len() > 1)
+            .then_some(projects)
+    })
+}
+
+/// The projects `home` lists, each once.
+fn listed(home: &Home) -> Vec<Project> {
+    let mut projects: Vec<Project> = Vec::new();
+    for listed in home.projects() {
+        if !projects.iter().any(|project| project.key == listed.key) {
+            projects.push(listed.project());
         }
-        _ => None,
-    })?;
-    put(out, "update-projects.json", serde_json::to_vec(&Update::Projects(projects.clone()))?)?;
-    Ok(projects)
+    }
+    projects
 }

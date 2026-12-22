@@ -9,7 +9,6 @@ use gpui_kit::{Action, App, SharedString, Window, actions};
 
 use super::components::{MenuButton, SettingRow, SettingsSection};
 use super::field_dialog::{self, Field, Kept};
-use super::native_switch::NativeSwitch;
 use crate::browser::devices;
 use crate::control::{self, PageSize};
 
@@ -33,28 +32,13 @@ pub fn init(cx: &mut App) {
 
 pub fn section(cx: &App) -> SettingsSection {
     let size = control::pages_open_at(cx);
-    SettingsSection::new("Agents")
-        .row(
-            SettingRow::new("Switch to what agents open")
-                .description(
-                    "When an agent makes a worktree, opens a tab, a file or the changes, splits \
-                     a pane, adds a project or starts a chat, the window switches to it. Off, \
-                     it's listed in the sidebar and the tab strip and the window stays where \
-                     you are. An agent you ask to show you something still does.",
-                )
-                .control(NativeSwitch::new(
-                    "mcp-show-what-agents-open",
-                    |settings| settings.external_control.show_what_agents_open,
-                    |settings, on| settings.external_control.show_what_agents_open = on,
-                )),
-        )
-        .row(
-            SettingRow::new("Pages agents open")
-                .description(SharedString::from(describe(size)))
-                .control(MenuButton::new("mcp-pages-open-at", label(size), |cx| {
-                    menu(control::pages_open_at(cx))
-                })),
-        )
+    SettingsSection::new("Agents").row(
+        SettingRow::new("Pages agents open")
+            .description(SharedString::from(describe(size)))
+            .control(MenuButton::new("mcp-pages-open-at", label(size), |cx| {
+                menu(control::pages_open_at(cx))
+            })),
+    )
 }
 
 /// What pages agents open do at `size`.

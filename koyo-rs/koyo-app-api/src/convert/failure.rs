@@ -76,7 +76,7 @@ fn category(code: ErrorCode) -> Code {
     use ErrorCode as E;
     match code {
         E::InvalidInput | E::Ambiguous => Code::InvalidArgument,
-        E::NotFound | E::TerminalNotFound => Code::NotFound,
+        E::NotFound => Code::NotFound,
         E::ScopeDenied | E::ConsentRequired => Code::PermissionDenied,
         E::UserDeclined => Code::Aborted,
         E::RequestConflict => Code::AlreadyExists,

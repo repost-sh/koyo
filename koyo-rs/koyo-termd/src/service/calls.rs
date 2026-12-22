@@ -3,8 +3,8 @@
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_server::TerminalService;
 use koyo_rpc::call::required;
-use koyo_term_control::convert::{log_from, log_kind, pin_cells, signal, status};
-use koyo_term_control::{Handle, OpenRequest, SendRequest};
+use koyo_term_control::convert::{log_from, log_kind, pin_cells};
+use koyo_term_control::{Handle, OpenRequest, Program, SendRequest, WaitRequest};
 use tonic::{Request, Response, Status, Streaming};
 
 use super::Service;
@@ -44,33 +44,33 @@ impl TerminalService for Service {
         Ok(Response::new(self.show(request).await?))
     }
 
-    async fn list_worktrees(
-        &self,
-        request: Request<pb::ListWorktreesRequest>,
-    ) -> Answer<pb::ListWorktreesResponse> {
-        let listed = |_, reply| Ok(RequestBody::ListWorktrees(reply));
-        let worktrees = self.call(request, listed).await?;
-        Ok(Response::new(pb::ListWorktreesResponse {
-            worktrees: worktrees.iter().map(Into::into).collect(),
-        }))
-    }
-
     async fn list_terminals(
         &self,
         request: Request<pb::ListTerminalsRequest>,
     ) -> Answer<pb::ListTerminalsResponse> {
         let terminals = self.call(request, |list: pb::ListTerminalsRequest, reply| {
-            let wanted: Vec<_> = list.status.into_iter().map(status).collect();
-            Ok(RequestBody::ListTerminals {
-                worktree: list.worktree.map(TryInto::try_into).transpose()?,
-                status: (!wanted.is_empty()).then_some(wanted),
-                reply,
-            })
+            let worktree = list.worktree.map(TryInto::try_into).transpose()?;
+            Ok(RequestBody::ListTerminals { worktree, reply })
         })
         .await?;
         Ok(Response::new(pb::ListTerminalsResponse {
             terminals: terminals.into_iter().map(Into::into).collect(),
         }))
+    }
+
+    async fn get_terminal(
+        &self,
+        request: Request<pb::GetTerminalRequest>,
+    ) -> Answer<pb::GetTerminalResponse> {
+        let found = self
+            .call(request, |get: pb::GetTerminalRequest, reply| {
+                Ok(RequestBody::GetTerminal {
+                    handle: Handle(get.handle),
+                    reply,
+                })
+            })
+            .await?;
+        Ok(Response::new(found.into()))
     }
 
     async fn open(&self, request: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
@@ -80,8 +80,23 @@ impl TerminalService for Service {
         })
         .await?;
         Ok(Response::new(pb::OpenResponse {
-            terminal: Some(opened.terminal.into()),
-            existed: opened.existed,
+            terminal: Some(opened.into()),
+        }))
+    }
+
+    async fn respawn(&self, request: Request<pb::RespawnRequest>) -> Answer<pb::RespawnResponse> {
+        let run = self
+            .call(request, |respawn: pb::RespawnRequest, reply| {
+                Ok(RequestBody::Respawn {
+                    handle: Handle(respawn.handle),
+                    program: respawn.program.map(Program::try_from).transpose()?,
+                    close_after_exit: respawn.close_after_exit.into(),
+                    reply,
+                })
+            })
+            .await?;
+        Ok(Response::new(pb::RespawnResponse {
+            terminal: Some(run.into()),
         }))
     }
 
@@ -100,30 +115,14 @@ impl TerminalService for Service {
         }))
     }
 
-    async fn rename(&self, request: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
-        self.call(request, |rename: pb::RenameRequest, reply| {
-            Ok(RequestBody::Rename {
-                handle: Handle(rename.handle),
-                name: rename.name,
-                title: rename.title,
-                labels: (rename.labels).map(|labels| labels.labels.into_iter().collect()),
-                reply,
+    async fn wait(&self, request: Request<pb::WaitRequest>) -> Answer<pb::WaitResponse> {
+        let waited = self
+            .call(request, |wait: pb::WaitRequest, reply| {
+                let wait = WaitRequest::try_from(wait)?;
+                Ok(RequestBody::Wait { wait, reply })
             })
-        })
-        .await?;
-        Ok(Response::new(pb::RenameResponse {}))
-    }
-
-    async fn signal(&self, request: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
-        self.call(request, |sent: pb::SignalRequest, reply| {
-            Ok(RequestBody::Signal {
-                handle: Handle(sent.handle),
-                signal: signal(sent.signal)?,
-                reply,
-            })
-        })
-        .await?;
-        Ok(Response::new(pb::SignalResponse {}))
+            .await?;
+        Ok(Response::new(waited.into()))
     }
 
     async fn close(&self, request: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
@@ -137,12 +136,8 @@ impl TerminalService for Service {
 
     async fn claim(&self, request: Request<pb::ClaimRequest>) -> Answer<pb::ClaimResponse> {
         let control = self.call(request, |claim: pb::ClaimRequest, reply| {
-            Ok(RequestBody::Claim {
-                handle: Handle(claim.handle),
-                takeover: claim.takeover,
-                reason: claim.reason,
-                reply,
-            })
+            let handle = Handle(claim.handle);
+            Ok(RequestBody::Claim { handle, reply })
         })
         .await?;
         Ok(Response::new(pb::ClaimResponse {
@@ -157,17 +152,6 @@ impl TerminalService for Service {
         })
         .await?;
         Ok(Response::new(pb::ReleaseResponse {
-            control: Some((&control).into()),
-        }))
-    }
-
-    async fn renew(&self, request: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
-        let control = self.call(request, |renew: pb::RenewRequest, reply| {
-            let handle = Handle(renew.handle);
-            Ok(RequestBody::Renew { handle, reply })
-        })
-        .await?;
-        Ok(Response::new(pb::RenewResponse {
             control: Some((&control).into()),
         }))
     }
@@ -226,31 +210,6 @@ impl TerminalService for Service {
                 max_bytes: read.max_bytes,
                 reply,
             })
-        }).await?.into()))
-    }
-
-    async fn read_screenshot(
-        &self,
-        request: Request<pb::ReadScreenshotRequest>,
-    ) -> Answer<pb::ReadScreenshotResponse> {
-        let png = self.call(request, |read: pb::ReadScreenshotRequest, reply| {
-            Ok(RequestBody::ReadScreenshot {
-                handle: Handle(read.handle),
-                path: read.path,
-                reply,
-            })
-        })
-        .await?;
-        Ok(Response::new(pb::ReadScreenshotResponse { png: png.into() }))
-    }
-
-    async fn get_diagnostics(
-        &self,
-        request: Request<pb::GetDiagnosticsRequest>,
-    ) -> Answer<pb::GetDiagnosticsResponse> {
-        Ok(Response::new(self.call(request, |read: pb::GetDiagnosticsRequest, reply| {
-            let log_bytes = read.log_bytes;
-            Ok(RequestBody::Diagnostics { log_bytes, reply })
         }).await?.into()))
     }
 

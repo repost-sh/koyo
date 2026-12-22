@@ -8,7 +8,7 @@ use koyo_gateway_control::DeviceId;
 use koyo_workspace_control::{ContainerState, Head, Listing, Worktree};
 
 use super::ToggleEnvironment;
-use crate::model::{NewPane, Pane, Tab, Win, Workspace};
+use crate::model::{Pane, Tab, Win, Workspace};
 use crate::place::{HostId, Seat};
 use crate::projects::WorktreeRead;
 use crate::settings;
@@ -65,7 +65,7 @@ fn cloud(
             let read = WorktreeRead::of(WorktreeRead::number(), Ok(listing));
             shared.show_worktrees_on(&project, read, cx);
             assert!(shared.workspace.select_worktree(by, &made[0].id));
-            (shared.workspace).push_tab(by, Tab::Single(Pane::new(NewPane::Launcher)));
+            (shared.workspace).push_tab(by, Tab::Single(Pane::of(crate::model::Content::Launcher)));
             cx.notify();
             let seat = |worktree: &Worktree| {
                 let (project, branch) = shared.workspace.unit_of(&worktree.id).expect("listed");

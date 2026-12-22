@@ -3,15 +3,13 @@
 //! siblings): a row a line, expanded by a click; Follow, Jump to latest and Clear on the
 //! activity; "Failed only" on the commands.
 
-use std::sync::Arc;
-
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, Context, Div, FontWeight, Image, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, ScrollEvent, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, Window, div, img, px,
+    AnyElement, Context, Div, FontWeight, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollEvent, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    Window, div, px,
 };
-use koyo_term_control::{ActivityEntry, ActorKind, CommandRecord, ScreenshotEntry};
+use koyo_term_control::{ActivityEntry, ActorKind, CommandRecord, TerminalRecord};
 
 use super::super::header::words;
 use super::{ActivityPanel, PanelTab};
@@ -26,7 +24,6 @@ impl Render for ActivityPanel {
         let rows = match self.tab {
             PanelTab::Activity => self.activity_rows(p, cx),
             PanelTab::Commands => self.command_rows(p, cx),
-            PanelTab::Screenshots => self.screenshot_rows(p),
             PanelTab::Output => self.output_rows(p),
             PanelTab::Info => self.info_rows(p),
         };
@@ -133,7 +130,7 @@ impl ActivityPanel {
                             .on_click(cx.listener(|this, _, _, cx| this.set_mark(cx))),
                     )
             }
-            PanelTab::Screenshots | PanelTab::Info => bar.h(px(0.)).border_b_0(),
+            PanelTab::Info => bar.h(px(0.)).border_b_0(),
         }
     }
 
@@ -184,18 +181,6 @@ impl ActivityPanel {
         rows
     }
 
-    fn screenshot_rows(&self, p: Palette) -> Vec<AnyElement> {
-        if self.screenshots.rows().is_empty() {
-            return vec![empty("No screenshots yet", p)];
-        }
-        (self.screenshots.rows().iter().rev())
-            .map(|shot| {
-                let image = self.images.get(&shot.path).cloned().flatten();
-                screenshot_row(shot, image, p).into_any_element()
-            })
-            .collect()
-    }
-
     fn output_rows(&self, p: Palette) -> Vec<AnyElement> {
         if self.output.mark.is_none() {
             return vec![empty("Set a mark to follow the output from there", p)];
@@ -230,7 +215,7 @@ impl ActivityPanel {
         };
         let pairs = [
             ("Handle", record.handle.to_string()),
-            ("Name", record.name.clone()),
+            ("Title", record.display_title().to_owned()),
             (
                 "Worktree",
                 (record.worktree.as_ref())
@@ -248,10 +233,7 @@ impl ActivityPanel {
                 "Size",
                 format!("{} × {}", record.size.cols, record.size.rows),
             ),
-            (
-                "Status",
-                format!("{} · {}", words(record.status), record.status_reason),
-            ),
+            ("Status", status_of(record)),
             (
                 "Last exit",
                 record
@@ -260,7 +242,6 @@ impl ActivityPanel {
             ),
             ("TERM", koyo_term_engine::TERM.to_owned()),
             ("Controller", holder),
-            ("Watching", record.control.observers.len().to_string()),
             ("Attached clients", record.attached_clients.to_string()),
             ("Opened by", record.created_by.label.clone()),
         ];
@@ -369,29 +350,6 @@ fn command_row(record: &CommandRecord, index: usize, open: bool, p: Palette) -> 
         })
 }
 
-/// A screenshot's row: when and by whom, and the picture once the daemon gave it.
-fn screenshot_row(shot: &ScreenshotEntry, image: Option<Arc<Image>>, p: Palette) -> Div {
-    div()
-        .px_2()
-        .py_1()
-        .flex()
-        .flex_col()
-        .gap_1()
-        .border_b_1()
-        .border_color(p.hairline.opacity(0.5))
-        .child(
-            line()
-                .child(div().text_color(p.muted).child(local_time(&shot.time)))
-                .child(div().child(shot.by.label.clone()))
-                .child(
-                    div()
-                        .text_color(p.muted)
-                        .child(format!("{} × {}", shot.cols, shot.rows)),
-                ),
-        )
-        .children(image.map(|image| img(image).max_w(px(240.)).rounded(px(4.))))
-}
-
 fn row(id: (&'static str, usize), p: Palette) -> Stateful<Div> {
     div()
         .id(id)
@@ -442,6 +400,16 @@ fn tool(
         .when(on, |tool| tool.bg(p.selected))
         .hover(|style| style.bg(p.hover))
         .child(label)
+}
+
+/// What `record`'s status says, with what it came from when its daemon says more.
+fn status_of(record: &TerminalRecord) -> String {
+    let status = words(record.status);
+    if record.status_reason.is_empty() {
+        status.to_string()
+    } else {
+        format!("{status} · {}", record.status_reason)
+    }
 }
 
 fn duration(ms: u64) -> Div {

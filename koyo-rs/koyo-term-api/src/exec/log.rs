@@ -16,12 +16,11 @@ const READ_BYTES: u32 = 8 << 20;
 
 impl Executor {
     pub(super) fn log(&self, args: &LogArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
         let kind = args.kind.unwrap_or(LogKind::Activity);
         let limit = args.limit.unwrap_or(200).clamp(1, 1000) as usize;
         let failed_only = args.failed == Some(true) && kind == LogKind::Commands;
         let keep = |line: &str| !failed_only || failed(line);
-        let handle = &terminal.record.handle;
+        let handle = &args.terminal;
         let (lines, next, rotated) = match args.cursor {
             None => {
                 let read = self.read_log(handle, kind, LogFrom::Tail(TAIL_BYTES), READ_BYTES)?;
@@ -50,35 +49,15 @@ impl Executor {
         let entries: Vec<Value> = (lines.iter())
             .filter_map(|line| serde_json::from_str(line).ok().map(camel))
             .collect();
-        let summary = format!(
-            "{} {} entries of {}",
-            entries.len(),
-            kind.file_name(),
-            terminal.record.name
-        );
+        let summary = format!("{} {} entries of {handle}", entries.len(), kind.file_name());
         Ok(Done {
             structured: json!({
                 "entries": entries,
-                "pending": [],
                 "nextCursor": next,
                 "oldestDropped": rotated,
             }),
             summary,
         })
-    }
-
-    /// The newest `count` entries of a log.
-    pub(super) fn log_tail(
-        &self,
-        handle: &Handle,
-        kind: LogKind,
-        count: usize,
-    ) -> Result<Vec<Value>, ProtocolError> {
-        let read = self.read_log(handle, kind, LogFrom::Tail(64 * 1024), 1 << 20)?;
-        let skip = read.lines.len().saturating_sub(count);
-        Ok((read.lines.iter().skip(skip))
-            .filter_map(|line| serde_json::from_str(line).ok().map(camel))
-            .collect())
     }
 
     /// Where the log ends now.

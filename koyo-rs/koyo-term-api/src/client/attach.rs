@@ -13,7 +13,8 @@ use koyo_rpc::call::required;
 
 use crate::convert::from_failure;
 use crate::protocol::{AttachOptions, ProtocolError};
-use crate::terminal::{Handle, Size, TerminalRecord};
+use crate::terminal::{Size, TerminalRecord};
+use crate::ulid::Handle;
 
 /// What a client types may run this many messages ahead of the daemon taking them, past which
 /// it's refused rather than kept.
@@ -123,7 +124,7 @@ impl Connection {
             kind: Some(pb::attach_request::Kind::Start(pb::AttachStart {
                 handle: handle.0.clone(),
                 size: options.size.map(Into::into),
-                mode: pb::AttachMode::from(options.mode).into(),
+                mode: pb::AttachMode::Control.into(),
                 since_offset: options.since,
                 lead: options.lead,
             })),

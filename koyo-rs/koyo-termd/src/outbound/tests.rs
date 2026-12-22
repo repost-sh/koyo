@@ -54,12 +54,12 @@ fn output_past_the_high_water_mark_is_refused_and_long_output_goes_in_pieces() {
 fn a_refusal_is_never_dropped_and_an_ended_lane_ends_its_stream() {
     let (lane, mut stream) = lane(1);
     lane.bump();
-    lane.refused(&ProtocolError::new(ErrorCode::ControlRequired, "observers don't type"));
+    lane.refused(&ProtocolError::new(ErrorCode::ControlRequired, "an agent holds it"));
     lane.end();
     assert!(lane.output(0, &Bytes::from_static(b"late")));
     let sent = sent(&mut stream);
     assert!(
-        matches!(&sent[0], pb::attach_response::Kind::Refused(refused) if refused.message == "observers don't type")
+        matches!(&sent[0], pb::attach_response::Kind::Refused(refused) if refused.message == "an agent holds it")
     );
     assert_eq!(sent.len(), 1);
     assert!(matches!(stream.next().now_or_never(), Some(None)));

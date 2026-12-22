@@ -15,9 +15,10 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::Receiver;
 use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    AttachOptions, ClientError, ClientKind, Connection, Control, DaemonCommand, Event, EventKind,
-    Handle, Hello, LogFrom, LogKind, LogRead, Naming, OpenRequest, OwnDaemon, Place, Program,
-    ProtocolError, ScreenRead, Selector, Size, TermDir, TerminalRecord, TerminalSummary, Welcome,
+    AttachOptions, ClientError, ClientKind, CloseAfterExit, Connection, Control, DaemonCommand,
+    Event, EventKind, Handle, Hello, LogFrom, LogKind, LogRead, OpenRequest, OwnDaemon, Place,
+    Program, ProtocolError, ScreenRead, Selector, SendRequest, Size, TermDir, TerminalRecord,
+    TerminalSummary, Welcome,
 };
 use koyo_term_engine::{Engine, TextFormat};
 
@@ -25,6 +26,7 @@ mod accounts;
 mod catalog;
 mod catchup;
 mod chat;
+mod closed;
 mod control;
 mod devices;
 mod door;
@@ -39,6 +41,7 @@ mod send;
 mod status;
 mod theme;
 mod upgrade;
+mod waits;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_koyo-termd");
 const WAIT: Duration = Duration::from_secs(20);
@@ -59,7 +62,6 @@ fn test_dir(name: &str) -> TermDir {
 
 fn hello(kind: ClientKind, cwd: Option<PathBuf>) -> Hello {
     Hello {
-        answers_queries: true,
         cwd,
         snapshot_format: Some(koyo_term_engine::snapshot_format()),
         ..Hello::new(kind, "test", "0")
@@ -83,7 +85,7 @@ struct StopOnDrop(TermDir);
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
-        let _ = OwnDaemon::end(&self.0, &hello(ClientKind::Cli, None));
+        let _ = OwnDaemon::end(&self.0, &hello(ClientKind::App, None));
     }
 }
 
@@ -103,38 +105,42 @@ fn connect_from(dir: &TermDir, kind: ClientKind, cwd: Option<PathBuf>) -> Client
 }
 
 impl Client {
-    fn claim(&self, handle: &Handle, takeover: bool) -> Result<Control, ProtocolError> {
-        let reason = takeover.then(|| "rerunning tests".to_owned());
-        match self.connection.claim(handle, takeover, reason) {
+    fn claim(&self, handle: &Handle) -> Result<Control, ProtocolError> {
+        match self.connection.claim(handle) {
             Ok(control) => Ok(control),
             Err(ClientError::Protocol(error)) => Err(error),
             Err(other) => panic!("{other:?}"),
         }
     }
 
-    fn open(
-        &self,
-        name: &str,
-        cwd: &Path,
-        command: &[&str],
-        respawn: bool,
-    ) -> (TerminalRecord, bool) {
+    /// A new terminal of the worktree `cwd` is in, started in `cwd`, running `command`, the
+    /// login shell when it's empty.
+    fn open(&self, cwd: &Path, command: &[&str]) -> TerminalRecord {
         let place = Place::Worktree {
             selector: Selector::Current,
             cwd: Some(cwd.to_path_buf()),
         };
         let program = Program::argv(command.iter().map(|s| (*s).to_owned()).collect());
         self.opened(&OpenRequest {
-            program: (!command.is_empty()).then_some(program),
             size: Some(Size::cells(60, 12)),
-            respawn,
-            ..OpenRequest::new(place, Naming::Exactly(name.into()), Program::Shell)
+            ..OpenRequest::new(place, program)
         })
     }
 
-    /// The terminal `request` opened, and whether it existed already.
-    fn opened(&self, request: &OpenRequest) -> (TerminalRecord, bool) {
+    /// The terminal `request` opened.
+    fn opened(&self, request: &OpenRequest) -> TerminalRecord {
         self.connection.open(request).unwrap()
+    }
+
+    /// The terminal `handle` run again, running `command` from then on, what it ran when it's
+    /// empty.
+    fn respawn(&self, handle: &Handle, command: &[&str]) -> TerminalRecord {
+        let program = Program::argv(command.iter().map(|s| (*s).to_owned()).collect());
+        let program = (!command.is_empty()).then_some(program);
+        let close_after_exit = CloseAfterExit::Never;
+        self.connection
+            .respawn(handle, program.as_ref(), close_after_exit)
+            .unwrap()
     }
 
     /// The terminal `handle` as the daemon lists it now.
@@ -154,7 +160,7 @@ impl Client {
     fn attach(&self, handle: &Handle, since: Option<u64>) -> Attachment {
         let size = Some(Size::cells(60, 12));
         (self.connection)
-            .attach(handle, AttachOptions::control(size, since))
+            .attach(handle, AttachOptions::new(size, since))
             .unwrap()
     }
 
@@ -180,7 +186,19 @@ impl Client {
     }
 
     fn list(&self) -> Vec<TerminalSummary> {
-        self.connection.list_terminals(None, &[]).unwrap()
+        self.connection.list_terminals(None).unwrap()
+    }
+
+    /// Presses Enter in the terminal, which ends a program that reads one line.
+    fn enter(&self, handle: &Handle) {
+        let send = SendRequest {
+            handle: handle.clone(),
+            text: None,
+            paste: None,
+            keys: Vec::new(),
+            enter: true,
+        };
+        self.connection.send(&send).unwrap();
     }
 
     /// The terminal's screen as text, with what's around it.

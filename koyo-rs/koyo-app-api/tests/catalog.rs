@@ -4,7 +4,6 @@
 use std::collections::BTreeSet;
 
 use koyo_app_api::ops::browser::{BrowserNavigate, OpenViewport, PageOutput};
-use koyo_app_api::ops::pane::SplitSource;
 use koyo_app_api::ops::settings::{BranchPrefix, SettingsSetInput};
 use koyo_app_api::ops::tab::CloseInput;
 use koyo_app_api::{
@@ -30,7 +29,7 @@ fn names_are_valid_unique_and_clear_of_the_terminals() {
         );
         assert_ne!(terminal.name, APP_LAUNCH);
     }
-    assert_eq!(names.len(), 94);
+    assert_eq!(names.len(), 87);
 }
 
 #[test]
@@ -195,18 +194,12 @@ fn input(command: &Command) -> Value {
 
 #[test]
 fn a_command_goes_to_its_parts_and_back() {
-    let command = Command::parse(
-        "pane_split",
-        json!({ "pane": 3, "edge": "right", "kind": "browser", "url": "http://localhost" }),
-    )
-    .unwrap();
-    assert_eq!(command.name(), "pane_split");
+    let opened = json!({ "split": { "pane": 3, "edge": "right" }, "kind": "browser", "url": "http://localhost" });
+    let command = Command::parse("tab_open", opened.clone()).unwrap();
+    assert_eq!(command.name(), "tab_open");
     let given = input(&command);
-    assert_eq!(
-        given,
-        json!({ "pane": 3, "edge": "right", "kind": "browser", "url": "http://localhost" })
-    );
-    assert_eq!(Command::parse("pane_split", given).unwrap(), command);
+    assert_eq!(given, opened, "what's left out stays out");
+    assert_eq!(Command::parse("tab_open", given).unwrap(), command);
     let moved =
         Command::parse("pane_split", json!({ "pane": 3, "edge": "top", "move": 9 })).unwrap();
     assert_eq!(
@@ -418,19 +411,6 @@ fn activity_list_is_a_read_with_a_limit() {
 
 #[test]
 fn a_browser_page_an_agent_opens_takes_a_viewport() {
-    for name in ["tab_open", "pane_split"] {
-        let descriptor = catalog()
-            .into_iter()
-            .find(|descriptor| descriptor.name == name)
-            .unwrap();
-        assert!(
-            descriptor.input_schema["properties"]
-                .get("viewport")
-                .is_some(),
-            "{name}"
-        );
-        assert!(descriptor.description.contains("1440 × 900"), "{name}");
-    }
     let Command::TabOpen(sized) = Command::parse(
         "tab_open",
         json!({ "kind": "browser", "url": "http://localhost", "viewport": { "width": 1280, "height": 720 } }),
@@ -451,25 +431,15 @@ fn a_browser_page_an_agent_opens_takes_a_viewport() {
         panic!("tab_open parsed as another command");
     };
     assert_eq!(plain.spec().viewport, None);
-    let Command::PaneSplit(split) = Command::parse(
-        "pane_split",
-        json!({ "pane": 3, "edge": "right", "kind": "browser", "viewport": { "fill": true } }),
+    let Command::TabOpen(split) = Command::parse(
+        "tab_open",
+        json!({ "split": { "pane": 3, "edge": "right" }, "kind": "browser", "viewport": { "fill": true } }),
     )
     .unwrap() else {
-        panic!("pane_split parsed as another command");
+        panic!("tab_open parsed as another command");
     };
-    let SplitSource::New(spec) = split.source().unwrap() else {
-        panic!("a new pane");
-    };
-    assert_eq!(spec.viewport.and_then(|viewport| viewport.fill), Some(true));
-    let Command::PaneSplit(moved) = Command::parse(
-        "pane_split",
-        json!({ "pane": 3, "edge": "top", "move": 9, "viewport": { "fill": true } }),
-    )
-    .unwrap() else {
-        panic!("pane_split parsed as another command");
-    };
-    assert_eq!(moved.source().unwrap_err().code, ErrorCode::InvalidInput);
+    assert_eq!(split.split.map(|split| split.pane), Some(3));
+    assert_eq!(split.spec().viewport.and_then(|viewport| viewport.fill), Some(true));
     for viewport in [
         json!({ "zoom": "fit" }),
         json!({ "device": "nokia-3310" }),

@@ -20,7 +20,7 @@ use gpui_kit::{
     Styled as _, Subscription, Task, Window, div, px,
 };
 use koyo_term::{Source, TermClient, TerminalEvent, TerminalView};
-use koyo_term_control::{Naming, OpenRequest, TerminalRecord};
+use koyo_term_control::{OpenRequest, TerminalRecord};
 
 use crate::blocking::{self, Blocking};
 use crate::hosts::{Host, Hosts};
@@ -47,9 +47,9 @@ pub(crate) trait Holds: Sized + 'static {
 
 /// A terminal a sheet shows: asked of its daemon, then open and shown.
 pub(crate) enum Held {
-    /// Its daemon hasn't answered the open of the terminal asked for as `name`; what it answers
-    /// goes to the sheet while the task waiting for it is held.
-    Opening { name: String, _answer: Task<()> },
+    /// Its daemon hasn't answered the open of the terminal asked for, which runs what `runs`
+    /// says; what it answers goes to the sheet while the task waiting for it is held.
+    Opening { runs: String, _answer: Task<()> },
     Shown(Shown),
 }
 
@@ -58,7 +58,7 @@ pub(crate) struct Shown {
     view: Entity<TerminalView>,
     /// Whether its program runs.
     running: bool,
-    _opened: Opened,
+    opened: Opened,
     _events: Subscription,
 }
 
@@ -76,7 +76,7 @@ impl Opened {
         _: Blocking<'_>,
     ) -> Result<Opened, String> {
         match client.connection_now().and_then(|session| session.open(request)) {
-            Ok((terminal, _)) => Ok(Opened {
+            Ok(terminal) => Ok(Opened {
                 client,
                 record: Box::new(terminal),
             }),
@@ -112,10 +112,7 @@ impl Held {
         window: &mut Window,
         cx: &mut Context<T>,
     ) -> Held {
-        let name = match &request.name {
-            Naming::Exactly(name) | Naming::After(name) => name.clone(),
-            Naming::Shell => String::new(),
-        };
+        let runs = (request.program.as_ref()).map_or_else(String::new, |program| program.runs(""));
         let (answer, answered) = oneshot::channel();
         let asking = blocking::thread("koyo-sheet-terminal-open", move |may| {
             drop(answer.send(Opened::open(client, &request, may)));
@@ -130,7 +127,7 @@ impl Held {
             (this.update_in(cx, |this, window, cx| opened_in(this, opened, window, cx))).ok();
         });
         Held::Opening {
-            name,
+            runs,
             _answer: waiting,
         }
     }
@@ -139,7 +136,7 @@ impl Held {
     #[cfg(feature = "visual-check")]
     pub(crate) fn frame() -> Held {
         Held::Opening {
-            name: String::new(),
+            runs: String::new(),
             _answer: Task::ready(()),
         }
     }
@@ -152,11 +149,12 @@ impl Held {
         }
     }
 
-    /// Its name: as its daemon gave it, else as it was asked for.
-    pub(crate) fn name(&self, cx: &App) -> String {
+    /// What it's called: as its daemon said as it opened ([`TerminalRecord::display_title`]),
+    /// else what it was asked to run.
+    pub(crate) fn name(&self) -> String {
         match self {
-            Held::Opening { name, .. } => name.clone(),
-            Held::Shown(shown) => shown.view.read(cx).name().to_owned(),
+            Held::Opening { runs, .. } => runs.clone(),
+            Held::Shown(shown) => shown.opened.record.display_title().to_owned(),
         }
     }
 
@@ -176,7 +174,7 @@ impl Held {
             Held::Opening { .. } => frame,
             Held::Shown(shown) => frame.child(shown.view.clone()),
         };
-        let veil = p.floating().opacity(VEIL);
+        let veil = p.card.opacity(VEIL);
         frame
             .children(over.map(|over| div().absolute().inset_0().occlude().bg(veil).child(over)))
             .into_any_element()
@@ -201,8 +199,6 @@ fn opened_in<T: Holds>(
     let look = theme::terminal::look(cx);
     let source = Source::Existing {
         handle: opened.record.handle.clone(),
-        name: opened.record.name.clone(),
-        name_from: opened.record.name_from,
     };
     let client = Arc::clone(&opened.client);
     let view = cx.new(|cx| TerminalView::new(client, source, look, cx));
@@ -218,7 +214,7 @@ fn opened_in<T: Holds>(
     *sheet.held() = Some(Held::Shown(Shown {
         view,
         running: true,
-        _opened: opened,
+        opened,
         _events: events,
     }));
     cx.notify();

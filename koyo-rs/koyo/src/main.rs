@@ -9,7 +9,6 @@ mod browser;
 mod budget;
 mod button;
 mod chat;
-mod chat_backdrop;
 mod checklist;
 mod checkout;
 mod checkouts;
@@ -131,7 +130,6 @@ fn init<'a>(cx: &mut App, may: Blocking<'a>) -> Naming<'a> {
     shell::spaces::bind_keys(cx);
     go_to_file::init(cx);
     chat::init(cx, &naming, may);
-    chat_backdrop::init(cx);
     koyo_term::init(cx);
     let own = hosts::Own {
         terminals: terminals::own_terminals(),

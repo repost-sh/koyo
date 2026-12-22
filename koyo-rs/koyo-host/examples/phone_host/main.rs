@@ -15,12 +15,18 @@
 //!   reading of it. The app's unit tests decode these, so they never decode JSON written by hand.
 
 mod fixtures;
+mod groups;
+mod homes;
 #[expect(dead_code, reason = "tests/phone builds the rest of the host it shares")]
 mod host;
+mod accounts;
 mod look;
 #[expect(dead_code, reason = "tests/phone builds the rest of the Mac's app it shares")]
 mod mac;
+mod running;
 mod serve;
+mod settings;
+mod tree;
 
 use std::path::Path;
 

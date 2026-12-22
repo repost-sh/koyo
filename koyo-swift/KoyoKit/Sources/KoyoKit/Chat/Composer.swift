@@ -197,16 +197,11 @@ private struct ContextRing: View {
         Button {
             told = true
         } label: {
-            ZStack {
-                Circle().stroke(.quaternary, lineWidth: 3)
-                Circle()
-                    .trim(from: 0, to: CGFloat(context.percent) / 100)
-                    .stroke(
-                        context.nearlyFull ? palette.failed : palette.muted,
-                        style: StrokeStyle(lineWidth: 3, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-            }
+            RingGauge(
+                share: Double(context.percent) / 100,
+                color: context.nearlyFull ? palette.failed : palette.muted,
+                line: 3
+            )
             .frame(width: 18, height: 18)
             .frame(width: 34, height: 34)
             .contentShape(.circle)

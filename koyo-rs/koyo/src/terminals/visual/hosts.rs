@@ -35,7 +35,7 @@ use koyo_gateway_control::DeviceId;
 use koyo_term_control::{Handle, Status};
 
 use super::control::holds;
-use super::drive::{act, focused, in_focus, type_line, wait, wait_until};
+use super::drive::{act, focused, type_line, wait, wait_until};
 use super::{own_daemon, repository_at, scratch_repository};
 use crate::hosts::{Host, Hosts, Link};
 use crate::place::{HostId, Seat};
@@ -159,11 +159,9 @@ fn two_hosts(
     let only = held_there(drawn, (second, two), again, "second-project.png", said)?;
     select_checkout(drawn, &at, there)?;
     shell_on(drawn, second, "on-second-mac", said)?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("second-terminal.png")?.display()));
     let chat = drawn.chat_sending_on(&at, prompt("Hello from the first Mac"))?;
     answered(drawn, second, &chat, None)?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("second-chat.png")?.display()));
     said.push(format!("{}", drawn.save("hosts.png")?.display()));
 
@@ -174,7 +172,6 @@ fn two_hosts(
     wait(drawn, "the second host's terminal to keep its last frame", |text| {
         text.contains("on-second-mac")
     })?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("offline.png")?.display()));
 
     start_gateway(two)?;
@@ -191,7 +188,6 @@ fn two_hosts(
     drawn.send_on(&second, &chat, prompt("Still there?"))?;
     answered(drawn, second, &chat, before.as_deref())?;
     new_worktree_on(drawn, (&at, "feat-remote"), said)?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("new-worktree.png")?.display()));
     said.push("the second host's panes stayed while it was away, and went on once back".into());
     Ok(second)
@@ -260,15 +256,15 @@ fn shell_on(
     let shown = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
         let shared = shell.shared.read(cx);
-        let (on, handle) = shared.terminals.terminal_of(shared.shown(shell.win)?.0)?;
-        Some((on, handle.clone()))
+        let terminal = shared.shown(shell.win)?.0;
+        Some((terminal.host, terminal.handle))
     });
     let handle = match shown {
         Some((on, handle)) if on == host => handle,
         other => return Err(format!("the new terminal is {other:?}, not one on {host:?}")),
     };
     holds(drawn, "the new shell to be at its prompt", |state| {
-        state.status == Status::Idle && state.reason == "prompt"
+        state.status == Status::Prompt
     })?;
     focused(drawn)?;
     type_line(drawn, &format!("echo {word}"))?;
@@ -281,15 +277,15 @@ fn shell_on(
 /// Shows the selected checkout's terminal tab.
 fn shown_terminal(drawn: &mut Drawn) -> Result<()> {
     let shell = drawn.shell.clone();
-    let id = drawn.cx.read(|cx| {
+    let terminal = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
         let workspace = &shell.shared.read(cx).workspace;
-        let (_, id) = workspace.terminal_tabs().find(|(unit, _)| {
+        let (_, terminal) = workspace.terminals_held().find(|(unit, _)| {
             (workspace.branch(shell.win)).is_some_and(|branch| branch.id == unit.id)
         })?;
-        Some(id)
+        Some(terminal.clone())
     });
-    let shown = id.is_some_and(|id| drawn.show_pane(|found| found.terminal() == Some(id)));
+    let shown = terminal.is_some_and(|terminal| drawn.show_terminal(&terminal));
     shown.then_some(()).ok_or_else(|| "the checkout has no terminal tab".into())
 }
 

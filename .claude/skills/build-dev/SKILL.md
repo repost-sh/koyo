@@ -10,7 +10,7 @@ description: Build Koyo Dev from the working tree and install it as /Application
 ## Steps
 
 1. Run the build in a Koyo terminal, not in Bash: it takes several minutes and the person can watch it.
-   - `mcp__koyo__terminal_open` with `name: "build-dev"`, `cwd` the repository root, and `command: "script/install-dev"`. Add `--open` (`script/install-dev --open`) only when the person asked for the app to be opened once it's installed.
+   - `mcp__koyo__terminal_open` with `cwd` the repository root and `command: "script/install-dev"`; it answers the terminal's handle, which the calls below take. Add `--open` (`script/install-dev --open`) only when the person asked for the app to be opened once it's installed.
    - `mcp__koyo__terminal_wait` for the text `Installed /Applications/Koyo Dev.app`, with a long timeout (the first build of the day can take over ten minutes). Wait for the prompt too, so a failure isn't missed.
    - `mcp__koyo__terminal_read` the end of its output.
 2. Check the result from Bash:

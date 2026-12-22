@@ -2,45 +2,31 @@
 //! selected keeps its [`Checkout`] while it's there, one for every window, which reads its changes
 //! only while a window seen selects it (`checkout/sight.rs`); a worktree on another host has none
 //! here, its files and git being its host's. What shows a checkout's state reads it here, as the
-//! window it's in selects it: the Changes button in a pane's header, the chat's details card, Go
-//! to File and the viewers. Each window follows its selection after each change to it rather than
+//! window it's in selects it: the chat's details card, Go to File and the viewers. Each window follows its selection after each change to it rather than
 //! while it's drawn, so nothing is made mid-frame.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{AppContext as _, Context, Entity, EntityId, Subscription, Window};
+use gpui_kit::{AppContext as _, Context, Entity, EntityId, Window};
 
 use super::{Shared, Shell};
-use crate::checkout::{Checkout, TotalsChanged};
+use crate::checkout::Checkout;
 use crate::model::Win;
 use crate::place::Seat;
-
-/// One checkout the app holds.
-struct Held {
-    checkout: Entity<Checkout>,
-    /// The lines its changes add and remove, for the Changes button: the shells read these, not
-    /// the checkout, which would draw them again at each of the checkout's changes.
-    totals: (u32, u32),
-    _subscriptions: [Subscription; 1],
-}
 
 #[derive(Default)]
 pub struct HeldCheckouts {
     /// The checkout of each worktree in the sidebar that a window has selected, by its path.
-    held: HashMap<PathBuf, Held>,
+    held: HashMap<PathBuf, Entity<Checkout>>,
     /// The checkout each window selects, as it last told it.
     selected: HashMap<Win, PathBuf>,
 }
 
 impl HeldCheckouts {
-    fn shown(&self, by: Win) -> Option<&Held> {
-        self.held.get(self.selected.get(&by)?)
-    }
-
     /// The checkout window `by` selects.
     pub fn selected(&self, by: Win) -> Option<&Entity<Checkout>> {
-        Some(&self.shown(by)?.checkout)
+        self.held.get(self.selected.get(&by)?)
     }
 
     /// The checkout window `by` selects, if it's the one at `root`.
@@ -52,13 +38,6 @@ impl HeldCheckouts {
         self.selected
             .get(&by)
             .is_some_and(|selected| selected == root)
-    }
-
-    /// The lines the changes of the checkout at `root` add and remove, while it's the one window
-    /// `by` selects and they've been read.
-    pub fn totals_in(&self, by: Win, root: &Path) -> (u32, u32) {
-        let shown = self.shown(by).filter(|_| self.is_selected(by, root));
-        shown.map_or((0, 0), |held| held.totals)
     }
 }
 
@@ -83,8 +62,8 @@ impl Shared {
         let selected = (self.workspace.branch(by)).and_then(|unit| Some(unit.local()?.to_owned()));
         let checkouts = &mut self.checkouts;
         if checkouts.selected.get(&by) != selected.as_ref() {
-            if let Some(left) = checkouts.shown(by) {
-                Checkout::show(&left.checkout, me, false, cx);
+            if let Some(left) = checkouts.selected(by) {
+                Checkout::show(left, me, false, cx);
             }
             match &selected {
                 Some(root) => checkouts.selected.insert(by, root.clone()),
@@ -94,40 +73,18 @@ impl Shared {
         let Some(root) = selected else {
             return;
         };
-        if !self.checkouts.held.contains_key(&root) {
-            let held = Self::hold(root.clone(), cx);
-            self.checkouts.held.insert(root.clone(), held);
-        }
-        if let Some(held) = self.checkouts.held.get(&root) {
-            Checkout::show(&held.checkout, me, seen, cx);
-        }
-    }
-
-    /// The checkout at `root`, opened now: its totals kept for the Changes button.
-    fn hold(root: PathBuf, cx: &mut Context<Self>) -> Held {
-        let checkout = cx.new(|cx| Checkout::new(root.clone(), cx));
-        let counted = root;
-        let totals = cx.subscribe(&checkout, move |shared, _, TotalsChanged(totals), cx| {
-            if let Some(held) = shared.checkouts.held.get_mut(&counted) {
-                held.totals = *totals;
-            }
-            let selected = shared.checkouts.selected.values();
-            if selected.into_iter().any(|selected| *selected == counted) {
-                cx.notify();
-            }
-        });
-        Held {
-            totals: checkout.read(cx).totals(),
-            checkout,
-            _subscriptions: [totals],
-        }
+        let opened = |cx: &mut Context<Self>| cx.new(|cx| Checkout::new(root.clone(), cx));
+        let checkout = (self.checkouts.held.entry(root.clone()))
+            .or_insert_with(|| opened(cx))
+            .clone();
+        Checkout::show(&checkout, me, seen, cx);
     }
 
     /// Window `by`, drawn by the shell `me`, closed: the checkout it selected no longer reads
     /// its changes for it.
     pub(super) fn forget_selection(&mut self, by: Win, me: EntityId, cx: &mut Context<Self>) {
-        if let Some(left) = self.checkouts.shown(by) {
-            Checkout::show(&left.checkout, me, false, cx);
+        if let Some(left) = self.checkouts.selected(by) {
+            Checkout::show(left, me, false, cx);
         }
         self.checkouts.selected.remove(&by);
     }

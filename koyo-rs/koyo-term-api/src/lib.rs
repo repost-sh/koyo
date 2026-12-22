@@ -14,23 +14,23 @@ pub mod protocol;
 pub mod reach;
 pub mod terminal;
 pub mod theme;
+pub mod title;
 pub mod ulid;
 
 pub use client::{ClientError, Connection};
 pub use event::{ControlChange, Event, EventKind};
-pub use log::{
-    ActivityEntry, CommandRecord, HumanInput, KEPT_OUTPUT_BYTES, LogKind, LogRead, ScreenshotEntry,
-};
+pub use log::{ActivityEntry, CommandRecord, HumanInput, KEPT_OUTPUT_BYTES, LogKind, LogRead};
 pub use protocol::{
-    Account, AttachMode, AttachOptions, ClientKind, DAEMON_VERSION, Diagnostics, ErrorCode,
-    ErrorDetails, Hello, IfExists, LogFrom, Naming, OpenRequest, Place, Program, ProtocolError,
-    ScreenCursor, ScreenRead, SendRequest, Signal, StreamRead, Welcome, WorktreeSummary,
+    Account, AttachOptions, ClientKind, DAEMON_VERSION, ErrorCode, ErrorDetails, FoundTerminal,
+    Hello, LogFrom, OLDEST_DAEMON, OpenRequest, Place, Program, ProtocolError, ScreenCursor,
+    ScreenMatch, ScreenRead, SendRequest, StreamRead, WaitRequest, Waited, Welcome,
 };
 pub use reach::ProgramReach;
 pub use terminal::{
-    Actor, ActorKind, CliChat, Control, Controller, Exit, Handle, NameFrom, PIN_CELLS, Pinned,
+    Actor, ActorKind, CliChat, CloseAfterExit, Control, Controller, Exit, PIN_CELLS, Pinned,
     Progress, Selector, Size, Status, TerminalRecord, TerminalSummary, WorktreeRef,
     clamp_pin_cells, pin_cells_error, worktree_root,
 };
 pub use theme::{Colors, Theme};
-pub use ulid::now_ms;
+pub use title::{display_title, titled};
+pub use ulid::{Handle, now_ms};

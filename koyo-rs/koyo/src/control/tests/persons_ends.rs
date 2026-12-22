@@ -167,7 +167,7 @@ fn consent_ends_as_the_person_takes_the_page_and_no_lease_brings_it_back(
     assert_eq!(listed(&agent, page, cx)["controller"], Value::Null);
     let actor = agent.actor();
     view.update(cx, |view, cx| {
-        view.agent_claims(actor, false, None, cx).unwrap();
+        view.agent_claims(actor, None, cx).unwrap();
     });
     assert_eq!(listed(&agent, page, cx)["controller"], json!("agent"), "under no consent");
     assert_eq!(reading(&agent, page, cx).code, ErrorCode::ConsentRequired);

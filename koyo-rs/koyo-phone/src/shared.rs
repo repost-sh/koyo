@@ -20,17 +20,19 @@ use koyo_rpc::tls::Identity;
 use koyo_workspace_api::words::Named;
 use parking_lot::Mutex;
 
-use crate::chats;
 use crate::error::PhoneError;
 use crate::feed::Feed;
 use crate::follows::Follows;
 use crate::host::{self, Connections, Up};
+use crate::layouts::Layouts;
 use crate::lists::{self, Lists};
 use crate::phone::Config;
 use crate::saved;
 use crate::services::Hosts;
+use crate::spaces::{self, Spaces};
 use crate::state::{Device, DeviceState, State};
 use crate::terminals::Terminals;
+use crate::{chats, follows, home, layouts};
 
 pub struct Shared {
     pub key: KeyPair,
@@ -51,6 +53,13 @@ pub struct Shared {
     pub lists: Lists,
     /// What's kept followed of the pool's Macs, and the checkouts of its hosts.
     pub follows: Follows,
+    /// What each Mac's app lists of its worktrees' tabs, and each worktree's layout handed on.
+    pub layouts: Layouts,
+    /// Each Mac's spaces, which the home is listed in.
+    pub spaces: Spaces,
+    /// What was heard of each host's parts the home is made of, what the home took of each, and
+    /// the host picked on it.
+    pub home: home::Kept,
     pub feed: Feed,
     stopped: AtomicBool,
     /// Never sent on: it disconnects once the phone is dropped, which ends every wait on it.
@@ -93,6 +102,9 @@ impl Shared {
             terminals_open: Terminals::default(),
             lists: Lists::default(),
             follows: Follows::default(),
+            layouts: Layouts::default(),
+            spaces: Spaces::default(),
+            home: home::Kept::default(),
             feed: Feed::default(),
             stopped: AtomicBool::new(false),
             stop,
@@ -189,11 +201,19 @@ impl Shared {
                 .is_some_and(|entry| entry.address().is_some())
     }
 
-    /// Whether `device` is a Mac, whose app holds layouts: a member that says it runs macOS.
+    /// Whether `device` is one of the pool's Macs (`is_a_mac`).
     pub fn is_mac(&self, device: DeviceId) -> bool {
         let held = self.held.lock();
-        let entry = held.pool.member(&device);
-        entry.is_some_and(|entry| entry.system() == System::MacOs)
+        held.pool.member(&device).is_some_and(is_a_mac)
+    }
+
+    /// The pool's Macs (`is_a_mac`).
+    pub fn macs(&self) -> HashSet<DeviceId> {
+        let held = self.held.lock();
+        (held.pool.members())
+            .filter(|(_, entry)| is_a_mac(entry))
+            .map(|(device, _)| *device)
+            .collect()
     }
 
     /// The pool's Linux servers, which Cloud makes worktrees on: each member that says it runs
@@ -344,13 +364,18 @@ impl Shared {
         }
     }
 
-    /// Lets `device` go: its connection closes, and what was reached of it is forgotten.
-    fn let_go(&self, device: &DeviceId) {
+    /// Lets `device` go: its connection closes, what's followed of it is let go, and what was
+    /// reached of it is forgotten.
+    pub(crate) fn let_go(&self, device: &DeviceId) {
         self.connections.close(device);
+        follows::leave_host(self, *device);
         self.reached.forget(device);
         self.chats_open.forget(device);
         self.terminals_open.forget(device);
         lists::forget(self, device);
+        layouts::forget(self, device);
+        spaces::forget(self, device);
+        home::forget(self, device);
     }
 
     /// This phone is out of the pool for good: a member said it was removed, or it left.
@@ -364,7 +389,7 @@ impl Shared {
         self.forgotten();
     }
 
-    /// Forgets the pool, here and in the folder.
+    /// Forgets the pool, here and in the folder, and the home kept there.
     fn forget(&self, held: &mut Held) {
         held.removed = true;
         held.pool = Pool::default();
@@ -372,6 +397,7 @@ impl Shared {
         if let Err(error) = saved::forget(&self.config.folder) {
             log::error!("couldn't forget the pool kept: {error}");
         }
+        home::forget_kept(self);
     }
 
     /// What follows forgetting the pool: every connection closes, and the feed says so.
@@ -402,3 +428,12 @@ impl Shared {
         kept
     }
 }
+
+/// Whether the member `entry` is a Mac whose app the phone asks for layouts: it says it runs
+/// macOS, and listens somewhere, as a Mac with no address can't be asked.
+fn is_a_mac(entry: &Entry) -> bool {
+    entry.system() == System::MacOs && entry.address().is_some()
+}
+
+#[cfg(test)]
+mod tests;

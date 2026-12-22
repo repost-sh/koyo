@@ -11,27 +11,26 @@ use std::time::{Duration, Instant};
 use koyo_term::TermClient;
 use koyo_term_control::client::{Attachment, Frame};
 use koyo_term_control::{
-    AttachOptions, ClientKind, Connection, ErrorCode, Handle, Hello, LogKind, Naming, OpenRequest,
-    Place, Program, Selector, Status,
+    AttachOptions, ClientKind, Connection, Controller, ErrorCode, Handle, Hello, LogKind,
+    OpenRequest, Place, Program, Selector, Status, TerminalRecord,
 };
 
 use super::drive::{type_line, wait, wait_until};
 use crate::place::HostId;
-use crate::terminals::states::State;
 use crate::visual::{Drawn, Result};
 
 /// What the app knows of the shown terminal.
-pub(super) fn state(drawn: &mut Drawn) -> Option<State> {
+pub(super) fn state(drawn: &mut Drawn) -> Option<TerminalRecord> {
     let shell = drawn.shell.clone();
     drawn.cx.read(|cx| {
         let shell = shell.read(cx);
         let shared = shell.shared.read(cx);
-        let id = shared.shown(shell.win)?.0;
-        shared.terminals.state_of(id).cloned()
+        let terminal = shared.shown(shell.win)?.0;
+        shared.terminals.state_of(&terminal).cloned()
     })
 }
 
-pub(super) fn holds(drawn: &mut Drawn, what: &str, test: impl Fn(&State) -> bool) -> Result<()> {
+pub(super) fn holds(drawn: &mut Drawn, what: &str, test: impl Fn(&TerminalRecord) -> bool) -> Result<()> {
     wait_until(drawn, what, |drawn| {
         Ok(state(drawn).is_some_and(|state| test(&state)))
     })
@@ -40,21 +39,18 @@ pub(super) fn holds(drawn: &mut Drawn, what: &str, test: impl Fn(&State) -> bool
 pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     type_line(drawn, "sleep 1")?;
     holds(drawn, "the status to say a command runs", |state| {
-        state.status == Status::Running && state.reason == "command running"
+        state.status == Status::Running && state.status_reason.is_empty()
     })?;
     holds(drawn, "the status to say the prompt is back", |state| {
-        state.status == Status::Idle && state.reason == "prompt"
+        state.status == Status::Prompt
     })?;
     said.push("the status followed the shell: a command running, then the prompt".into());
 
     let shell = drawn.shell.clone();
     let found = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shared.read(cx).shown(shell.win)?.0;
-        Some((
-            shell.shared.read(cx).own_terminals(cx)?,
-            shell.shared.read(cx).terminals.handle_of(id)?.clone(),
-        ))
+        let terminal = shell.shared.read(cx).shown(shell.win)?.0;
+        Some((shell.shared.read(cx).own_terminals(cx)?, terminal.handle))
     });
     let (own, handle) = found.ok_or("the shown terminal isn't known yet")?;
     let agent = connect_agent(own.daemon().dir())?;
@@ -62,9 +58,8 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let client = own.client;
     let attached = attach_and_claim(&agent, &handle)?;
     holds(drawn, "the bar to show the agent", |state| {
-        state
-            .agent()
-            .is_some_and(|agent| agent.label == "visual-agent")
+        let holder = state.control.holder.as_ref();
+        holder.is_some_and(|holder| holder.actor().label == "visual-agent")
     })?;
     said.push(format!("{}", drawn.save("agent.png")?.display()));
 
@@ -82,7 +77,7 @@ pub fn control(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
 
     type_line(drawn, "printf '\\e]9;the check needs you\\a'")?;
     holds(drawn, "the terminal to need the person", |state| {
-        state.status == Status::NeedsInput && state.reason.starts_with("notification")
+        state.status == Status::NeedsInput && state.status_reason.starts_with("notification")
     })?;
     let counted = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
@@ -125,9 +120,11 @@ fn person_takes_control(
     said.push("the person's typing was refused while the agent held the terminal".into());
 
     (client.connection_now())
-        .and_then(|session| session.claim(handle, false, None))
+        .and_then(|session| session.claim(handle))
         .map_err(|error| format!("taking control: {error}"))?;
-    holds(drawn, "the terminal to be the person's", State::yours)?;
+    holds(drawn, "the terminal to be the person's", |state| {
+        matches!(state.control.holder, Some(Controller::Human { .. }))
+    })?;
     type_line(drawn, "echo yours")?;
     wait(drawn, "the person's command", |text| {
         text.lines().any(|line| line == "yours")
@@ -161,22 +158,16 @@ fn agent_opens(
     });
     let open = OpenRequest::new(
         Place::worktree(Selector::Path(branch.ok_or("no branch is selected")?)),
-        Naming::Exactly("agent-made".into()),
         Program::argv(["/bin/sh", "-c", "sleep 60"].map(str::to_owned).to_vec()),
     );
     let handle = match agent.open(&open) {
-        Ok((terminal, _)) => terminal.handle,
+        Ok(terminal) => terminal.handle,
         Err(error) => return Err(format!("the agent's open: {error}")),
     };
     let tabbed = |drawn: &mut Drawn, handle: &Handle| {
         drawn.cx.read(|cx| {
             let shell = shell.read(cx);
-            let id = shell.shared.read(cx).terminals.tab_of(HostId::This, handle);
-            id.is_some_and(|id| {
-                (shell.shared.read(cx).workspace)
-                    .terminal_tabs()
-                    .any(|(_, tab)| tab == id)
-            })
+            (shell.shared.read(cx).terminal_tab(HostId::This, handle)).is_some()
         })
     };
     wait_until(drawn, "the agent's terminal to get a tab", |drawn| {
@@ -184,14 +175,13 @@ fn agent_opens(
     })?;
     let shown = drawn.cx.read(|cx| {
         let shell = shell.read(cx);
-        let id = shell.shared.read(cx).shown(shell.win)?.0;
-        shell.shared.read(cx).terminals.handle_of(id).cloned()
+        Some(shell.shared.read(cx).shown(shell.win)?.0.handle)
     });
     if shown.as_ref() != Some(persons) {
         return Err("the agent's terminal took the focus from the person's".into());
     }
     said.push(format!("{}", drawn.save("agent-tab.png")?.display()));
-    (agent.claim(&handle, false, None))
+    (agent.claim(&handle))
         .and_then(|_| agent.close_terminal(&handle))
         .map_err(|error| format!("the agent's close: {error}"))?;
     wait_until(drawn, "the agent's tab to go with its terminal", |drawn| {
@@ -207,10 +197,10 @@ fn agent_opens(
 /// it, which it shows for as long as this is kept.
 fn attach_and_claim(agent: &Connection, handle: &Handle) -> Result<Attachment> {
     let attached = agent
-        .attach(handle, AttachOptions::control(None, None))
+        .attach(handle, AttachOptions::new(None, None))
         .map_err(|error| format!("the agent's attach: {error}"))?;
     agent
-        .claim(handle, false, None)
+        .claim(handle)
         .map_err(|error| format!("the agent's claim: {error}"))?;
     Ok(attached)
 }

@@ -65,6 +65,9 @@ message Loss {
 
 // The reasons the app refuses a call.
 enum ErrorCode {
+  reserved 19;
+  reserved "ERROR_CODE_TERMINAL_NOT_FOUND";
+
   // Not said: refused.
   ERROR_CODE_UNSPECIFIED = 0;
   // The request is malformed or out of range.
@@ -106,9 +109,7 @@ enum ErrorCode {
   ERROR_CODE_GIT_FAILED = 17;
   // Anything else; the message says what broke.
   ERROR_CODE_INTERNAL = 18;
-  // The terminal named doesn't exist.
-  ERROR_CODE_TERMINAL_NOT_FOUND = 19;
-  // The terminal daemon doesn't do this.
+  // The device doesn't do this.
   ERROR_CODE_UNSUPPORTED = 20;
 }
 
@@ -142,6 +143,9 @@ enum PaneKind {
   PANE_KIND_DEVICE = 7;
   // A new tab not yet anything: the launcher, until what's picked in it takes its place.
   PANE_KIND_LAUNCHER = 8;
+  // A worktree's terminal group: the terminals opened on it, one shown at a time. One on each
+  // worktree.
+  PANE_KIND_TERMINAL_GROUP = 9;
 }
 
 // A point, in the points of what it's on: a page's CSS pixels, the agent desktop's points, a

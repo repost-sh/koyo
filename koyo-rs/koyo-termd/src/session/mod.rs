@@ -19,34 +19,40 @@ mod lead;
 mod persist;
 mod pin;
 mod pty;
+mod remains;
 mod ring;
 mod send;
 mod spawning;
 mod status;
 mod stream;
 mod taken;
+mod waits;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bytes::Bytes;
 use crossbeam_channel::{Receiver, Sender, after, at, never};
 use koyo_term_control::{
-    Actor, Controller, EventKind, Exit, Size, Status, TerminalRecord,
+    Actor, CloseAfterExit, EventKind, Exit, Size, Status, TerminalRecord,
     Theme, now_ms,
 };
 use koyo_term_engine::{Engine, PromptScanner};
 use parking_lot::Mutex;
 
+use crate::holder::manager::Link;
 use crate::journal::Journal;
 use crate::server::Daemon;
 pub use cmd::{Attached, Cmd, Programs};
+pub use control::LEASE_MS;
 use handoff::{Handoff, LOOK_AGAIN};
 pub use persist::screen as kept_screen;
 pub use pin::sized;
+pub use remains::Remains;
 pub use spawning::{launch, start};
 pub use taken::take_back_all;
+pub use waits::at_once as waited_at_once;
 
 pub(crate) use pty::{Command, Pty, open as open_pty, read_spinning};
 pub(crate) use ring::Ring;
@@ -57,8 +63,6 @@ pub(crate) const RING_BYTES: usize = 8 << 20;
 pub(crate) const SCROLLBACK_BYTES: usize = 10_000 * 256;
 /// The most output taken in at once.
 pub(super) const FRAME_BYTES: usize = 64 * 1024;
-/// After a close, how long the program gets to end on SIGHUP before SIGKILL.
-pub(super) const CLOSE_GRACE: Duration = Duration::from_secs(5);
 
 /// What the daemon keeps of a session: its handle, its command channel, and the live
 /// record and preview the thread keeps up to date for lists.
@@ -85,13 +89,10 @@ pub struct Session {
     pub(super) ring: Ring,
     scanner: PromptScanner,
     status: status::Tracker,
-    /// Agents another agent took the terminal from, by actor id, and who took it: their
-    /// writes say so until they claim again.
-    taken: HashMap<String, Controller>,
     journal: Journal,
     commands: commands::Commands,
     typing: Option<activity::Typing>,
-    pub(super) pty: Option<held::Link>,
+    pub(super) pty: Option<Link>,
     /// The views attached, by their lanes' ids.
     pub(super) views: HashMap<u64, Attached>,
     /// The session whose pin `record.pinned` is, which takes it with it when it goes.
@@ -109,11 +110,22 @@ pub struct Session {
     kept: persist::Kept,
     /// Who currently leads the terminal's size and theme (`lead.rs`).
     lead: lead::Lead,
+    /// The waits on the terminal (`waits.rs`).
+    waits: waits::Waits,
+    /// The line typed into its login shell once it's at its prompt, until it's typed.
+    typed: Option<String>,
+    /// When the terminal is closed, its program ended as long ago as whoever opened it chose
+    /// (`TerminalRecord::close_after_exit`), while it's ended.
+    outlives: Option<Instant>,
+    /// Whether the clients were told the terminal opened (`Session::opened`), its first event:
+    /// what changes before goes into the record that event carries, unsaid.
+    said_opened: bool,
 }
 
 /// What ends the session's loop.
 pub enum Ended {
-    Closed,
+    /// The terminal was closed, and leaves what the daemon keeps of it a while.
+    Closed(Box<Remains>),
     Shutdown,
     /// The daemon went down and left the program to its holder.
     Left,
@@ -138,7 +150,7 @@ impl Session {
                     if let Ok(exit) = exit {
                         self.exited(exit);
                         if self.closing.is_some() {
-                            break Ended::Closed;
+                            break self.closed();
                         }
                     }
                 }
@@ -146,11 +158,19 @@ impl Session {
                     Ok(cmd) => if let Some(ended) = self.command(cmd) { break ended },
                     Err(_) => break Ended::Shutdown,
                 },
-                recv(due) -> _ => self.tick(),
+                recv(due) -> _ => if let Some(ended) = self.tick() { break ended },
             }
+            self.check_waits();
         };
         self.flush_typing();
-        self.daemon.session_ended(&self.record.handle, &ended);
+        let closed = matches!(ended, Ended::Closed(_));
+        let handle = self.record.handle.clone();
+        self.daemon.session_ended(&handle, ended);
+        if closed {
+            for cmd in cmd_rx.try_iter() {
+                self.daemon.without_session(&handle, cmd);
+            }
+        }
     }
 
     /// Raw bytes from the program: into the ring, the engine, and out to every view.
@@ -160,6 +180,7 @@ impl Session {
         self.ring.append(chunk);
         let marks = self.write_marked(chunk, start);
         self.status.output(Instant::now(), &marks);
+        self.waits.output(Instant::now());
         self.effects();
         self.follow_status();
         self.preview_due
@@ -203,24 +224,31 @@ impl Session {
         }
         self.record.pid = None;
         self.record.exit = Some(exit);
-        let reason = match (exit.code, exit.signal) {
-            (Some(code), _) => format!("exited {code}"),
-            (None, Some(signal)) => format!("killed by signal {signal}"),
-            (None, None) => "exited".to_owned(),
-        };
-        self.set_status(Status::Exited, &reason);
+        self.set_status(Status::Exited, &status::ended(exit));
         self.keep();
-        self.publish(true);
-        self.daemon
-            .broadcast(&self.record, &EventKind::Exited { exit });
-        let action = format!(
-            "the program {}",
-            reason.replacen("exited ", "exited with ", 1)
-        );
+        self.tell(&EventKind::Exited { exit }, true);
+        self.outlives = match self.record.close_after_exit {
+            CloseAfterExit::Never => None,
+            CloseAfterExit::After(after) => Some(Instant::now() + after),
+        };
+        let action = match (exit.code, exit.signal) {
+            (Some(code), _) => format!("the program exited with {code}"),
+            (None, Some(signal)) => format!("the program killed by signal {signal}"),
+            (None, None) => "the program exited".to_owned(),
+        };
         self.log(&Actor::system(), String::new(), action, Ok(()));
     }
 
-    fn tick(&mut self) {
+    /// Does what's due of its own accord; how the session ends, when closing the terminal its
+    /// program ended long enough ago was.
+    fn tick(&mut self) -> Option<Ended> {
+        if self.outlives.is_some_and(|at| at <= Instant::now())
+            && self.pty.is_none()
+            && self.closing.is_none()
+        {
+            log::info!("{}: closed, its program ended a while ago", self.record.handle);
+            return Some(self.closed());
+        }
         self.expire_lease();
         self.flush_idle_typing();
         if self.grace_ends().is_some_and(|over| over <= Instant::now())
@@ -235,6 +263,7 @@ impl Session {
             self.preview_due = None;
             self.refresh_preview();
         }
+        None
     }
 
     pub(super) fn hangup(&self) {
@@ -249,14 +278,16 @@ impl Session {
         }
         self.record.status = status;
         reason.clone_into(&mut self.record.status_reason);
-        self.publish(false);
-        self.daemon.broadcast(
-            &self.record,
+        self.waits.status(status);
+        let progress = self.record.progress;
+        let reason = reason.to_owned();
+        self.tell(
             &EventKind::Status {
                 status,
-                reason: reason.to_owned(),
-                progress: self.record.progress,
+                reason,
+                progress,
             },
+            false,
         );
     }
 
@@ -272,6 +303,29 @@ impl Session {
         if let Some((status, reason)) = self.status.status(Instant::now()) {
             self.set_status(status, &reason);
         }
+        self.type_opened_line();
+    }
+
+    /// Tells every client `kind` of the terminal, as of a version past every event said before,
+    /// which the record takes first, where lists read it (`durable` also hands it to the
+    /// registry): a client that has the record as of then applies only what's said after.
+    pub(super) fn tell(&mut self, kind: &EventKind, durable: bool) {
+        self.record.version = self.daemon.next_version();
+        self.publish(durable);
+        if self.said_opened {
+            self.daemon.broadcast(&self.record, kind);
+        }
+    }
+
+    /// Tells every client the terminal opened, as it is now, its first event: what changed
+    /// before, as its program started, is in it.
+    pub(super) fn opened(&mut self) {
+        self.record.version = self.daemon.next_version();
+        self.publish(true);
+        let terminal = Box::new(self.record.clone());
+        self.daemon
+            .broadcast(&self.record, &EventKind::Opened { terminal });
+        self.said_opened = true;
     }
 
     /// Copies the record where lists read it; `durable` also hands it to the registry.

@@ -13,7 +13,7 @@ const OLD_CHAT_SIZES: [f64; 7] = [13., 14., 15., 16., 18., 20., 22.];
 /// where a list is on the way, in each of its entries. A key that changes what it means goes
 /// here under its old name. The projects and the folder new worktrees go in are the host's now,
 /// carried into its workspace service's store as the app launches (`workspace_service::carry`).
-const RETIRED: [(&[&str], &str); 37] = [
+const RETIRED: [(&[&str], &str); 39] = [
     (&[], "files_width"),
     (&[], "files_panel_width"),
     (&[], "changes_width"),
@@ -26,7 +26,6 @@ const RETIRED: [(&[&str], &str); 37] = [
     (&[], "glass_blur"),
     (&[], "sidebar_blur"),
     (&[], "sidebar_glass"),
-    (&["chat_backdrop", "surfaces"], "sidebar"),
     (&["spaces"], "light_theme"),
     (&["spaces"], "dark_theme"),
     (&[], "layout"),
@@ -44,13 +43,16 @@ const RETIRED: [(&[&str], &str); 37] = [
     (&[], "most_language_servers"),
     (&[], "stop_idle_language_servers"),
     (&[], "language_servers"),
-    (&["chat_backdrop", "surfaces"], "diff"),
     (&[], "changes_files_width"),
-    (&["chat_backdrop", "surfaces"], "explorer"),
     (&["chat_details"], "height"),
     (&["chat_details"], "editor"),
     (&[], "light_theme"),
     (&[], "dark_theme"),
+    (&["themes"], "opacity"),
+    (&[], "chat_backdrop"),
+    (&[], "blur_transitions"),
+    (&[], "focus_blur_pt"),
+    (&["externalControl"], "showWhatAgentsOpen"),
 ];
 
 /// Brings settings read from a file to what the app has now: retired keys are dropped, so

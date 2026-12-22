@@ -20,18 +20,19 @@ use gpui_kit::{
 use koyo_agent::activity::Activity;
 
 use super::pinned::takes_pins;
-use super::{INSET, Look, badge, shown_on_hover};
+use super::{INSET, Look, badge};
 use crate::shell::noted;
 use crate::chat::Sign;
 use crate::checklist::Line;
 use crate::model::{PaneKind, Spot, Tab};
-use crate::pane::{ROW_BUTTON, ROW_GLYPH, row_sized, tab_button};
+use crate::pane::{ROW_GLYPH, row_sized, tab_button};
 use crate::hosts::Hosts;
 use crate::shell::elements::pane_close_button;
 use crate::shell::{
     Face, MOTION, Shell, cut_to_fit, row_shape, tab_area, tab_close_button, tab_list, tab_row,
     title_with_end,
 };
+use crate::shell::{at_end, end_place, shown_on_hover};
 use crate::symbol::{Weight, symbol};
 use crate::theme;
 
@@ -159,7 +160,7 @@ fn card(rows: impl IntoElement, look: Look) -> Div {
         .inset_0()
         .rounded(px(CARD_ROUNDED))
         .border(px(CARD_EDGE))
-        .border_color(look.hairline.opacity(CARD_EDGE_STRENGTH));
+        .border_color(look.p.hairline.opacity(CARD_EDGE_STRENGTH));
     div()
         .debug_selector(|| "sidebar-worktree-card".to_owned())
         .relative()
@@ -180,7 +181,7 @@ fn between(look: Look) -> Div {
         .left(px(INSET + badge::WIDTH + BADGE_GAP))
         .right(px(BETWEEN_END))
         .h(px(BETWEEN))
-        .bg(look.hairline)
+        .bg(look.p.hairline)
 }
 
 /// A row of a worktree's card: a sidebar row, square, as the card rounds the rows at its ends.
@@ -218,6 +219,7 @@ fn tab_row_of(
         });
     });
     let row = noted(row, move || format!("sidebar-tab-{project_index}-{branch_index}-{tab_index}"));
+    let row = crate::terminals::with_tab_menu(row, tab);
     let list = (Axis::Vertical, &shell.tab_hand);
     tab_row(row, (at, tab, link), list, p, cx, |row, faces, cx| {
         let icon_at = move || format!("tab-icon-{project_index}-{branch_index}-{tab_index}");
@@ -365,30 +367,4 @@ pub(super) fn sign(
 ) -> Option<Sign> {
     let waits = activity.attention.map(|_| look.p.waiting);
     Sign::new(place, activity.work, waits, cx)
-}
-
-/// The place at a row's end, as wide as a row's button, where what's in it is centred: so what
-/// the rows say there, and their buttons, are in one column.
-pub(super) fn end_place() -> Div {
-    div()
-        .relative()
-        .size(px(ROW_BUTTON))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-}
-
-/// `sign` at the end of a row of `group`, in the place of what shows there under the pointer, a
-/// tab's × or a project's New worktree button, which it leaves to that while the pointer's on
-/// the row. Only a chat or a terminal has something to say.
-pub(super) fn at_end(sign: Div, group: &'static str) -> Div {
-    div()
-        .absolute()
-        .inset_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .group_hover(group, gpui_kit::Styled::invisible)
-        .child(sign)
 }

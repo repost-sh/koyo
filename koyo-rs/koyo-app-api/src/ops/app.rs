@@ -1,5 +1,4 @@
-//! The app and its window: status, focus, the panels, the settings pages; and the
-//! relay's own `app_launch`, which answers without the app.
+//! The app and its window's status; and the relay's own `app_launch`, which answers without the app.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,6 +23,7 @@ pub enum SettingsPage {
     Accounts,
     Appearance,
     Browser,
+    Terminal,
     Keyboard,
     Mcp,
     AgentDesktop,
@@ -35,12 +35,13 @@ pub enum SettingsPage {
 
 impl SettingsPage {
     /// Every page, in the order Settings lists them.
-    pub const ALL: [SettingsPage; 12] = [
+    pub const ALL: [SettingsPage; 13] = [
         SettingsPage::General,
         SettingsPage::Chat,
         SettingsPage::Accounts,
         SettingsPage::Appearance,
         SettingsPage::Browser,
+        SettingsPage::Terminal,
         SettingsPage::Keyboard,
         SettingsPage::Mcp,
         SettingsPage::AgentDesktop,
@@ -58,6 +59,7 @@ impl SettingsPage {
             SettingsPage::Accounts => "accounts",
             SettingsPage::Appearance => "appearance",
             SettingsPage::Browser => "browser",
+            SettingsPage::Terminal => "terminal",
             SettingsPage::Keyboard => "keyboard",
             SettingsPage::Mcp => "mcp",
             SettingsPage::AgentDesktop => "agent_desktop",
@@ -128,18 +130,6 @@ pub struct McpStatus {
     pub url: Option<String>,
 }
 
-/// The window's panels.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct LayoutState {
-    /// Whether the sidebar is open.
-    pub sidebar_open: bool,
-    /// Whether the bottom panel is open.
-    pub bottom_panel_open: bool,
-    /// Whether the selected worktree's Environment panel is open.
-    pub environment_panel_open: bool,
-}
-
 /// What the app and its window are doing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -204,114 +194,6 @@ impl Operation for AppStatus {
     const SCOPE: Scope = Scope::Read;
     const DESCRIPTION: &'static str = "What Koyo's window shows: its version, whether the window is open, focused and on screen (not minimized or on another desktop), the route (workspace or a settings page), the panels, the selected project, worktree and pane, the MCP server's address and the data folder. Start here.";
     const HINTS: Hints = Hints::READ;
-    type Input = NoInput;
-    type Output = AppStatusOutput;
-
-    fn summary(output: &AppStatusOutput) -> String {
-        status_summary(output)
-    }
-}
-
-/// `app_focus`: bring the window forward.
-#[derive(Debug)]
-pub struct AppFocus;
-
-impl Operation for AppFocus {
-    const NAME: &'static str = "app_focus";
-    const TITLE: &'static str = "Focus the window";
-    const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Brings Koyo's window forward, opening it when it's closed. Answers the app's status after.";
-    const HINTS: Hints = Hints::IDEMPOTENT;
-    type Input = NoInput;
-    type Output = AppStatusOutput;
-
-    fn summary(output: &AppStatusOutput) -> String {
-        status_summary(output)
-    }
-}
-
-/// What `layout_set` changes; absent fields stay as they are.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LayoutSetInput {
-    /// Open (true) or close (false) the sidebar.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sidebar: Option<bool>,
-    /// Open (true) or close (false) the selected worktree's Environment panel, which a worktree
-    /// in Cloud setting its project's environment up has.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub environment_panel: Option<bool>,
-    /// Open (true) or close (false) the bottom panel.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bottom_panel: Option<bool>,
-}
-
-/// `layout_set`: the panels.
-#[derive(Debug)]
-pub struct LayoutSet;
-
-impl Operation for LayoutSet {
-    const NAME: &'static str = "layout_set";
-    const TITLE: &'static str = "Set the layout";
-    const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Opens or closes the sidebar, the bottom panel and the selected worktree's Environment panel (only a worktree in Cloud setting its project's environment up has one; each keeps its own). Fields left out stay as they are.";
-    const HINTS: Hints = Hints::IDEMPOTENT;
-    type Input = LayoutSetInput;
-    type Output = LayoutState;
-
-    fn summary(output: &LayoutState) -> String {
-        let open = |open: bool| if open { "open" } else { "closed" };
-        let environment = if output.environment_panel_open {
-            ", Environment panel open"
-        } else {
-            ""
-        };
-        format!(
-            "Sidebar {}, bottom panel {}{environment}",
-            open(output.sidebar_open),
-            open(output.bottom_panel_open),
-        )
-    }
-}
-
-/// Which settings page to open.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SettingsOpenInput {
-    /// The page; the one last shown, else `general`, when left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub page: Option<SettingsPage>,
-}
-
-/// `settings_open`: show Settings.
-#[derive(Debug)]
-pub struct SettingsOpen;
-
-impl Operation for SettingsOpen {
-    const NAME: &'static str = "settings_open";
-    const TITLE: &'static str = "Open settings";
-    const SUBJECT: &'static [&'static str] = &["page"];
-    const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Shows Settings in the window, on a page: general, chat, accounts, appearance, browser, keyboard, mcp, agent_desktop, devices or about. Only shows them; settings_set changes them.";
-    const HINTS: Hints = Hints::IDEMPOTENT;
-    type Input = SettingsOpenInput;
-    type Output = AppStatusOutput;
-
-    fn summary(output: &AppStatusOutput) -> String {
-        status_summary(output)
-    }
-}
-
-/// `settings_close`: back to the workspace.
-#[derive(Debug)]
-pub struct SettingsClose;
-
-impl Operation for SettingsClose {
-    const NAME: &'static str = "settings_close";
-    const TITLE: &'static str = "Close settings";
-    const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Leaves Settings for the workspace.";
-    const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = NoInput;
     type Output = AppStatusOutput;
 

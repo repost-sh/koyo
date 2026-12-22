@@ -1,31 +1,14 @@
 //! The records a terminal is described by, on the wire and in the daemon's registry.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::protocol::Account;
-
-mod name;
-
-pub use name::{is_terminal_name, name_after};
-
-/// A terminal's identity, `term_` and a ULID; issued by the daemon and never reused.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Handle(pub String);
-
-impl Handle {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for Handle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
+use crate::title::display_title;
+use crate::ulid::Handle;
 
 /// The checkout a terminal belongs to: its canonical path, its repository's main checkout,
 /// and what its head was when last read.
@@ -185,18 +168,23 @@ pub enum ActorKind {
     System,
 }
 
-/// What the program in the terminal is up to, derived in the daemon.
+/// What the program in the terminal is up to, derived in the daemon. A word this build doesn't
+/// know isn't one: what says it is refused.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    #[default]
-    Unknown,
     Running,
-    Idle,
+    /// The shell is at its prompt, as its marks say.
+    Prompt,
+    /// A program that makes no marks has written nothing for a while.
+    Quiet,
     NeedsInput,
     Exited,
+    /// Starting: nothing is known yet.
+    #[default]
+    Unknown,
 }
 
 impl Status {
@@ -205,10 +193,16 @@ impl Status {
         match self {
             Status::Unknown => "starting",
             Status::Running => "running",
-            Status::Idle => "idle",
+            Status::Prompt => "at the prompt",
+            Status::Quiet => "quiet",
             Status::NeedsInput => "needs input",
             Status::Exited => "exited",
         }
+    }
+
+    /// Whether the program waits: its shell at the prompt, or quiet.
+    pub fn idle(self) -> bool {
+        matches!(self, Status::Prompt | Status::Quiet)
     }
 }
 
@@ -226,7 +220,6 @@ pub enum Progress {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Control {
     pub holder: Option<Controller>,
-    pub observers: Vec<Actor>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -240,7 +233,6 @@ pub enum Controller {
         actor: Actor,
         since_ms: u64,
         lease_until_ms: u64,
-        reason: Option<String>,
     },
 }
 
@@ -259,6 +251,25 @@ pub struct Exit {
     pub signal: Option<i32>,
     /// The daemon restarted under it, so nothing is known of how it ended.
     pub daemon_restart: bool,
+    /// When it ended, in milliseconds since the epoch (`ulid::now_ms`) by its daemon's clock; for
+    /// one the daemon restarted under, when the daemon found it ended. Not known for one an older
+    /// daemon ended.
+    #[serde(default)]
+    pub ended_ms: Option<u64>,
+}
+
+impl Exit {
+    /// How a terminal's process ended now, by its daemon's clock: with `code` or killed by
+    /// `signal`, or, `daemon_restart`, under a daemon that restarted. Every exit a daemon says
+    /// is made so, stamped with when it ended.
+    pub fn now(code: Option<i32>, signal: Option<i32>, daemon_restart: bool) -> Self {
+        Exit {
+            code,
+            signal,
+            daemon_restart,
+            ended_ms: Some(crate::ulid::now_ms()),
+        }
+    }
 }
 
 /// The chat a terminal runs: a provider's own CLI, as the chat `id` the app minted for it.
@@ -300,13 +311,24 @@ impl CliChat {
     }
 }
 
+/// When a terminal's daemon closes it once its program ended, as whoever opened it, or ran it
+/// again, chose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseAfterExit {
+    /// Never: it stays until it's closed.
+    #[default]
+    Never,
+    /// This long after its program ended: as it ends, for none.
+    After(Duration),
+}
+
 /// Everything the daemon keeps about a terminal; the registry's row and the wire's summary.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TerminalRecord {
     pub handle: Handle,
     pub worktree: Option<WorktreeRef>,
-    /// Unique within the worktree.
-    pub name: String,
+    /// The title its program set, when it set one.
     pub title: Option<String>,
     /// Where the shell is, as it last reported, else where it was spawned.
     pub cwd: PathBuf,
@@ -323,7 +345,6 @@ pub struct TerminalRecord {
     #[serde(default)]
     pub account: Account,
     pub size: Size,
-    pub labels: BTreeSet<String>,
     pub created_ms: u64,
     pub created_by: Actor,
     /// Bumps on every spawn of the terminal's process.
@@ -331,7 +352,8 @@ pub struct TerminalRecord {
     pub pid: Option<u32>,
     pub exit: Option<Exit>,
     pub status: Status,
-    /// What the status came from: "prompt", "command running", "bell", "exited 1".
+    /// What the status came from that the status doesn't say, in words for a person: "output",
+    /// "bell", "code 1"; nothing when the status says it all, as a shell's marks do.
     pub status_reason: String,
     /// The last command's exit code, from the shell's OSC 133 D.
     pub last_exit: Option<i32>,
@@ -345,36 +367,31 @@ pub struct TerminalRecord {
     /// The chat it runs, when it runs a provider's CLI as one.
     #[serde(default)]
     pub chat: Option<CliChat>,
-    /// Where its name came from: given it, or made from what it runs. Older records leave it out,
-    /// and keep their names.
+    /// What it runs, as a person reads it: the shell's name for the login shell, the line for a
+    /// line, the program and its arguments, the provider for a chat. Set by the daemon as it
+    /// opens it, and as it runs it again. Older records leave it out, and the daemon that reads
+    /// them gives them one.
     #[serde(default)]
-    pub name_from: NameFrom,
-    /// Who leads the terminal's size and theme, when a view does.
+    pub runs: String,
+    /// The process of its worktree's `.koyo/koyo.yml` it runs, when Koyo runs one in it.
     #[serde(default)]
-    pub lead: Option<Actor>,
-}
-
-/// Where a terminal's name came from, which says what a new terminal for its tab on another
-/// host is called: the same, for a name it was given; after the shell it
-/// runs there, for one made from what it ran here.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum NameFrom {
-    /// Asked for by name as it opened (`Naming::Exactly`), or given it by a rename.
-    #[default]
-    Given,
-    /// Made from what it runs as it opened: its shell (`Naming::Shell`), or its program
-    /// (`Naming::After`).
-    Made,
+    pub process: Option<String>,
+    /// When its daemon closes it once its program ended. Older records leave it out, and are
+    /// never closed for it.
+    #[serde(default)]
+    pub close_after_exit: CloseAfterExit,
+    /// The version of the last event its daemon said of it (`Event::version`): a client that has
+    /// the record applies only the events after. Every daemon counts its own from its start, so
+    /// one that reads its registry starts each record it remembers at none. Older records leave
+    /// it out.
+    #[serde(default)]
+    pub version: u64,
 }
 
 impl TerminalRecord {
-    /// Renames it `name`: a name other than the one it has is given it.
-    pub fn give_name(&mut self, name: String) {
-        if name != self.name {
-            self.name = name;
-            self.name_from = NameFrom::Given;
-        }
+    /// What it's called wherever it's shown ([`display_title`]).
+    pub fn display_title(&self) -> &str {
+        display_title(self.title.as_deref(), &self.runs, self.chat.is_some())
     }
 
     /// Whether `cwd` has left the worktree the terminal belongs to.
@@ -425,6 +442,15 @@ mod tests {
             Selector::parse("name:feat-a"),
             Selector::Name("feat-a".into())
         );
+    }
+
+    /// A word for a status this build doesn't have, as `idle` was, is refused rather than read
+    /// as another, so a list asked for such terminals isn't answered as if for others.
+    #[test]
+    fn a_status_word_this_build_doesnt_know_is_refused() {
+        let read = |word: &str| serde_json::from_value::<Status>(serde_json::json!(word)).ok();
+        assert_eq!(read("prompt"), Some(Status::Prompt));
+        assert_eq!(read("idle"), None);
     }
 
     #[test]

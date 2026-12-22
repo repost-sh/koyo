@@ -3,7 +3,8 @@
 //! with the program running on. The daemon starts the holder as `<koyo> holder`, in a scope of its
 //! own where systemd runs the daemon (`DESIGN` 8), hands it what to run, and attaches. What the
 //! session gives the program, its signals and its size go to the holder in order, on the one
-//! connection; what the program prints, and its end, come back on it to the session's handoff.
+//! connection (`holder::manager`); what the program prints, and its end, come back on it to the
+//! session's handoff.
 
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -13,50 +14,12 @@ use std::thread::JoinHandle;
 
 use crossbeam_channel::Sender;
 use koyo_term_control::{Exit, Handle, Size};
-use parking_lot::Mutex;
 
 use super::handoff::Handoff;
 use super::pty::Command;
+use crate::holder::manager::{Linked, connect};
 use crate::holder::spec::Start;
-use crate::holder::wire::{Hello, ToHolder, ToManager, VERSION};
-
-/// The program's terminal as the session holds it, through its holder.
-pub struct Link {
-    to: Mutex<UnixStream>,
-    pub pid: u32,
-}
-
-impl Link {
-    /// Gives the program `bytes`, after what it was given before.
-    pub fn write(&self, bytes: &[u8]) -> io::Result<()> {
-        self.send(&ToHolder::Input(bytes.to_vec()))
-    }
-
-    /// Sends `signal` to the program's process group, once the input given before reached it.
-    pub fn signal(&self, signal: i32) -> io::Result<()> {
-        self.send(&ToHolder::Signal(signal))
-    }
-
-    /// Makes the terminal `size`, once the input given before reached it.
-    pub fn resize(&self, size: Size) -> io::Result<()> {
-        self.send(&ToHolder::Resize(size))
-    }
-
-    /// Lets the holder go: the program ended, and its end was taken.
-    pub fn release(&self) {
-        let _ = self.send(&ToHolder::Release);
-    }
-
-    fn send(&self, frame: &ToHolder) -> io::Result<()> {
-        frame.write(&mut *self.to.lock())
-    }
-}
-
-/// A holder attached: the link the session holds, and the connection its output comes on.
-pub struct Linked {
-    pub link: Link,
-    pub from: UnixStream,
-}
+use crate::holder::wire::ToManager;
 
 /// Starts a holder at `socket` for `command`, in a terminal of `size`, with Koyo's own program
 /// `koyo`, and attaches to it from its output's first byte; returns once the program runs.
@@ -87,50 +50,6 @@ fn begin(_: &Path, start: &Start, socket: &Path) -> io::Result<()> {
     crate::holder::here(start, socket)
 }
 
-/// A holder connected to, not yet attached: what it said as it was.
-pub struct Connected {
-    stream: UnixStream,
-    pub hello: Hello,
-}
-
-/// Connects to the holder at `socket`, its version checked.
-pub fn connect(socket: &Path) -> io::Result<Connected> {
-    let mut stream = koyo_daemon::connect(socket)?;
-    crate::holder::wire::widen(&stream);
-    let Some(ToManager::Hello(hello)) = ToManager::read(&mut stream)? else {
-        return Err(io::Error::other("the holder said no hello"));
-    };
-    check(hello)?;
-    Ok(Connected { stream, hello })
-}
-
-impl Connected {
-    /// Attaches from `from`: the holder sends its output from there, then as it comes.
-    pub fn attach(self, from: u64) -> io::Result<Linked> {
-        let from_holder = self.stream.try_clone()?;
-        let mut to = self.stream;
-        ToHolder::Attach { from }.write(&mut to)?;
-        Ok(Linked {
-            link: Link {
-                to: Mutex::new(to),
-                pid: self.hello.pid,
-            },
-            from: from_holder,
-        })
-    }
-}
-
-/// Refuses a holder whose protocol this daemon doesn't speak.
-fn check(hello: Hello) -> io::Result<()> {
-    if hello.version == VERSION {
-        return Ok(());
-    }
-    Err(io::Error::other(format!(
-        "the holder speaks version {} of its protocol, and this daemon {VERSION}",
-        hello.version
-    )))
-}
-
 /// Hands what the holder on `from` sends to `handoff`, and the program's end to `exit`, on a
 /// thread named `name`. A holder gone before it said the program's end says the end of one whose
 /// end no one knows.
@@ -159,22 +78,14 @@ pub fn relay(
                     }
                 }
                 ToManager::Exited(said) => {
-                    ended = Some(Exit {
-                        code: said.code,
-                        signal: said.signal,
-                        daemon_restart: false,
-                    });
+                    ended = Some(Exit::now(said.code, said.signal, false));
                     break;
                 }
                 ToManager::Hello(_) => {}
             }
         }
         handoff.close();
-        let _ = exit.send(ended.unwrap_or(Exit {
-            code: None,
-            signal: None,
-            daemon_restart: false,
-        }));
+        let _ = exit.send(ended.unwrap_or_else(|| Exit::now(None, None, false)));
     })
 }
 

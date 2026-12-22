@@ -38,13 +38,14 @@ final class ChatTab {
     /// Whether a turn of it works now, which a person can stop.
     var working: Bool { session.isWorking }
 
-    /// Clears pending auto-focus and puts away any split terminal's keyboard when leaving focus.
+    /// Clears pending auto-focus and puts the keyboard away as its screen leaves.
     func putAway() {
         if made { made = false }
         terminals.input.putAway()
     }
 
-    /// Restores a split terminal's keyboard as its screen shows.
+    /// Brings the keyboard back as its screen shows, to the pane the person is on, if it was up
+    /// as the screen left.
     func bringBack() {
         terminals.input.bringBack()
     }

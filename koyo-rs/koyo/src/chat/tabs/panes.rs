@@ -21,11 +21,11 @@ impl Shell {
     /// its first message in the provider's own CLI.
     pub(crate) fn ask_new_chat(&mut self, text: String, cx: &mut Context<Self>) {
         let pane = self.shared.update(cx, Shared::chat_pane);
-        let cli = pane.cli_chat().map(|chat| chat.terminal);
+        let cli = pane.cli_chat().map(|cli| cli.chat.id.clone());
         self.open_new_chat(pane, cx);
         let by = self.win;
         self.shared.update(cx, |shared, _| match cli {
-            Some(terminal) => shared.terminals.ask(terminal, text),
+            Some(chat) => shared.terminals.ask(&chat, text),
             None => shared.chat_tabs.say_next = shared.shown_tab_key(by).map(|pane| (pane, text)),
         });
     }

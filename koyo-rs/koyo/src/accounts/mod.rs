@@ -26,6 +26,7 @@ pub use remove::ask as ask_remove;
 pub mod visual;
 pub(crate) mod words;
 
+use std::pin::Pin;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui_kit::{
@@ -45,6 +46,9 @@ pub struct AntigravityProfileChanged;
 pub fn now() -> f64 {
     (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(0., |since| since.as_secs_f64())
 }
+
+/// What comes once a switch is taken, or why it wasn't.
+pub(crate) type Switched = Pin<Box<dyn Future<Output = Result<(), SharedString>>>>;
 
 pub struct Accounts {
     view: View,
@@ -107,11 +111,6 @@ pub fn accounts(cx: &App) -> Entity<Accounts> {
 pub fn try_accounts(cx: &App) -> Option<Entity<Accounts>> {
     cx.try_global::<TheAccounts>()
         .map(|the| the.accounts.clone())
-}
-
-/// What the button and the panel show, for agents (`control/exec/accounts.rs`) and Settings.
-pub(crate) fn view(cx: &App) -> &View {
-    &cx.global::<TheAccounts>().accounts.read(cx).view
 }
 
 /// The sidebar foot's accounts button.
@@ -187,8 +186,9 @@ pub(crate) fn google_said(cx: &App) -> Option<&str> {
         .as_deref()
 }
 
-/// A window of Koyo's came to the front: Google's quota is read if its reading is old.
-pub fn window_activated(cx: &mut App) {
+/// The person looks at the accounts, a window of Koyo's come to the front or their phone
+/// following them: Google's quota is read if its reading is old.
+pub fn looked_at(cx: &mut App) {
     if let Some(entity) = try_accounts(cx) {
         entity.update(cx, |accounts, cx| {
             accounts.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
@@ -220,26 +220,33 @@ pub fn limits_heard(limits: &AccountLimits, here: bool, cx: &mut App) {
 }
 
 impl Accounts {
+    /// The accounts as the button and the panel show them, for agents and the person's own devices
+    /// (`control/accounts.rs`).
+    pub(crate) fn shown(&self) -> &View {
+        &self.view
+    }
+
     /// Makes `row`'s account the one in use (a click on its row in the sidebar's Accounts panel,
-    /// or in Settings → Accounts, over the window `over`): a Claude account for every device of
-    /// the pool, which tells the person over `over` when the gateway didn't take it; a Google
-    /// profile here.
+    /// or in Settings → Accounts, over the window `over`), telling the person over `over` when it
+    /// wasn't taken.
     pub(crate) fn pick(&mut self, row: &Row, over: AnyWindowHandle, cx: &mut Context<Self>) {
-        match row.provider {
-            Provider::Anthropic => {
-                let Some(email) = &row.key else {
-                    return;
-                };
-                let switched = self.choose(email);
-                cx.spawn(async move |_, cx| {
-                    if let Err(why) = switched.await {
-                        cx.update(|cx| told("Couldn't switch accounts", &why, over, cx));
-                    }
-                })
-                .detach();
+        let switched = self.switch(row, cx);
+        cx.spawn(async move |_, cx| {
+            if let Err(why) = switched.await {
+                cx.update(|cx| told("Couldn't switch accounts", &why, over, cx));
             }
-            Provider::Google => self.switch_google(&row.number, cx),
+        })
+        .detach();
+    }
+
+    /// Makes `row`'s account the one in use: a Claude account for every device of the pool, once
+    /// the gateway took it; a Google profile here, at once.
+    pub(crate) fn switch(&mut self, row: &Row, cx: &mut Context<Self>) -> Switched {
+        if let Some(email) = &row.key {
+            return Box::pin(self.choose(email));
         }
+        self.switch_google(&row.number, cx);
+        Box::pin(std::future::ready(Ok(())))
     }
 
     /// Opens the panel over the button, or closes it; open, Google's quota is read if due.

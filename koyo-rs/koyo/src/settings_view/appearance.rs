@@ -1,17 +1,15 @@
-//! Appearance: light, dark or the system's, the colour theme of each and how much of the window's
-//! blur shows through it, and whether the panes of a split a person isn't in are faded; the
-//! layout: where the tabs, the address bar and the Changes button go, whether the unpinned pages
-//! are each space's or shared, and how far in the sidebar's rows step (`docs/layout.md`,
-//! Settings); the wallpaper behind chats; the fonts; and, in debug builds, the transitions to
-//! tune.
+//! Appearance: light, dark or the system's, the colour theme of each, and whether the panes of a
+//! split a person isn't in are faded; the layout: where the tabs and the address bar go, whether
+//! the unpinned pages are each space's or shared, and how far in the sidebar's rows step
+//! (`docs/layout.md`, Settings); the fonts; and, in debug builds, the transitions to tune.
 
 use gpui_kit::App;
 
 use super::components::{MenuButton, SettingRow, SettingsSection, slider};
+use super::fonts;
 use super::native_slider::NativeSlider;
 use super::native_switch::NativeSwitch;
-use super::{chat_backdrop, fonts};
-use crate::settings::{self, Settings, Themes, theme_menu};
+use crate::settings::{self, Settings, theme_menu};
 use crate::theme;
 
 pub fn sections(cx: &App) -> Vec<SettingsSection> {
@@ -29,19 +27,6 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
                     })),
             )
             .rows([theme_row(true, cx), theme_row(false, cx)])
-            .row(slider(
-                (
-                    "Transparency",
-                    "How much of what's behind the window shows through the theme.",
-                ),
-                NativeSlider::new(
-                    "theme-opacity",
-                    &Themes::OPACITY_STOPS,
-                    |settings| settings.themes.opacity(),
-                    |settings, stop| settings.themes.opacity = stop,
-                ),
-                ("Glassy", "Solid"),
-            ))
             .row(
                 SettingRow::new("Fade inactive tabs")
                     .description("In a split, the panes you aren't in are dimmed.")
@@ -51,21 +36,8 @@ pub fn sections(cx: &App) -> Vec<SettingsSection> {
                         |settings, on| settings.fade_inactive_tabs = on,
                     )),
             )
-            .rows(fade_strength(cx))
-            .row(
-                SettingRow::new("Blur transitions")
-                    .description(
-                        "A tab shown in another's place, or a page coming back, comes into focus \
-                         from blurred.",
-                    )
-                    .control(NativeSwitch::new(
-                        "blur-transitions",
-                        |settings| settings.blur_transitions,
-                        |settings, on| settings.blur_transitions = on,
-                    )),
-            ),
+            .rows(fade_strength(cx)),
         layout(cx),
-        chat_backdrop::section(cx),
         fonts::section(cx),
     ];
     sections.extend(tuning(cx));
@@ -124,8 +96,8 @@ fn tuning(_: &App) -> [SettingsSection; 0] {
     []
 }
 
-/// The layout, in `docs/layout.md`'s order: where the tabs, the address bar and the Changes and
-/// Files buttons go, the unpinned pages, the sidebar's indentation.
+/// The layout, in `docs/layout.md`'s order: where the tabs and the address bar go, the unpinned
+/// pages, the sidebar's indentation.
 fn layout(cx: &App) -> SettingsSection {
     let current = settings::get(cx);
     let loose = current.loose_pages;

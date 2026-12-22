@@ -1,87 +1,103 @@
-//! What a terminal shows of its state: a dot on its tab; in its pane's header its status, who
-//! watches, and Stop (Close once the program ended); and at its pane's foot, while an agent
-//! holds it or the person took it from one, the pill with Take control or Stop (`held`). The
-//! buttons ask the daemon straight away; what changes comes back as its events.
+//! What a terminal shows of its state: a dot on its tab and on its row in its group's list; in
+//! its pane's header the responsive toggle and the button of its activity panel; and at its pane's foot, while an agent holds
+//! it or the person took it from one, the pill with Take control or Stop (`held`). The buttons
+//! ask the daemon straight away; what changes comes back as its events.
 
 use std::sync::Arc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, AppContext as _, Context, Div, Hsla, InteractiveElement as _, ParentElement as _,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Hsla, ParentElement as _,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, div,
 };
 use koyo_term::{TermClient, ToggleResponsive};
-use koyo_term_control::{Handle, Status};
+use koyo_term_control::{Controller, Handle, Status, TerminalRecord};
 
+use super::beside::ToggleActivity;
 use super::responsive::ResponsiveTerminal;
-use super::states::{State, most_urgent, waits};
-use crate::theme::held::{self, Held, OnClick, Said};
-use crate::model::{Pane, Tab};
+use super::states::{most_urgent, waits};
+use crate::model::{NewPane, Pane, Tab, TermRef};
 use crate::pane;
-use crate::place::{HostId, Seat};
+use crate::place::Seat;
 use crate::responsive::bar::toggle_button;
-use crate::shell::{Shared, Shell, cut_to_fit};
-use crate::theme::Palette;
+use crate::shell::{NewTerminal, Shared, Shell};
+use crate::theme::held::{self, Held, OnClick, Said};
+use crate::theme::{Palette, header};
 
 impl Shell {
-    /// What terminal pane `id`'s header shows of its terminal, once it's known.
+    /// What the header shows of `terminal`, once its daemon has said of it: in its terminal
+    /// group's (`grouped`), New Terminal, which opens another in the group; the responsive toggle
+    /// and the activity panel's button.
     pub(crate) fn terminal_bar(
         &self,
-        id: u64,
+        terminal: &TermRef,
+        grouped: bool,
         p: Palette,
         cx: &Context<Self>,
-    ) -> Option<Stateful<Div>> {
-        let state = self.shared.read(cx).terminal_state(id)?;
-        let key = usize::try_from(id).unwrap_or(usize::MAX);
-        let observers = state.control.observers.len();
+    ) -> Option<Div> {
+        let shared = self.shared.read(cx);
+        shared.terminal_state(terminal)?;
+        let key = element_key(terminal);
         Some(
             div()
-                .id(("terminal-bar", key))
-                .size_full()
-                .min_w_0()
+                .ml_auto()
                 .flex()
                 .items_center()
                 .gap_2()
-                .overflow_hidden()
-                .child(dot(state.status, p))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .text_color(p.text)
-                        .child(words(state.status)),
-                )
-                .when(!state.reason.is_empty(), |bar| {
-                    bar.child(cut_to_fit(state.reason.clone()))
+                .when(grouped, |bar| {
+                    bar.child(self.new_terminal_button(&key, p, cx))
                 })
-                .child(div().flex_1())
-                .when(observers > 0, |bar| {
-                    bar.child(cut_to_fit(format!("watching: {observers}")))
-                })
-                .children(self.shared.read(cx).responsive_toggle(id, key, cx))
-                .child(
-                    crate::button::bare(("terminal-activity", key))
-                        .flex_shrink_0()
-                        .px_1p5()
-                        .rounded(px(4.))
-                        .text_color(p.text)
-                        .cursor_pointer()
-                        .when(
-                            self.shared.read(cx).terminals.panels.contains_key(&id),
-                            |toggle| toggle.bg(p.selected),
-                        )
-                        .hover(|style| style.bg(p.hover))
-                        .tooltip(|window, cx| Tooltip::new("Activity  ⌘⇧L").build(window, cx))
-                        .child("Activity")
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.shared
-                                .update(cx, |shared, cx| shared.toggle_activity(id, cx));
-                        })),
-                )
-                .child(stop_button(id, key, state.status == Status::Exited, p, cx)),
+                .children(shared.responsive_toggle(terminal, &key, cx))
+                .child(self.activity_button(terminal, &key, p, cx)),
         )
     }
+
+    /// New Terminal in a terminal group's header: another terminal in the group, shown, as the
+    /// menu's New Terminal opens one.
+    fn new_terminal_button(&self, key: &str, p: Palette, cx: &Context<Self>) -> Stateful<Div> {
+        let id = ElementId::Name(format!("terminal-group-new-{key}").into());
+        let button =
+            header::button(id, IconName::Plus, false, p).on_click(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                this.new_tab(NewPane::Terminal, cx);
+            }));
+        header::tip(button, "New Terminal", Some(Box::new(NewTerminal)))
+    }
+
+    /// The button that shows `terminal`'s activity panel beside it, or hides it: lit while it's
+    /// shown.
+    fn activity_button(
+        &self,
+        terminal: &TermRef,
+        key: &str,
+        p: Palette,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let shown = self.shared.read(cx).terminals.panels.contains_key(terminal);
+        let id = ElementId::Name(format!("terminal-activity-{key}").into());
+        let toggled = terminal.clone();
+        let button = header::button(id, IconName::RotateCcwClock, shown, p).on_click(cx.listener(
+            move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.shared
+                    .update(cx, |shared, cx| shared.toggle_activity(&toggled, cx));
+            },
+        ));
+        header::tip_in(
+            button,
+            "Activity",
+            Some(Box::new(ToggleActivity)),
+            Some(koyo_term::CONTEXT),
+        )
+    }
+}
+
+/// What tells `terminal` apart from every other terminal among the elements of a window: its
+/// host and its handle.
+pub(crate) fn element_key(terminal: &TermRef) -> String {
+    format!("{:?}-{}", terminal.host, terminal.handle)
 }
 
 impl Shared {
@@ -92,39 +108,39 @@ impl Shared {
         Some((color(status, p), waits(status)))
     }
 
-    /// Whether a window open draws `host`'s terminal `handle`, in a tab of the checkout it
-    /// selected: the tab it shows is one of those, or a pinned or a loose page's, which holds only
-    /// pages.
-    pub(super) fn terminal_drawn(&self, host: HostId, handle: &Handle) -> bool {
-        let Some(id) = self.terminals.tab_of(host, handle) else {
-            return false;
-        };
+    /// Whether a window open draws what `terminal` is doing: a tab of the checkout it selected
+    /// holds it, which the tab's dot shows, and its row in its terminal group's list too, the
+    /// terminal shown in the group or not.
+    pub(super) fn terminal_drawn(&self, terminal: &TermRef) -> bool {
         (self.open_windows()).any(|by| {
             (self.workspace.branch(by))
-                .is_some_and(|unit| unit.tabs().iter().any(|tab| tab.shows_terminal(id)))
+                .is_some_and(|unit| unit.tabs().iter().any(|tab| tab.holds_terminal(terminal)))
         })
     }
 
     /// Whether a terminal of `tab` waits for the person.
     pub fn tab_terminal_waits(&self, tab: &Tab) -> bool {
-        tab.any_pane(&|pane| self.pane_terminal_status(pane).is_some_and(waits))
+        self.tab_terminal_statuses(tab).any(waits)
     }
 
     /// What `tab`'s terminals are doing, those the daemon has told of.
-    fn tab_terminal_statuses(&self, tab: &Tab) -> impl Iterator<Item = Status> {
-        (tab.panes().into_iter()).filter_map(|pane| self.pane_terminal_status(pane))
+    fn tab_terminal_statuses<'a>(&'a self, tab: &'a Tab) -> impl Iterator<Item = Status> + 'a {
+        (tab.panes().into_iter()).flat_map(|pane| self.pane_terminal_statuses(pane))
     }
 
-    /// What the terminal `pane` shows is doing, while it shows one the daemon has told of. A
-    /// chat's CLI says what it's doing itself (`Shared::cli_chat_activity`): the daemon can only
-    /// guess at a full-screen program's.
-    fn pane_terminal_status(&self, pane: &Pane) -> Option<Status> {
-        Some(self.terminal_state(pane.shell()?)?.status)
+    /// What the terminals `pane` holds are doing, those the daemon has told of: a terminal's,
+    /// or each of a terminal group's. A chat's CLI says what it's doing itself
+    /// (`Shared::cli_chat_activity`): the daemon can only guess at a full-screen program's.
+    pub(crate) fn pane_terminal_statuses<'a>(
+        &'a self,
+        pane: &'a Pane,
+    ) -> impl Iterator<Item = Status> + 'a {
+        (pane.shells()).filter_map(|terminal| Some(self.terminal_state(terminal)?.status))
     }
 
-    /// Whether the daemon runs terminal `id`, and its program hasn't ended.
-    pub(crate) fn terminal_runs(&self, id: u64) -> bool {
-        (self.terminal_state(id)).is_some_and(|state| state.status != Status::Exited)
+    /// Whether its daemon runs `terminal`, and its program hasn't ended.
+    pub(crate) fn terminal_runs(&self, terminal: &TermRef) -> bool {
+        (self.terminal_state(terminal)).is_some_and(|state| state.status != Status::Exited)
     }
 
     /// How many terminals the checkout `worktree`'s host keeps for it, its chats' aside.
@@ -143,27 +159,23 @@ impl Shared {
         self.terminal_count(worktree) > 0
     }
 
-    fn terminal_state(&self, id: u64) -> Option<&State> {
-        self.terminals.state_of(id)
+    pub(super) fn terminal_state(&self, terminal: &TermRef) -> Option<&TerminalRecord> {
+        self.terminals.state_of(terminal)
     }
 }
 
 impl Shared {
-    /// The pill at the foot of terminal pane `id`: Watching, with Take control, while an agent
-    /// holds its terminal; You're in control, with Stop, which opens it to agents again, once
-    /// the person took it.
-    pub(super) fn terminal_held(&self, id: u64) -> Option<AnyElement> {
-        let state = self.terminal_state(id)?;
-        let (said, button_id, take) = if state.agent().is_some() {
-            (Said::Watching, "terminal-take-control", true)
-        } else if state.yours() {
-            (Said::InControl, "terminal-give-back", false)
-        } else {
-            return None;
+    /// The pill at the foot of `terminal`'s pane: Watching, with Take control, while an agent
+    /// holds it; You're in control, with Stop, which opens it to agents again, once the person
+    /// took it.
+    pub(super) fn terminal_held(&self, terminal: &TermRef) -> Option<AnyElement> {
+        let holder = self.terminal_state(terminal)?.control.holder.as_ref()?;
+        let (said, button_id, take) = match holder {
+            Controller::Agent { .. } => (Said::Watching, "terminal-take-control", true),
+            Controller::Human { .. } => (Said::InControl, "terminal-give-back", false),
         };
-        let (host, handle) = self.terminals.terminal_of(id)?;
-        let handle = handle.clone();
-        let client = self.terminals.client(&host)?;
+        let handle = terminal.handle.clone();
+        let client = self.terminals.client(&terminal.host)?;
         let on_click: OnClick = Box::new(move |_, _, cx| control(&client, &handle, take, cx));
         Some(held::bar(Held {
             said,
@@ -175,13 +187,13 @@ impl Shared {
     /// The toggle of responsive mode (`docs/responsive.md` 3.3), the browser toolbar's: pins
     /// the terminal at what the pane holds, or lets it fill the pane again; selected while
     /// it's pinned.
-    fn responsive_toggle(&self, id: u64, key: usize, cx: &App) -> Option<Button> {
-        let made = self.terminals.views.get(&id)?;
+    fn responsive_toggle(&self, terminal: &TermRef, key: &str, cx: &App) -> Option<Button> {
+        let made = self.terminals.views.get(terminal)?;
         let responsive = made.responsive.clone();
         let pinned = made.pinned;
         Some(
             toggle_button(
-                ("terminal-responsive", key),
+                ElementId::Name(format!("terminal-responsive-{key}").into()),
                 pinned,
                 &ToggleResponsive,
                 koyo_term::CONTEXT,
@@ -194,38 +206,13 @@ impl Shared {
     }
 }
 
-/// Stop, which ends the program and closes the terminal; Close once the program ended.
-fn stop_button(
-    id: u64,
-    key: usize,
-    exited: bool,
-    p: Palette,
-    cx: &Context<Shell>,
-) -> Stateful<Div> {
-    crate::button::bare(("terminal-stop", key))
-        .flex_shrink_0()
-        .px_1p5()
-        .rounded(px(4.))
-        .text_color(p.text)
-        .cursor_pointer()
-        .hover(|style| style.bg(p.hover))
-        .active(|style| style.bg(p.selected))
-        .tooltip(|window, cx| {
-            Tooltip::new("End its program and close the terminal").build(window, cx)
-        })
-        .child(if exited { "Close" } else { "Stop" })
-        .on_click(cx.listener(move |this, _, window, cx| {
-            this.stop_terminal(id, window, cx);
-        }))
-}
-
 /// Takes control of `handle` for the person, or gives it back.
 fn control(client: &Arc<TermClient>, handle: &Handle, take: bool, cx: &mut App) {
     let (client, handle) = (Arc::clone(client), handle.clone());
     cx.background_spawn(async move {
         let done = client.connection_now().and_then(|session| {
             if take {
-                session.claim(&handle, false, None)
+                session.claim(&handle)
             } else {
                 session.release(&handle)
             }
@@ -247,7 +234,7 @@ fn color(status: Status, p: Palette) -> Hsla {
         Status::Running => p.added,
         Status::NeedsInput => p.modified,
         Status::Exited => p.danger,
-        Status::Idle | Status::Unknown => p.muted.opacity(0.6),
+        Status::Prompt | Status::Quiet | Status::Unknown => p.muted.opacity(0.6),
     }
 }
 

@@ -8,7 +8,24 @@ use koyo_rpc::said_as;
 use super::known;
 use crate::update::{Artifact, Daemon, Heard, Outcome, Request, Step, Terminal};
 
-said_as!(Terminal { name; folder } in Terminal);
+impl From<Terminal> for pb::Terminal {
+    fn from(terminal: Terminal) -> Self {
+        pb::Terminal {
+            name: terminal.title,
+            folder: terminal.folder,
+        }
+    }
+}
+
+impl From<pb::Terminal> for Terminal {
+    fn from(terminal: pb::Terminal) -> Self {
+        Terminal {
+            title: terminal.name,
+            folder: terminal.folder,
+        }
+    }
+}
+
 said_as!(Artifact { target; address; sha256; bytes } in Artifact);
 
 impl From<Request> for pb::UpdateRequest {

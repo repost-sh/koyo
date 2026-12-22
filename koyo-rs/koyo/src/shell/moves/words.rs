@@ -116,10 +116,10 @@ fn stop(terminals: &[Terminal]) -> String {
     }
 }
 
-/// A terminal as the sheet names it: by its name, or the harness whose CLI it runs as a chat.
+/// A terminal as the sheet names it: by its title, or the harness whose CLI it runs as a chat.
 fn name(terminal: &Terminal) -> &str {
     match terminal.chat {
         Some(harness) => harness.name(),
-        None => terminal.name.as_str(),
+        None => terminal.title.as_str(),
     }
 }

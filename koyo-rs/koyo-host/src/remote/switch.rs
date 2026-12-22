@@ -58,7 +58,8 @@ pub struct On {
 /// A terminal whose process runs here, which an act would end.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Running {
-    pub name: String,
+    /// What it's called: the title its program set, else what it runs.
+    pub title: String,
     /// Where its shell is, as it last said.
     pub cwd: PathBuf,
 }
@@ -284,12 +285,12 @@ impl<M: Manager> Remote<'_, M> {
         };
         let (connection, _) =
             Connection::on(stream, &self.terminal_hello()).map_err(|error| unread(&error))?;
-        let terminals = (connection.list_terminals(None, &[])).map_err(|error| unread(&error))?;
+        let terminals = (connection.list_terminals(None)).map_err(|error| unread(&error))?;
         Ok((terminals.into_iter())
             .map(|terminal| terminal.record)
             .filter(|record| record.status != Status::Exited)
             .map(|record| Running {
-                name: record.name,
+                title: record.display_title().to_owned(),
                 cwd: record.cwd,
             })
             .collect())
@@ -319,8 +320,9 @@ impl<M: Manager> Remote<'_, M> {
         stopped.map_err(|error| format!("Koyo can't stop {}: {error}.", All::name(daemon)))
     }
 
+    /// Who `koyo remote` is to the terminal daemon: Koyo's own, which only asks what runs.
     fn terminal_hello(&self) -> Hello {
-        Hello::new(ClientKind::Cli, "koyo remote", self.release)
+        Hello::new(ClientKind::Koyo, "koyo remote", self.release)
     }
 }
 

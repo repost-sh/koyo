@@ -3,7 +3,7 @@ import Testing
 
 @testable import KoyoWire
 
-/// What the core says of a Mac's layout, settings, look and spaces, as `phone_host fixtures` captured it
+/// What the core says of a Mac's layout, settings and look, as `phone_host fixtures` captured it
 /// from a Mac's app through its gateway, reads.
 struct LayoutWireTests {
     private func update(_ name: String) throws -> Update {
@@ -22,14 +22,29 @@ struct LayoutWireTests {
             return
         }
         #expect(layout.mac == host && !worktree.isEmpty)
-        #expect(layout.tabs.map(\.index) == [0, 1])
+        #expect(layout.tabs.count == 2)
         let first = try #require(layout.tabs.first)
-        #expect(first.selected && first.current == 1)
+        #expect(first.current == 0)
         #expect(first.layout == .split(axis: .row, ratio: 0.6, first: .pane(1), second: .pane(2)))
-        #expect(first.panes.map(\.kind) == [.terminal, .chat])
-        #expect(first.panes.map(\.terminal) == ["term_1", nil])
-        #expect(first.panes.map(\.chat) == [nil, "thread-1"])
+        #expect(first.pages.map(\.kind) == [.terminal, .chat])
+        #expect(first.pages.map(\.terminal) == ["term_1", nil])
+        #expect(first.pages.map(\.chat) == [nil, "thread-1"])
         #expect(layout.tabs.last?.layout == .pane(3))
+    }
+
+    /// A terminal group reads as the pages of the terminals it holds, in its order, each by its
+    /// handle, called as the group is and moving out of it, beside the chat of its tab; no other page
+    /// is of a group.
+    @Test func aTerminalGroupReadsItsTerminalsAsPagesInOrder() throws {
+        guard case .layout(_, _, let layout?) = try update("update-layout-group.json") else {
+            Issue.record("the layout didn't read as one")
+            return
+        }
+        let group = layout.tabs.flatMap(\.pages).filter { $0.group != nil }
+        #expect(group.map(\.title) == ["zsh", "web", "tests"])
+        #expect(group.map(\.terminal) == ["term_zsh", "term_web", "term_tests"])
+        #expect(group.allSatisfy { $0.group == "Terminals" && $0.moves == .newTab })
+        #expect(layout.tabs.last?.pages.map(\.chat) == ["thread-2", nil, nil, nil])
     }
 
     @Test func aSplitClosedAndNoLayoutRead() throws {
@@ -42,7 +57,7 @@ struct LayoutWireTests {
             return
         }
         let shown = try #require(split.tabs.first)
-        #expect(shown.panes.map(\.pane).contains(placed.pane) && placed.tab == 0)
+        #expect(shown.pages.map(\.pane).contains(placed.pane) && placed.tab == 0)
         guard
             case .split(
                 axis: .row,
@@ -60,7 +75,7 @@ struct LayoutWireTests {
 
     @Test func aMacsBranchPrefixAndLookRead() throws {
         guard case .settings(_, let prefix, let themes?) = try update("update-settings.json"),
-            case .look(_, let look?) = try update("update-look.json")
+            case .look(_, let look) = try update("update-look.json")
         else {
             Issue.record("the settings or the look read as another")
             return
@@ -75,16 +90,24 @@ struct LayoutWireTests {
         #expect(look.light.colors.background == RGB(red: 0xF6, green: 0xF2, blue: 0xFF))
     }
 
-    @Test func aMacsSpacesReadTheirProjectsAndWorktreesInOrder() throws {
-        guard case .sidebar(_, let followed?) = try update("update-sidebar.json") else {
-            Issue.record("the spaces read as another")
+    @Test func aMacsAccountsReadWithTheirUsage() throws {
+        guard case .accounts(_, let accounts) = try update("update-accounts.json") else {
+            Issue.record("the accounts read as another")
             return
         }
-        #expect(followed.spaces.map(\.name) == ["Work", "Side"])
-        #expect(followed.shown == 1)
-        let placed = try #require(followed.spaces.first?.projects.first)
-        #expect(placed.worktrees.count == 1)
-        #expect(followed.spaces.last?.projects.isEmpty == true)
+        #expect(accounts.map(\.provider) == [.claude, .claude, .antigravity])
+        #expect(accounts.map(\.inUse) == [true, false, true])
+        let used = try #require(accounts.first)
+        #expect(used.id == "ana@example.com" && used.name == "ana@example.com")
+        #expect(used.windows.map(\.name) == ["7 days", "5 hours"])
+        #expect(used.windows.map(\.percent) == [62, 81])
+        let read = try #require(used.read)
+        let week = try #require(used.windows.first)
+        #expect(week.used(at: read) == 62)
+        let resets = try #require(week.resets(after: read))
+        #expect(week.used(at: resets) == 0, "past its reset, none of it")
+        #expect(accounts[1].read == nil && accounts[1].windows.isEmpty)
+        #expect(accounts[2].plan == "Google AI Pro")
     }
 
     @Test func theThemesAMacCanBeSetToReadDarkFirst() throws {

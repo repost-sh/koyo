@@ -23,7 +23,7 @@ fn a_git_written_above_a_containers_worktree_moves_none_of_its_terminals_out() {
         let before = ran(&server).len();
         let request = OpenRequest {
             size: Some(Size::cells(60, 12)),
-            ..OpenRequest::new(of(Selector::Path(server.web.clone())), Naming::Exactly("tab".into()), Program::Line(line))
+            ..OpenRequest::new(of(Selector::Path(server.web.clone())), Program::Line(line))
         };
         let terminal = person.open(&request).unwrap();
         wait_for(|| ran(&server).len() > before || here.exists());

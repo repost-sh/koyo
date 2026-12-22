@@ -1,11 +1,10 @@
 //! The header over each pane of a checkout's tab (`docs/layout.md`, Headers), alone in its tab or
 //! in a split: the pane's icon and title, and quietly after it how the checkout's host's link
 //! stands while it isn't online (`docs/hosts.md` 6.1), then what its content adds (a chat's card
-//! controls, a terminal's standing, a page's toolbar, a device's buttons; a viewer's file's place
-//! in its title's stead), then its buttons: split right and split down, on a chat's or a
-//! terminal's Changes and Editor, which show the Editor beside it, on what changed or as it is,
-//! and the Environment panel's of a worktree in Cloud setting its environment up, in a split the
-//! one that takes the pane into a tab of its own, and close. A split's, dragged, moves the pane.
+//! controls, a terminal's buttons, a page's toolbar, a device's buttons; a viewer's file's place
+//! in its title's stead), then its buttons: split right and split down, the Environment panel's
+//! of a worktree in Cloud setting its environment up, in a split the one that takes the pane
+//! into a tab of its own, and close. A split's, dragged, moves the pane.
 //! A pinned or a loose page alone in its tab has none: only its toolbar, while the address bar is
 //! in the page.
 
@@ -14,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, AnyElement, AnyView, App, AppContext as _, Context, Div, InteractiveElement as _,
     IntoElement, ParentElement as _, Point, Stateful, StatefulInteractiveElement as _, Styled as _,
-    div, px,
+    div,
 };
 
 use super::editor_tab;
@@ -28,13 +27,22 @@ use crate::model::{Content, Edge, Pane, ViewerFile, Win};
 use crate::settings;
 use crate::theme::{Palette, header};
 
-/// How wide a title may grow beside what the pane's content shows in the header.
-const TITLE_ROOM: f32 = 220.;
-
-/// Where what a pane's content shows in its header goes: the room between the title and the
-/// buttons, what's in it centred top to bottom.
+/// Where what a pane's content shows in its header goes in the title's place: the room before
+/// the buttons, what's in it centred top to bottom.
 fn part() -> Div {
     div().h_full().flex_1().min_w_0().flex().items_center()
+}
+
+/// Where what a pane's content shows in its header goes beside the title: the room between the
+/// title and the buttons, never less than what's in it needs, so the title alone gives way once
+/// the header has no room left for both.
+fn beside_title() -> Div {
+    div()
+        .h_full()
+        .flex_auto()
+        .flex_shrink_0()
+        .flex()
+        .items_center()
 }
 
 /// What a pane's content shows in its header: beside its title, or in its place.
@@ -62,15 +70,15 @@ impl Shell {
             face.icon(header::TITLE_ICON),
             face.label("pane-header", p),
             p,
-        );
+        )
+        .debug_selector(move || format!("pane-header-title-{id}"));
         let beside = editor_tab::opens_beside(pane);
-        let editor = beside.then(|| self.editor_buttons(id, cx));
         let environment = beside.then(|| self.environment_button(cx)).flatten();
         let splits = (self.shared.read(cx).workspace)
             .checkout_shown(self.win)
             .then(|| self.split_buttons(id, p, cx));
-        header::bar(p)
-            .id(("pane-header", id))
+        let header = header::bar(p).id(("pane-header", id));
+        crate::terminals::with_alone_menu(header, pane)
             .debug_selector(move || format!("pane-header-{id}"))
             .when(moves, move |header| {
                 let held = DraggedPane {
@@ -86,27 +94,31 @@ impl Shell {
             })
             .map(|header| match self.content_bar(pane, p, cx) {
                 Some(Bar::Beside(bar)) => header
-                    .child(title.flex_initial().max_w(px(TITLE_ROOM)))
-                    .child(part().child(bar)),
+                    .child(title.flex_initial())
+                    .child(beside_title().child(bar)),
                 Some(Bar::Instead(bar)) => header.child(part().child(bar)),
                 None => header.child(title),
             })
             .children(splits.into_iter().flatten())
-            .children(editor.flatten().into_iter().flatten())
             .children(environment)
             .when(moves, |header| header.child(self.own_tab_button(id, p, cx)))
             .child(self.close_button(id, current, p, cx))
     }
 
     /// What `pane`'s content shows in its header: a chat's card controls, a terminal's
-    /// standing and buttons, a page's toolbar, a device's standing and buttons; or, in place
-    /// of the title, where a viewer's file is.
+    /// buttons, a terminal group's New Terminal and its shown terminal's buttons, a page's
+    /// toolbar, a device's standing and buttons; or, in place of the title, where a viewer's
+    /// file is.
     fn content_bar(&self, pane: &Pane, p: Palette, cx: &Context<Self>) -> Option<Bar> {
         let beside = |view: AnyView| Bar::Beside(view.into_any_element());
         match &pane.content {
             Content::Chat(_) => self.shared.read(cx).chat_tabs.header(pane.id).map(beside),
-            Content::Terminal(Some(id)) => {
-                let bar = self.terminal_bar(*id, p, cx)?;
+            Content::Terminal(terminal) => {
+                let bar = self.terminal_bar(terminal, false, p, cx)?;
+                Some(Bar::Beside(bar.into_any_element()))
+            }
+            Content::TerminalGroup(group) => {
+                let bar = self.terminal_bar(&group.shown().terminal, true, p, cx)?;
                 Some(Bar::Beside(bar.into_any_element()))
             }
             Content::Browser(browser) => browser.header().map(beside),
@@ -116,7 +128,6 @@ impl Shell {
             Content::Device(_) => pane.bar(cx).map(beside),
             Content::Editor(_)
             | Content::Viewer(ViewerFile::Unopened(_))
-            | Content::Terminal(None)
             | Content::CliChat(_)
             | Content::Desktop(_)
             | Content::Launcher => None,

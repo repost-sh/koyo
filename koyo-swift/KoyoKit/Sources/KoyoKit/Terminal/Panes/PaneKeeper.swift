@@ -7,8 +7,9 @@ import Observation
 /// the one shown, with a terminal or a chat made first on the worktree's host, and shown, in a tab
 /// of the phone's own where no Mac lays the sessions out (`OwnTabs`); a pane or a tab closed, the
 /// one shown after it the next, else the one before, and the close said for a few seconds with
-/// what brings it back; a tab moved. The Mac asks no one: a close that would
-/// stop chats at work is asked here first, then closed discarding them.
+/// what brings it back; a tab moved; a terminal moved out of its terminal group or back in it,
+/// shown where it went. The Mac asks no one: a close that ends running terminals or stops chats at
+/// work is asked about here first.
 @MainActor
 @Observable
 final class PaneKeeper {
@@ -21,13 +22,19 @@ final class PaneKeeper {
         let key: LayoutKey
     }
 
-    /// A close the Mac refused for the chats at work it would stop, asked about before closing
-    /// them too.
-    struct AtWork: Hashable, Sendable {
+    /// What a close loses, which the person agrees to first: the terminals it ends, then, as the
+    /// Mac says, the chats at work it stops.
+    enum Loses: Hashable, Sendable {
+        case terminals([TerminalSummary])
+        case chats([String])
+    }
+
+    /// A close asked about before it's made.
+    struct Closing: Hashable, Sendable {
         let tab: MacTab
         let pane: UInt64
         let whole: Bool
-        let chats: [String]
+        let loses: Loses
     }
 
     private(set) var shown = ShownPanes()
@@ -37,7 +44,7 @@ final class PaneKeeper {
     /// its pane leaves it.
     private var followed: [SessionID: MacTab] = [:]
     private(set) var closed: Closed?
-    var atWork: AtWork?
+    var closing: Closing?
     /// What asking a Mac last failed with, and the Mac.
     private(set) var failure: (said: PhoneFailure, mac: DeviceKey)?
 
@@ -52,7 +59,7 @@ final class PaneKeeper {
     }
 
     /// Shows `pane` of a tab of the worktree `key` names.
-    func show(_ pane: UInt64, of key: LayoutKey) {
+    func show(_ pane: TabPane, of key: LayoutKey) {
         shown.show(pane, of: .mac(key))
     }
 
@@ -78,16 +85,15 @@ final class PaneKeeper {
     /// `tab`'s layout is the one its page stays on once the pane of `session` leaves it.
     func stay(on tab: SessionTab, for session: SessionID) {
         if let mac = tab.mac, followed[session] != mac,
-            mac.panes.contains(where: { $0.shows(session) })
+            mac.infos.values.contains(where: { $0.shows(session) })
         {
             followed[session] = mac
         }
     }
 
-    /// Whether `session`, open in `worktree`, shares its tab with others.
-    func isStacked(_ session: SessionID, in worktree: Worktree) -> Bool {
-        MacTab.isStacked(session, in: worktree, of: phone)
-            || own.tab(of: session).panes.count { Session.open($0.session, on: phone) != nil } > 1
+    /// Whether `session` shares the tab the phone keeps of it with others.
+    func isStacked(_ session: SessionID) -> Bool {
+        own.tab(of: session).panes.count { Session.open($0.session, on: phone) != nil } > 1
     }
 
     /// The session the header names: that of the pane shown; on the info, the chat it's about, if
@@ -99,17 +105,21 @@ final class PaneKeeper {
         return tab.session(shown.pane(of: tab))
     }
 
-    /// Opens a new session of `kind`, made in `worktree` on its host, right after `pane` of `tab`,
-    /// and shows it: a split of the Mac's tab, or another pane of the one the phone keeps, once the
-    /// host lists the session.
+    /// Opens a new session of `kind`, made in `worktree` on its host, from the `+` of `tab` with
+    /// `pane` shown, and shows it: on a Mac's tab with a terminal group, a new terminal joins the
+    /// group, as every new terminal does; on a Mac's tab, anything else is a split right after
+    /// `pane`; on a tab the phone keeps, another pane of it, once the host lists the session.
     func add(
         _ kind: SessionKind,
-        beside pane: UInt64,
+        beside pane: TabPane,
         of tab: SessionTab,
         in worktree: Worktree
     ) async {
         if let mac = tab.mac {
-            return await split(pane, of: mac, with: kind, in: worktree)
+            if case .terminal = kind, let group = mac.group {
+                return await join(group, of: mac, in: worktree)
+            }
+            return await split(pane.pane, of: mac, with: kind, in: worktree)
         }
         guard let with = await make(kind, in: worktree) else { return }
         let new: SessionID =
@@ -121,7 +131,7 @@ final class PaneKeeper {
         guard let beside = tab.session(pane) else { return }
         for await listed in Observations({ [phone] in Session.open(new, on: phone) != nil })
         where listed {
-            shown.show(own.add(new, beside: beside), of: tab.key)
+            shown.show(.pane(own.add(new, beside: beside)), of: tab.key)
             return
         }
     }
@@ -146,9 +156,17 @@ final class PaneKeeper {
         return with
     }
 
+    /// A new terminal made in `worktree` on its host, which the Mac takes into the terminal group
+    /// `group` of `tab` holds, shown in it once the Mac's layout brings it there.
+    private func join(_ group: UInt64, of tab: MacTab, in worktree: Worktree) async {
+        guard case .terminal(let handle)? = await make(.terminal, in: worktree) else { return }
+        show(.grouped(group, terminal: handle), of: tab.key)
+    }
+
     /// Splits `pane` of `tab`, a new pane on its right showing a new session of `kind` made in
-    /// `worktree` on its host, and shows the new pane.
-    private func split(
+    /// `worktree` on its host, and shows the new pane: Split Pane, whose terminal is a pane of its
+    /// own, out of the terminal group.
+    func split(
         _ pane: UInt64,
         of tab: MacTab,
         with kind: SessionKind,
@@ -157,31 +175,62 @@ final class PaneKeeper {
         guard let with = await make(kind, in: worktree) else { return }
         let splitAct = PaneAct.split(pane: pane, edge: .right, with: with)
         let first = await act(splitAct, on: tab.mac) { answer in
-            if case .pane(let place) = answer { show(place.pane, of: tab.key) }
+            if case .pane(let place) = answer { show(.pane(place.pane), of: tab.key) }
         }
         if case .chat = kind, case .app(let refusal)? = first?.error, refusal.code == "not_found" {
             failure = nil
             try? await Task.sleep(for: .milliseconds(200))
             await act(splitAct, on: tab.mac) { answer in
-                if case .pane(let place) = answer { show(place.pane, of: tab.key) }
+                if case .pane(let place) = answer { show(.pane(place.pane), of: tab.key) }
             }
         }
     }
 
-    /// Closes `pane` of `tab`, or the whole tab, discarding the chats at work it stops once its
-    /// person said so; the pane shown next is the one after it, else the one before.
-    func close(_ pane: UInt64, of tab: MacTab, whole: Bool = false, discard: Bool = false) async {
+    /// Closes `pane` of `tab`, or the whole tab, with its terminals, once the person `agreed` to
+    /// what it loses, which is asked about instead till then: the terminals still running it ends,
+    /// then the chats at work it stops, which the Mac refuses it for. The pane shown next is the one
+    /// after it, else the one before. Its failure, if it failed.
+    @discardableResult
+    func close(
+        _ pane: UInt64,
+        of tab: MacTab,
+        whole: Bool = false,
+        agreed: Loses? = nil
+    ) async -> PhoneFailure? {
         failure = nil
-        let closing: PaneAct =
+        let ending = tab.ending(in: whole ? nil : pane) {
+            phone.listedTerminal(TerminalKey(host: tab.key.host, terminal: $0))
+        }
+        if agreed == nil, !ending.isEmpty {
+            closing = Closing(tab: tab, pane: pane, whole: whole, loses: .terminals(ending))
+            return nil
+        }
+        let discard = if case .chats = agreed { true } else { false }
+        let act: PaneAct =
             whole ? .closeTab(pane: pane, discard: discard) : .close(pane: pane, discard: discard)
-        let refused = await act(closing, on: tab.mac) { answer in
+        let refused = await self.act(act, on: tab.mac) { answer in
             guard case .closed(let took) = answer else { return }
-            if !whole, let next = tab.layout.shownAfterClosing(pane) { show(next, of: tab.key) }
+            if !whole, let next = tab.layout.shownAfterClosing(.pane(pane)) {
+                show(next, of: tab.key)
+            }
             say(Closed(tab: whole, reopen: took.reopen, mac: tab.mac, key: tab.key))
         }
         if case .app(let refusal)? = refused?.error, refusal.code == "chat_at_work" {
             failure = nil
-            atWork = AtWork(tab: tab, pane: pane, whole: whole, chats: refusal.chats)
+            closing = Closing(tab: tab, pane: pane, whole: whole, loses: .chats(refusal.chats))
+            return nil
+        }
+        return refused
+    }
+
+    /// Moves the terminal `move` names, of the layout of the worktree `key` names, which the Mac
+    /// `mac` lays out, between its worktree's terminal group and a tab of its own, and shows it
+    /// where it went, its page shown next as a split's new pane is. Its failure, if it failed.
+    @discardableResult
+    func move(_ move: TerminalMove, of key: LayoutKey, on mac: DeviceKey) async -> PhoneFailure? {
+        failure = nil
+        return await act(move.act, on: mac) { answer in
+            if case .pane(let place) = answer { show(move.landed(at: place), of: key) }
         }
     }
 
@@ -191,13 +240,13 @@ final class PaneKeeper {
         failure = nil
         self.closed = nil
         await act(.reopen(closed: reopen), on: closed.mac) { answer in
-            if case .pane(let place) = answer { show(place.pane, of: closed.key) }
+            if case .pane(let place) = answer { show(.pane(place.pane), of: closed.key) }
         }
     }
 
     /// Moves `tab` `by` places along its worktree's tabs, to the left for less than 0.
     func move(_ tab: MacTab, by: Int) async {
-        guard let pane = tab.panes.first?.pane else { return }
+        guard let pane = tab.layout.panes.first?.pane else { return }
         failure = nil
         await act(.moveTab(pane: pane, to: tab.place + by), on: tab.mac)
     }

@@ -8,6 +8,7 @@
 //! a status with its `Failure` (`failure`); who calls and what's followed are the session's
 //! (`session`).
 
+mod accounts;
 mod app;
 mod browser;
 mod chats;

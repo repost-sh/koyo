@@ -12,6 +12,7 @@
 )]
 
 mod accounts;
+mod app_starts;
 mod awake;
 mod by_hand;
 mod codes;

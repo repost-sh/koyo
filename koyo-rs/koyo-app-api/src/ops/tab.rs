@@ -5,8 +5,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::browser::OpenViewport;
-use super::shared::{Closed, OpenKind, PaneId, PaneInfo, PanePlace, PaneSpec, PaneTree, count};
-use crate::{ControlError, Hints, Operation, Scope};
+use super::shared::{
+    Closed, Edge, OpenKind, PaneId, PaneInfo, PanePlace, PaneSpec, PaneTree, count,
+};
+use crate::{Hints, Operation, Scope};
 
 /// Whose tabs to list.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -19,6 +21,11 @@ pub struct TabListInput {
     /// Every worktree's tabs, and the person's own pages, instead of one worktree's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub all: Option<bool>,
+    /// With `all`, whether the person's own pages are listed too; left out, they are. Who
+    /// follows the worktrees' tabs alone says `false`, and isn't told of each page the person
+    /// browses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persons: Option<bool>,
 }
 
 /// One tab.
@@ -43,6 +50,9 @@ pub struct TabInfo {
 pub struct WorktreeTabs {
     /// The worktree's checkout path.
     pub path: String,
+    /// The worktree, by its id, as `project_list` names it, whatever host it's on: what tells
+    /// two hosts' checkouts at one path apart.
+    pub worktree: String,
     /// Its tabs, in order.
     pub tabs: Vec<TabInfo>,
 }
@@ -81,7 +91,7 @@ impl Operation for TabList {
     const TITLE: &'static str = "List tabs";
     const SUBJECT: &'static [&'static str] = &["worktree"];
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "A worktree's tabs (or every worktree's, with `all`), each with its split layout and panes: id, kind, title, address, a viewer's file, terminal handle, focus. Pane ids from here address every pane and browser tool. With `all`, `persons` lists the person's own pages, pinned and loose: the window tools refuse them, and the browser tools need the person's consent (browser_claim asks).";
+    const DESCRIPTION: &'static str = "A worktree's tabs (or every worktree's, with `all`), each with its split layout and panes: id, kind, title, address, a viewer's file, terminal handle, a terminal group's terminals, focus. Pane ids from here address every pane and browser tool. With `all`, `persons` lists the person's own pages, pinned and loose: the window tools refuse them, and the browser tools need the person's consent (browser_claim asks).";
     const HINTS: Hints = Hints::READ;
     type Input = TabListInput;
     type Output = TabListOutput;
@@ -109,6 +119,16 @@ pub enum Place {
     End,
     /// Right after the selected tab.
     Beside,
+}
+
+/// A side of a pane a new one goes on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SplitAt {
+    /// The pane, from `tab_list`.
+    pub pane: PaneId,
+    /// The side of it.
+    pub edge: Edge,
 }
 
 /// The tab to open.
@@ -141,15 +161,9 @@ pub struct TabOpenInput {
     /// The column on that line, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
-    /// An existing terminal's handle (`term_…`) to reveal instead of starting a new one.
+    /// With `kind: terminal`, the terminal's handle, as `terminal_open` answered it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<String>,
-    /// A new terminal's name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// A new terminal's command line; the login shell when left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
     /// With `kind: chat`, an existing chat to show, by its id from `chat_list`, instead of a
     /// new one; it must work in the same worktree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,11 +171,13 @@ pub struct TabOpenInput {
     /// `end` (the default) or `beside` the selected tab.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
-    /// Show the new tab, switching the window to its worktree. Left out, the person's choice
-    /// in Settings → MCP server decides, and by default it only joins its worktree's tabs.
-    /// Pass true only when the person asked to see it.
+    /// Open it beside this pane, in its tab, instead of in a tab of its own; `worktree` and
+    /// `place` are the pane's then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub select: Option<bool>,
+    pub split: Option<SplitAt>,
+    /// Switch the person's window to it. Only when they asked to see it.
+    #[serde(default, skip_serializing_if = "super::shared::is_false")]
+    pub select: bool,
 }
 
 impl TabOpenInput {
@@ -174,8 +190,6 @@ impl TabOpenInput {
             line: self.line,
             column: self.column,
             terminal: self.terminal.clone(),
-            name: self.name.clone(),
-            command: self.command.clone(),
             chat: self.chat.clone(),
             viewport: self.viewport.clone(),
         }
@@ -191,7 +205,7 @@ impl Operation for TabOpen {
     const TITLE: &'static str = "Open tab";
     const SUBJECT: &'static [&'static str] = &["kind", "url", "file", "terminal"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Opens a tab of a kind as the menu would: a terminal (new, or an existing one by `terminal` handle), a browser page at `url`, the worktree's Editor (`editor`: VS Code's workbench, its one tab, the one there is or a new one; with `file`, that file at `line` and `column`, a picture, a drawing or a PDF in a tab of its own instead), a chat, the agent desktop (`desktop`: its one tab, the one there is or a new one), or a device tab on its picker (`device`; device_open opens one on a device). A browser page opens in responsive mode at 1440 × 900 (the person's default in Settings → MCP server), scaled down to fit its pane; `viewport` asks for another size, a `device`, or `fill: true` to fill the pane. The window shows it only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open; otherwise it joins its worktree's tabs and the window stays where it was. Answers the new pane's id and tab.";
+    const DESCRIPTION: &'static str = "Opens a tab: a `browser` page at `url`, a `file` in the worktree's one `editor` (a picture or a PDF in a tab of its own), a `chat`, the agent `desktop`, a `device` picker, or a `terminal` that's open already. `split` puts it beside a pane instead. terminal_open opens new terminals, chat_create new chats with something to do, device_open a device. Answers the pane's id and tab.";
     const HINTS: Hints = Hints::CHANGE;
     type Input = TabOpenInput;
     type Output = PanePlace;
@@ -201,63 +215,24 @@ impl Operation for TabOpen {
     }
 }
 
-/// The tab to select: by a pane in it, or by its place in a worktree.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// The pane to show.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TabSelectInput {
-    /// A pane of the tab, from `tab_list`. Give this or `index`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pane: Option<PaneId>,
-    /// With `index`: the worktree; yours, else the selected one, when left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub worktree: Option<String>,
-    /// The tab's place in the worktree, from 0. Give this or `pane`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub index: Option<u32>,
+    /// The pane, from `tab_list`.
+    pub pane: PaneId,
 }
 
-/// Which tab [`TabSelectInput`] means.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TabTarget {
-    /// The tab holding this pane.
-    Pane(PaneId),
-    /// The tab at `index` in `worktree` (the default one when `None`).
-    Index {
-        worktree: Option<String>,
-        index: u32,
-    },
-}
-
-impl TabSelectInput {
-    /// The tab meant.
-    ///
-    /// # Errors
-    /// `invalid_input` unless exactly one of `pane` and `index` is given, and `worktree`
-    /// only with `index`.
-    pub fn target(&self) -> Result<TabTarget, ControlError> {
-        match (self.pane, self.index, &self.worktree) {
-            (Some(pane), None, None) => Ok(TabTarget::Pane(pane)),
-            (None, Some(index), worktree) => Ok(TabTarget::Index {
-                worktree: worktree.clone(),
-                index,
-            }),
-            _ => Err(ControlError::invalid_input(
-                "Give either `pane`, or `index` with an optional `worktree`.",
-            )),
-        }
-    }
-}
-
-/// `tab_select`: show a tab.
+/// `tab_select`: show a pane.
 #[derive(Debug)]
 pub struct TabSelect;
 
 impl Operation for TabSelect {
     const NAME: &'static str = "tab_select";
-    const TITLE: &'static str = "Select tab";
-    const SUBJECT: &'static [&'static str] = &["pane", "index"];
+    const TITLE: &'static str = "Show a tab";
+    const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Shows a tab: the one holding `pane`, or the one at `index` in a worktree. Koyo's window draws it only while it's on screen (app_status' `onScreen`).";
+    const DESCRIPTION: &'static str = "Switches the person's window to the tab holding `pane` and gives the pane the keyboard. Only when they asked to see it: tools work on what isn't shown.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = TabSelectInput;
     type Output = PanePlace;

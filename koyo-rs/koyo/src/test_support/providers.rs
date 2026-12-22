@@ -37,7 +37,6 @@ pub fn cli_said(program: &str) -> CliStatus {
         arguments: Vec::new(),
         setup: None,
         instructions: None,
-        marks_title: false,
         takes_choices: true,
     }
 }

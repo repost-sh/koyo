@@ -10,8 +10,8 @@ use futures::channel::oneshot;
 use gpui_kit::{App, AppContext as _, Context, Entity, EntityId, Global, Task, point, size};
 use koyo_browser_ipc::mach;
 use koyo_desk_wire::link::{
-    Answer, DesktopState, FromHost, Input, Lent, LogLevel, Refusal, RefusalCode, RequestId,
-    ToHost, Window,
+    Answer, DesktopState, FromHost, Input, Lent, LogLevel, Recording, Refusal, RefusalCode,
+    RequestId, ToHost, Window,
 };
 
 use crate::blocking::Blocking;
@@ -51,7 +51,19 @@ pub enum State {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grants {
     pub accessibility: bool,
-    pub screen_recording: bool,
+    pub screen_recording: Recording,
+}
+
+impl Grants {
+    /// Whether the host may record the screen.
+    pub fn records(self) -> bool {
+        self.screen_recording == Recording::Given
+    }
+
+    /// Whether the host has all it needs.
+    pub fn complete(self) -> bool {
+        self.accessibility && self.records()
+    }
 }
 
 pub struct Desk {

@@ -15,7 +15,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 /// `handle` attached by `client` for a new view of its own, from `since`.
 fn attached(client: &TermClient, handle: &Handle, since: Option<u64>) -> Attachment {
     client
-        .attach(handle, AttachOptions::control(Some(koyo_term_api::Size::cells(80, 24)), since))
+        .attach(handle, AttachOptions::new(Some(koyo_term_api::Size::cells(80, 24)), since))
         .unwrap()
 }
 
@@ -130,9 +130,9 @@ fn heard(notices: &mut UnboundedReceiver<Notice>) -> Vec<String> {
         .collect()
 }
 
-/// What `client` lists of its daemon's worktrees, connecting first if need be.
-fn listed(client: &TermClient) -> Result<Vec<koyo_term_api::WorktreeSummary>, ClientError> {
-    client.connection_now()?.list_worktrees()
+/// What `client` lists of its daemon's terminals, connecting first if need be.
+fn listed(client: &TermClient) -> Result<Vec<koyo_term_api::TerminalSummary>, ClientError> {
+    client.connection_now()?.list_terminals(None)
 }
 
 /// A client of a host is handed its streams: the first call connects through one, says a
@@ -143,7 +143,7 @@ fn a_hosts_client_connects_through_the_stream_it_is_handed() {
     let client = TermClient::over(host.connector(), "1.0.0");
     let mut notices = client.subscribe();
     assert_eq!(client.presence(), Presence::Unasked);
-    assert!(listed(&client).is_ok_and(|worktrees| worktrees.is_empty()));
+    assert!(listed(&client).is_ok_and(|terminals| terminals.is_empty()));
     assert_eq!(client.presence(), Presence::Online);
     assert_eq!(client.welcome().unwrap().release, RELEASE);
     assert_eq!(heard(&mut notices), ["reachable"]);
@@ -152,7 +152,7 @@ fn a_hosts_client_connects_through_the_stream_it_is_handed() {
     let said = next(&mut notices);
     assert!(matches!(said, Some(Notice::Disconnected)), "{said:?}");
     assert_eq!(client.presence(), Presence::Offline);
-    assert!(listed(&client).is_ok_and(|worktrees| worktrees.is_empty()));
+    assert!(listed(&client).is_ok_and(|terminals| terminals.is_empty()));
     assert_eq!(heard(&mut notices), ["reachable"]);
 }
 
@@ -190,6 +190,23 @@ fn a_host_behind_says_it_needs_this_sides_release() {
         asked.unwrap_err().to_string(),
         "This host needs Koyo 1.0.0 or later"
     );
+}
+
+/// A host whose daemon is older than the oldest that takes this side's calls rightly, which would
+/// answer what it has otherwise, is behind too: nothing is asked of it, and the client says it
+/// needs this side's release, so the person is told to update that host.
+#[test]
+fn a_host_whose_daemon_would_take_this_sides_calls_otherwise_is_behind() {
+    let (host, _) = Host::new("");
+    host.older();
+    let client = TermClient::over(host.connector(), "1.0.0");
+    let behind = Behind {
+        side: Side::Host,
+        needs: "1.0.0".into(),
+    };
+    let asked = listed(&client);
+    assert!(matches!(&asked, Err(ClientError::Behind(said)) if *said == behind), "{asked:?}");
+    assert_eq!(client.presence(), Presence::Behind(behind));
 }
 
 /// The next thing `notices` says, within `PATIENCE`.

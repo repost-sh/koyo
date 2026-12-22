@@ -44,9 +44,9 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
             Ok(Inspected {
                 loss: inspected.clone(),
                 terminals: vec![Terminal {
-                    name: "server".into(),
+                    title: "server".into(),
                     status: Status::Running,
-                    reason: "command running".into(),
+                    reason: String::new(),
                     chat: None,
                 }],
             })
@@ -79,7 +79,7 @@ fn the_dialog_says_what_the_host_said_and_deleting_hands_it_back(cx: &mut TestAp
         let named: Vec<String> = said.terminals.iter().map(words::deleting::terminal).collect();
         (named, dialog.delete_branch, said.copies.clone())
     });
-    assert_eq!(said.0, ["server (running, command running)"], "what runs in it, as the host said");
+    assert_eq!(said.0, ["server (running)"], "what runs in it, as the host said");
     assert!(said.1, "its branch goes along, as nothing goes with it");
     assert_eq!(
         said.2,

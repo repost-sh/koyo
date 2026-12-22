@@ -1,4 +1,4 @@
-import KoyoWire
+import KoyoPhone
 
 /// The tabs the phone keeps itself of sessions no tab of a Mac's layout shows, as on a host no
 /// Mac's app lays out: a session opened beside another shares its tab, right after it, as a pane

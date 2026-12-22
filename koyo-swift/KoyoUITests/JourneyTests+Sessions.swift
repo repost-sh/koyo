@@ -87,12 +87,15 @@ extension JourneyTests {
         app.buttons["Send"].tap()
     }
 
-    /// A terminal made in main: a command typed runs in its shell, and what it prints shows;
-    /// then back home.
+    /// A terminal made in main, which opens with the keyboard down: touched, it takes the
+    /// keyboard, a command typed runs in its shell, and what it prints shows; then back home.
     func types() throws {
         try make("New Terminal")
         let screen = app.textViews["terminal"]
         XCTAssertTrue(screen.waitForExistence(timeout: wait))
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "a terminal opens with the keyboard down")
+        screen.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: wait))
         screen.typeText("echo koyo-$((40+2))\n")
         try expect(screen, shows: "koyo-42")
         homeBack.tap()

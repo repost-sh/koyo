@@ -1,8 +1,7 @@
 import Foundation
 import KoyoWire
 
-/// The pool as the screens read it: its hosts and devices, and its projects, followed host by
-/// host.
+/// The pool as the screens read it: its hosts and devices.
 extension Phone {
     /// The pool's hosts, by name: every member that listens somewhere.
     package var hosts: [Device] {
@@ -16,7 +15,7 @@ extension Phone {
             if (first.state == .thisDevice) != (second.state == .thisDevice) {
                 return first.state == .thisDevice
             }
-            return first.name.localizedStandardCompare(second.name) == .orderedAscending
+            return Device.byName(first, second)
         }
     }
 
@@ -24,15 +23,11 @@ extension Phone {
     package func device(_ key: DeviceKey) -> Device? {
         devices.first { $0.key == key }
     }
+}
 
-    /// The project known by `key`, as the core last listed it.
-    package func project(_ key: Project.Key) -> Project? {
-        projects.first { $0.key == key }
-    }
-
-    /// Follows `host`'s projects and the worktrees of each, which the core lists with every other
-    /// host's as one, then as they change there (`take`). Its failure, if it failed.
-    package func followProjects(on host: DeviceKey) async -> PhoneFailure? {
-        await perform(.projects(host: host))
+extension Device {
+    /// Whether `first` comes before `second` by name, as a person sorts names.
+    package static func byName(_ first: Device, _ second: Device) -> Bool {
+        first.name.localizedStandardCompare(second.name) == .orderedAscending
     }
 }

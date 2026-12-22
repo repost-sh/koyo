@@ -6,11 +6,11 @@ use gpui_kit::Context;
 use super::{Shared, pictures};
 
 /// What the walks for what's gone went by when each last ran: the checkouts, and the tabs and
-/// panes with the terminals added.
+/// panes with the terminals they hold.
 #[derive(Default)]
 pub(super) struct Keys {
     checkouts: Option<u64>,
-    tabs: Option<(u64, u64)>,
+    tabs: Option<u64>,
 }
 
 impl Shared {
@@ -20,7 +20,7 @@ impl Shared {
     /// and fails if one finds more.
     pub(super) fn let_go_of_what_is_gone(&mut self, cx: &mut Context<Self>) {
         let checkouts = self.workspace.checkouts_shape();
-        let tabs = (self.workspace.tabs_shape(), self.terminals.added());
+        let tabs = self.workspace.tabs_shape();
         let checkouts_changed = self.let_go_at.checkouts.replace(checkouts) != Some(checkouts);
         let tabs_changed = self.let_go_at.tabs.replace(tabs) != Some(tabs);
         if checkouts_changed {

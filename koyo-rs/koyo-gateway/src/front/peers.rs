@@ -27,11 +27,13 @@ use tonic::Status;
 /// largest pages of records, several times over.
 pub const LIMIT: usize = 16 * 1024 * 1024;
 
-/// What an exchange carries after its opening: a change to the pool, or records.
+/// What an exchange carries after its opening: a change to the pool, records, or that this
+/// host's app started, which only a host says.
 #[derive(Clone, Debug)]
 pub enum Said {
     Pool(pb::Pool),
     Records(pb::RecordsPage),
+    AppStarted,
 }
 
 impl Said {
@@ -40,6 +42,7 @@ impl Said {
         match self {
             Said::Pool(pool) => pool.encoded_len(),
             Said::Records(page) => page.encoded_len(),
+            Said::AppStarted => pb::AppStarted {}.encoded_len(),
         }
     }
 
@@ -217,6 +220,12 @@ impl Peers {
         self.send_where(&pages, |exchange| {
             exchange.keeps_records && Some(exchange.peer) != except
         });
+    }
+
+    /// Queues that this host's app started on every exchange whose peer keeps no records, a
+    /// phone's.
+    pub fn send_app_started(&self) {
+        self.send_where(&[Said::AppStarted], |exchange| !exchange.keeps_records);
     }
 
     fn send_where(&self, said: &[Said], to: impl Fn(&Exchange) -> bool) {

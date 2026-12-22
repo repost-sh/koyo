@@ -45,6 +45,20 @@ fn a_checkout_just_opened_is_scanned_once() {
     assert_eq!(project.stats().lost, 0, "{taken:?}");
 }
 
+/// A follower is told once the checkout is watched, whether it follows before or after: what's
+/// written from then on is reported, so what it reads then misses nothing.
+#[test]
+fn a_follower_is_told_first_that_the_checkout_is_watched() {
+    let checkout = Checkout::new("watched");
+    let project = Project::open(checkout.options());
+    let early = project.subscribe(Feed::Written);
+    assert!(until(&early, |update| update.watched), "never said it's watched");
+    checkout.write("a.txt", "");
+    assert!(until(&early, |update| covers(update, "a.txt")), "a write after that went unsaid");
+    let late = project.subscribe(Feed::Written);
+    assert!(late.try_next().is_some_and(|update| update.watched), "said at once to one that comes later");
+}
+
 #[test]
 fn created_removed_and_renamed_files_and_folders_update_their_listings() {
     let checkout = Checkout::new("updates");

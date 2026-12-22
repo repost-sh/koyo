@@ -38,7 +38,8 @@ impl Touched {
     }
 }
 
-/// What `update` means for the diff.
+/// What `update` means for the diff. As the watch begins, `HEAD` may have moved since git was
+/// opened, unseen.
 pub fn touched(update: &Update) -> Vec<Touched> {
     let mut touched: Vec<Touched> = match &update.written {
         Written::Paths(paths) => (paths.iter())
@@ -52,7 +53,7 @@ pub fn touched(update: &Update) -> Vec<Touched> {
     if update.git.index {
         touched.push(Touched::Index);
     }
-    if update.git.head {
+    if update.git.head || update.watched {
         touched.push(Touched::Head);
     }
     touched

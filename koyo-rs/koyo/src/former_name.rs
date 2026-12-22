@@ -115,7 +115,7 @@ fn answers(path: &Path) -> bool {
 /// turns stop, as "Restart terminals" and "Restart chats" would end them; what they kept moves
 /// with the folder.
 fn stop_daemons(former: &Path) -> io::Result<()> {
-    let hello = Hello::new(ClientKind::Cli, "koyo", env!("CARGO_PKG_VERSION"));
+    let hello = Hello::new(ClientKind::App, "koyo", env!("CARGO_PKG_VERSION"));
     let term = TermDir::at(former.join("term"));
     OwnDaemon::end(&term, &hello).map_err(io::Error::other)?;
     stop_host(&agent_host::dir(former), env!("CARGO_PKG_VERSION")).map_err(io::Error::other)

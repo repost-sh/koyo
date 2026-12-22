@@ -2,44 +2,27 @@
 
 use koyo_proto::term::v1 as pb;
 
-use super::{ClientError, Connection};
-use koyo_rpc::call::required;
+use super::{ClientError, Connection, REQUEST_TIMEOUT};
 use crate::log::{LogKind, LogRead};
 use crate::protocol::{
-    Diagnostics, LogFrom, OpenRequest, ScreenRead, SendRequest, Signal, StreamRead,
-    WorktreeSummary,
+    FoundTerminal, LogFrom, OpenRequest, Program, ScreenRead, SendRequest, StreamRead, WaitRequest,
+    Waited,
 };
 use crate::terminal::{
-    Control, Handle, Pinned, Selector, Size, Status, TerminalRecord, TerminalSummary,
+    CloseAfterExit, Control, Pinned, Selector, Size, TerminalRecord, TerminalSummary,
 };
 use crate::theme::Theme;
+use crate::ulid::Handle;
+use koyo_rpc::call::required;
 
 impl Connection {
-    /// The worktrees that have terminals.
-    pub fn list_worktrees(&self) -> Result<Vec<WorktreeSummary>, ClientError> {
-        let listed = self.call(pb::ListWorktreesRequest {}, |mut rpc, request| async move {
-            rpc.list_worktrees(request).await
-        })?;
-        Ok(listed
-            .worktrees
-            .into_iter()
-            .map(TryInto::try_into)
-            .collect::<Result<_, _>>()?)
-    }
-
-    /// The terminals of `worktree`, or every one when it's `None`, of the statuses given when
-    /// any are.
+    /// The terminals of `worktree`, or every one when it's `None`.
     pub fn list_terminals(
         &self,
         worktree: Option<&Selector>,
-        status: &[Status],
     ) -> Result<Vec<TerminalSummary>, ClientError> {
         let request = pb::ListTerminalsRequest {
             worktree: worktree.map(Into::into),
-            status: status
-                .iter()
-                .map(|status| pb::Status::from(*status).into())
-                .collect(),
         };
         let listed = self.call(request, |mut rpc, request| async move {
             rpc.list_terminals(request).await
@@ -51,12 +34,44 @@ impl Connection {
             .collect::<Result<_, _>>()?)
     }
 
-    /// Finds or makes the terminal `open` asks for: it, and whether it was there already.
-    pub fn open(&self, open: &OpenRequest) -> Result<(TerminalRecord, bool), ClientError> {
+    /// The terminal `handle`: open, or closed a moment ago and still read.
+    pub fn get_terminal(&self, handle: &Handle) -> Result<FoundTerminal, ClientError> {
+        let request = pb::GetTerminalRequest {
+            handle: handle.0.clone(),
+        };
+        let found = self.call(request, |mut rpc, request| async move {
+            rpc.get_terminal(request).await
+        })?;
+        Ok(found.try_into()?)
+    }
+
+    /// Makes the terminal `open` asks for, or finds the chat's or the process's it asks for.
+    pub fn open(&self, open: &OpenRequest) -> Result<TerminalRecord, ClientError> {
         let request = pb::OpenRequest::from(open);
-        let opened = self.call(request, |mut rpc, request| async move { rpc.open(request).await })?;
-        let terminal = required(opened.terminal, "terminal")?.try_into()?;
-        Ok((terminal, opened.existed))
+        let opened = self.call(request, |mut rpc, request| async move {
+            rpc.open(request).await
+        })?;
+        Ok(required(opened.terminal, "terminal")?.try_into()?)
+    }
+
+    /// Runs `handle` again, `program` from now on when one is given, else what it ran, once its
+    /// program ended, closed `close_after_exit` once it ends again: it after, as it is while its
+    /// program runs.
+    pub fn respawn(
+        &self,
+        handle: &Handle,
+        program: Option<&Program>,
+        close_after_exit: CloseAfterExit,
+    ) -> Result<TerminalRecord, ClientError> {
+        let request = pb::RespawnRequest {
+            handle: handle.0.clone(),
+            program: program.map(Into::into),
+            close_after_exit: close_after_exit.into(),
+        };
+        let run = self.call(request, |mut rpc, request| async move {
+            rpc.respawn(request).await
+        })?;
+        Ok(required(run.terminal, "terminal")?.try_into()?)
     }
 
     /// Pins `handle` at `cells`, columns and rows, for every viewer while this session lasts,
@@ -78,32 +93,14 @@ impl Connection {
         Ok((size, pinned.pinned.map(TryInto::try_into).transpose()?))
     }
 
-    /// Renames, retitles or relabels `handle`, what's `Some` of the three.
-    pub fn rename(
-        &self,
-        handle: &Handle,
-        name: Option<String>,
-        title: Option<String>,
-        labels: Option<Vec<String>>,
-    ) -> Result<(), ClientError> {
-        let request = pb::RenameRequest {
-            handle: handle.0.clone(),
-            name,
-            title,
-            labels: labels.map(|labels| pb::Labels { labels }),
-        };
-        self.call(request, |mut rpc, request| async move { rpc.rename(request).await })?;
-        Ok(())
-    }
-
-    /// Sends `signal` to `handle`'s program.
-    pub fn signal(&self, handle: &Handle, signal: Signal) -> Result<(), ClientError> {
-        let request = pb::SignalRequest {
-            handle: handle.0.clone(),
-            signal: pb::Signal::from(signal).into(),
-        };
-        self.call(request, |mut rpc, request| async move { rpc.signal(request).await })?;
-        Ok(())
+    /// Waits until `wait`'s terminal is as it asks, or its time runs out: how the wait ended.
+    pub fn wait(&self, wait: &WaitRequest) -> Result<Waited, ClientError> {
+        let request = pb::WaitRequest::from(wait);
+        let answered = wait.timeout.saturating_add(REQUEST_TIMEOUT);
+        let waited = self.call_within(request, answered, |mut rpc, request| async move {
+            rpc.wait(request).await
+        })?;
+        Ok(waited.try_into()?)
     }
 
     /// Ends `handle`'s program and forgets it.
@@ -116,16 +113,9 @@ impl Connection {
     }
 
     /// Takes control of `handle`: control after.
-    pub fn claim(
-        &self,
-        handle: &Handle,
-        takeover: bool,
-        reason: Option<String>,
-    ) -> Result<Control, ClientError> {
+    pub fn claim(&self, handle: &Handle) -> Result<Control, ClientError> {
         let request = pb::ClaimRequest {
             handle: handle.0.clone(),
-            takeover,
-            reason,
         };
         let claimed = self.call(request, |mut rpc, request| async move {
             rpc.claim(request).await
@@ -142,17 +132,6 @@ impl Connection {
             rpc.release(request).await
         })?;
         Ok(required(released.control, "control")?.try_into()?)
-    }
-
-    /// Extends this session's lease of `handle`: control after.
-    pub fn renew(&self, handle: &Handle) -> Result<Control, ClientError> {
-        let request = pb::RenewRequest {
-            handle: handle.0.clone(),
-        };
-        let renewed = self.call(request, |mut rpc, request| async move {
-            rpc.renew(request).await
-        })?;
-        Ok(required(renewed.control, "control")?.try_into()?)
     }
 
     /// Writes to a terminal as typing does: how many bytes.
@@ -218,27 +197,6 @@ impl Connection {
         };
         let read = self.call(request, |mut rpc, request| async move {
             rpc.read_log(request).await
-        })?;
-        Ok(read.into())
-    }
-
-    /// The PNG of `handle`'s screenshot at `path`, as its screenshots log names it.
-    pub fn read_screenshot(&self, handle: &Handle, path: &str) -> Result<Vec<u8>, ClientError> {
-        let request = pb::ReadScreenshotRequest {
-            handle: handle.0.clone(),
-            path: path.to_owned(),
-        };
-        let read = self.call(request, |mut rpc, request| async move {
-            rpc.read_screenshot(request).await
-        })?;
-        Ok(read.png.to_vec())
-    }
-
-    /// What the daemon is and how it fares, with its log's newest `log_bytes`.
-    pub fn diagnostics(&self, log_bytes: u32) -> Result<Diagnostics, ClientError> {
-        let request = pb::GetDiagnosticsRequest { log_bytes };
-        let read = self.call(request, |mut rpc, request| async move {
-            rpc.get_diagnostics(request).await
         })?;
         Ok(read.into())
     }

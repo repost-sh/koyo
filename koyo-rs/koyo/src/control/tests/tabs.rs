@@ -1,6 +1,6 @@
 //! Tabs as the tab operations change them: opened of each kind, listed, selected, moved,
-//! closed and reopened; and the window's panels, the Environment panel where a worktree has it
-//! among them, and settings pages.
+//! closed and reopened; and what `app_status` says of the window, its panels and its settings
+//! pages.
 
 use std::path::Path;
 
@@ -12,13 +12,15 @@ use serde_json::{Value, json};
 use koyo_agent::harness;
 
 use super::{call, controlled, read_shell, terminal};
-use crate::place::{HostId, Seat};
-use crate::projects::WorktreeRead;
 use crate::workspace_service::stand_in::{checkout, main_checkout};
 use crate::browser::profiles::By;
 use crate::editor::{At, Place, Show};
 use crate::model::{Browser, Content, NewPane, Pane, PaneKind};
+use crate::navigation::SettingsPage;
+use crate::place::{HostId, Seat};
+use crate::projects::WorktreeRead;
 use crate::settings::{self, Harness};
+use crate::shell::ToggleBottomPanel;
 use crate::test_support::{draw, repo, select, terminals_listed};
 
 /// The kinds of the selected worktree's tabs' panes, the shown tab's in brackets.
@@ -84,7 +86,7 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
     assert_eq!(asked, Some(vec![Show::File(place)]), "the Editor shows the file");
     assert_eq!(panes[2]["panes"][0]["url"], json!("https://example.com/"));
     assert_eq!(panes[0]["layout"], json!({ "pane": chat["pane"] }));
-    let shown = call(&agent, "tab_select", json!({ "index": 0 }), cx).unwrap();
+    let shown = call(&agent, "tab_select", json!({ "pane": chat["pane"] }), cx).unwrap();
     assert_eq!(shown["pane"], chat["pane"]);
     let moved = call(
         &agent,
@@ -106,6 +108,11 @@ fn tabs_open_select_move_close_and_reopen(cx: &mut TestAppContext) {
     assert_eq!(refused.code, ErrorCode::NotFound, "nothing closed is left");
     let all = call(&agent, "tab_list", json!({ "all": true }), cx).unwrap();
     assert_eq!(all["worktrees"].as_array().unwrap().len(), 1);
+    assert!(all["persons"].is_object(), "every worktree's tabs come with the person's pages");
+    let worktrees = json!({ "all": true, "persons": false });
+    let worktrees = call(&agent, "tab_list", worktrees, cx).unwrap();
+    assert_eq!(worktrees["worktrees"], all["worktrees"]);
+    assert!(worktrees["persons"].is_null(), "asked without them, the person's pages don't come");
 }
 
 /// Each kind of pane as `tab_list` lists it: what it is, and what it shows: a page's address, a
@@ -152,7 +159,7 @@ fn tab_list_says_what_each_kind_of_pane_shows(cx: &mut TestAppContext) {
     let mut expected = vec![
         json!({ "kind": "viewer", "url": null, "file": root.join("shot.png"), "terminal": null }),
         pane("chat"),
-        json!({ "kind": "terminal", "url": null, "file": null, "terminal": "term_kinds" }),
+        json!({ "kind": "terminal_group", "url": null, "file": null, "terminal": "term_kinds" }),
         json!({ "kind": "browser", "url": "https://example.com/", "file": null, "terminal": null }),
         pane("editor"),
         pane("desktop"),
@@ -161,6 +168,15 @@ fn tab_list_says_what_each_kind_of_pane_shows(cx: &mut TestAppContext) {
     said.sort_by_key(Value::to_string);
     expected.sort_by_key(Value::to_string);
     assert_eq!(said, expected);
+    let group = (listed["worktrees"][0]["tabs"].as_array().unwrap().iter())
+        .map(|tab| &tab["panes"][0])
+        .find(|pane| pane["kind"] == "terminal_group")
+        .unwrap();
+    assert_eq!(
+        group["terminals"],
+        json!([{ "terminal": "term_kinds", "title": "zsh" }]),
+        "a group lists its terminals"
+    );
 }
 
 #[gpui_kit::test]
@@ -189,22 +205,15 @@ fn a_tab_is_refused_what_its_kind_doesnt_take(cx: &mut TestAppContext) {
         json!({ "kind": "terminal", "terminal": "term_gone" }),
         cx,
     );
-    assert_eq!(refused.unwrap_err().code, ErrorCode::TerminalNotFound);
-    let refused = call(
-        &agent,
-        "tab_open",
-        json!({ "kind": "terminal", "name": "Smoke shell" }),
-        cx,
+    assert_eq!(refused.unwrap_err().code, ErrorCode::NotFound);
+    let refused = call(&agent, "tab_open", json!({ "kind": "terminal" }), cx);
+    let refused = refused.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::InvalidInput);
+    assert!(
+        refused.message.contains("terminal_open"),
+        "says what opens a new one: {refused}"
     );
-    assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidInput);
-    let refused = call(
-        &agent,
-        "tab_open",
-        json!({ "kind": "terminal", "name": "build" }),
-        cx,
-    );
-    assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
-    let refused = call(&agent, "tab_select", json!({ "index": 3 }), cx).unwrap_err();
+    let refused = call(&agent, "tab_select", json!({ "pane": 999_999 }), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound);
     let kinds = read_shell(&rig, cx, |shell, cx| {
         let tabs = (shell.shared.read(cx).workspace)
@@ -236,46 +245,45 @@ fn the_editors_tab_closes_as_any_tab_does(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_window_s_panels_layout_and_settings_pages_follow_the_calls(cx: &mut TestAppContext) {
+fn app_status_says_what_the_window_shows(cx: &mut TestAppContext) {
     let root = repo("control-layout", &[("README.md", "hi\n")]);
     let rig = controlled("control-layout", &[&root], cx);
     select(&rig.shell, &root, cx);
     let agent = terminal("term_1");
-    let set = json!({ "sidebar": false, "bottomPanel": true });
-    let layout = call(&agent, "layout_set", set, cx).unwrap();
-    let expected =
-        json!({ "sidebarOpen": false, "bottomPanelOpen": true, "environmentPanelOpen": false });
-    assert_eq!(layout, expected);
-    let status = call(&agent, "app_status", json!({}), cx).unwrap();
-    assert_eq!(status["windowOpen"], json!(true));
-    assert!(status.get("layout").is_none(), "one layout, nothing to switch");
-    assert_eq!(status["sidebarOpen"], json!(false));
-    assert_eq!(status["selected"]["worktree"], json!(root));
-    let layout = call(&agent, "layout_set", json!({ "sidebar": true }), cx).unwrap();
-    assert_eq!(layout["sidebarOpen"], json!(true));
-    let shown = call(&agent, "settings_open", json!({ "page": "keyboard" }), cx).unwrap();
-    assert_eq!(shown["route"], json!("settings:keyboard"));
-    let mcp = call(&agent, "settings_open", json!({ "page": "mcp" }), cx).unwrap();
-    assert_eq!(mcp["route"], json!("settings:mcp"));
-    let closed = call(&agent, "settings_close", json!({}), cx).unwrap();
-    assert_eq!(closed["route"], json!("workspace"));
-    let pages = call(&agent, "browser_list", json!({}), cx).unwrap();
-    assert_eq!(pages["pages"], json!([]), "no browser page is open");
+    let status = |cx: &mut TestAppContext| call(&agent, "app_status", json!({}), cx).unwrap();
+    let open = status(cx);
+    assert_eq!((&open["windowOpen"], &open["sidebarOpen"]), (&json!(true), &json!(true)));
+    assert_eq!(open["selected"]["worktree"], json!(root));
+    assert_eq!(open["route"], json!("workspace"));
+    rig.shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        shell.set_sidebar_open(false, cx);
+        (shell.shared).update(cx, |shared, cx| {
+            shared.open_settings_page(by, Some(SettingsPage::KeyboardShortcuts), cx);
+        });
+    });
+    cx.dispatch_action(rig.window, ToggleBottomPanel);
+    let after = status(cx);
+    assert_eq!((&after["sidebarOpen"], &after["bottomPanelOpen"]), (&json!(false), &json!(true)));
+    assert_eq!(after["route"], json!("settings:keyboard"));
     let refused = call(&agent, "browser_read", json!({}), cx).unwrap_err();
     assert_eq!(refused.code, ErrorCode::NotFound, "there's no page to read");
 }
 
-/// The Environment panel as `layout_set` opens it and `app_status` tells it: open on a worktree in
-/// Cloud an agent sets its project's environment up in; a checkout here hasn't it, so it stays
-/// closed there.
+/// The Environment panel as `app_status` tells it: open on a worktree in Cloud an agent sets its
+/// project's environment up in; a checkout here hasn't it, so it stays closed there.
 #[gpui_kit::test]
-fn layout_set_opens_the_environment_panel_where_a_worktree_has_it(cx: &mut TestAppContext) {
+fn app_status_says_the_environment_panel_is_open_where_a_worktree_has_it(cx: &mut TestAppContext) {
     let root = repo("control-environment", &[("README.md", "hi\n")]);
     let rig = controlled("control-environment", &[&root], cx);
     select(&rig.shell, &root, cx);
     let agent = terminal("term_1");
-    let environment = json!({ "environmentPanel": true });
-    let here = call(&agent, "layout_set", environment.clone(), cx).unwrap();
+    let opened = |cx: &mut TestAppContext| {
+        rig.shell
+            .update(cx, |shell, cx| shell.set_environment_panel_open(true, cx));
+        call(&agent, "app_status", json!({}), cx).unwrap()
+    };
+    let here = opened(cx);
     assert_eq!(here["environmentPanelOpen"], json!(false), "a checkout here has none");
 
     let project = Seat {
@@ -306,10 +314,7 @@ fn layout_set_opens_the_environment_panel_where_a_worktree_has_it(cx: &mut TestA
         });
     });
     cx.run_until_parked();
-    let there = call(&agent, "layout_set", environment, cx).unwrap();
-    assert_eq!(there["environmentPanelOpen"], json!(true));
-    let status = call(&agent, "app_status", json!({}), cx).unwrap();
-    assert_eq!(status["environmentPanelOpen"], json!(true));
+    assert_eq!(opened(cx)["environmentPanelOpen"], json!(true));
 }
 
 /// A tab brought back at launch and not shown yet: listed with its address and title, its page
@@ -368,7 +373,9 @@ fn a_page_brought_back_waits_to_be_shown_for_the_browser_tools(cx: &mut TestAppC
     let unnamed = call(&agent, "browser_read", json!({}), cx).unwrap_err();
     assert_eq!(unnamed.code, ErrorCode::BrowserUnavailable, "the only page");
 
-    call(&agent, "tab_select", json!({ "index": 1 }), cx).unwrap();
+    let listed = call(&agent, "tab_list", json!({}), cx).unwrap();
+    let waiting = &listed["worktrees"][0]["tabs"][1]["panes"][0]["pane"];
+    call(&agent, "tab_select", json!({ "pane": waiting }), cx).unwrap();
     draw(rig.window, cx);
     let made = read_shell(&rig, cx, |shell, cx| {
         let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
@@ -416,8 +423,8 @@ fn a_chat_an_agent_opens_runs_where_the_persons_provider_has_its_chats_run(
         });
     });
     let in_cli = pane(call(&agent, "tab_open", chat, cx).unwrap());
-    let split = json!({ "pane": in_cli, "edge": "right", "kind": "chat" });
-    let beside = pane(call(&agent, "pane_split", split, cx).unwrap());
+    let split = json!({ "split": { "pane": in_cli, "edge": "right" }, "kind": "chat" });
+    let beside = pane(call(&agent, "tab_open", split, cx).unwrap());
     let runs_in_cli = read_shell(&rig, cx, |shell, cx| {
         let unit = shell.shared.read(cx).workspace.branch(shell.win).unwrap();
         [hosted, in_cli, beside].map(|pane| unit.pane(pane).unwrap().cli_chat().is_some())

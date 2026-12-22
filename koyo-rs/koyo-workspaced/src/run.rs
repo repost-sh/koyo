@@ -87,8 +87,6 @@ pub fn run(config: Config) -> io::Result<()> {
     log::info!("stopping on a signal");
     service.stop();
     server.stop_within(ENDS_WITHIN);
-    let _ = std::fs::remove_file(config.dir.socket());
-    let _ = std::fs::remove_file(config.dir.daemon().forwarded());
     drop(claimed);
     log::info!("stopped");
     Ok(())

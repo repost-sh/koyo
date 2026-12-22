@@ -44,6 +44,7 @@ impl fmt::Display for Intent {
             Intent::Switcher => "⌃⇥",
             Intent::Launcher => "launcher",
             Intent::PaneFocus => "pane_focus",
+            Intent::GroupedTerminal => "grouped_terminal",
         })
     }
 }

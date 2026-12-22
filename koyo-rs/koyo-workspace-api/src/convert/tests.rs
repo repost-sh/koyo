@@ -102,10 +102,10 @@ fn removing_a_worktree_says_what_was_shown_and_what_goes() {
         made_here: true,
     };
     on_the_wire::<_, pb::Loss>(&loss);
-    let terminal = |name: &str, chat| Terminal {
-        name: name.into(),
+    let terminal = |title: &str, chat| Terminal {
+        title: title.into(),
         status: koyo_term_api::Status::Running,
-        reason: "command running".into(),
+        reason: "output".into(),
         chat,
     };
     on_the_wire::<_, pb::InspectWorktreeResponse>(&Inspected {

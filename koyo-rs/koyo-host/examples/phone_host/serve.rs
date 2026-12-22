@@ -81,7 +81,8 @@ fn pick(
     light: &str,
 ) -> Result<String, String> {
     if mac.is_none() {
-        *mac = Some(MacApp::start(&host.data(), koyo).map_err(|error| error.to_string())?);
+        let id = host.checkout(koyo).map_err(|error| error.to_string())?;
+        *mac = Some(MacApp::start(&host.data(), koyo, &id).map_err(|error| error.to_string())?);
     }
     if let Some(mac) = mac {
         mac.pick_themes(dark, light).map_err(|error| error.to_string())?;

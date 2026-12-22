@@ -4,8 +4,8 @@
 use std::process::ExitCode;
 
 use crate::{
-    accounts, browser, chat, chat_backdrop, devices, go_to_file, launcher, right_panel,
-    settings_view, shell, terminals,
+    accounts, browser, chat, devices, go_to_file, launcher, right_panel, settings_view, shell,
+    terminals,
 };
 
 /// Runs the visual check the arguments name, if they name one: in the data folder
@@ -30,9 +30,6 @@ pub fn run_named() -> Option<ExitCode> {
     }
     if let Some(draw) = std::env::args().find_map(|arg| chat::visual::check(&arg)) {
         return Some(super::run(draw));
-    }
-    if named("--visual-check-chat-backdrop") {
-        return Some(chat_backdrop::visual::run());
     }
     #[cfg(target_os = "macos")]
     if named("--visual-check-native-controls") {

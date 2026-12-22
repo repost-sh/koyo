@@ -18,9 +18,9 @@ use std::rc::Rc;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Bounds, Context, Div, ElementId, Entity, FontWeight,
-    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    AnyElement, App, Axis, Bounds, Context, Div, ElementId, FontWeight, InteractiveElement as _,
+    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
 
 use super::away::away_project;
@@ -28,6 +28,7 @@ use super::branches::{Checkout, branch_rows};
 use super::edge_fade::edge_fade;
 use super::rows::{AWAY, sign};
 use super::{INSET, Look, ROUNDED, fold_chevron, tab_rows};
+use crate::shell::elements::measures;
 use crate::shell::noted;
 use crate::model::{Front, Win};
 use crate::place::Key;
@@ -125,16 +126,18 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         bar.child(shell.sidebar_top.bar())
     });
     let (keeps, rows_keep) = (shell.tab_hand.clone(), shell.row_hand.clone());
+    let foot_wide = super::frame::inside(shell.sidebar_width(cx)) - 2. * FOOT_SIDE;
+    let high = |foot: Option<&Bounds<Pixels>>| foot.map_or(Pixels::ZERO, |at| at.size.height);
     let foot = div()
         .absolute()
         .left(px(FOOT_SIDE))
         .right(px(FOOT_SIDE))
         .bottom(px(FOOT_BOTTOM))
-        .on_children_prepainted(measures_foot(foot_room))
+        .on_children_prepainted(measures(foot_room, high))
         .child(
             (div().flex().flex_col())
                 .children(update_prompt::card(cx))
-                .child(super::foot::bar(shell, window, cx)),
+                .child(super::foot::bar(shell, foot_wide, window, cx)),
         );
     let area = div()
         .id("sidebar")
@@ -158,24 +161,6 @@ pub fn sidebar(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> i
         )
         .child(space)
         .child(foot)
-}
-
-/// What hears how high the foot that floats over the rows is, the update's card over it
-/// included, once it's laid out, for the rows to end clear of it, in `room`: told a frame late,
-/// as the rows were laid out first.
-fn measures_foot(room: Entity<Pixels>) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) {
-    move |children, _, cx| {
-        let high = children.first().map_or(Pixels::ZERO, |foot| foot.size.height);
-        if high != *room.read(cx) {
-            let room = room.clone();
-            cx.defer(move |cx| {
-                room.update(cx, |room, cx| {
-                    *room = high;
-                    cx.notify();
-                });
-            });
-        }
-    }
 }
 
 /// The space's `projects`, by their place in the workspace, each a row and its branches', dragged
@@ -305,7 +290,7 @@ fn project_row(
         .child(
             named(name).debug_selector(move || format!("sidebar-project-name-{project_index}")),
         )
-        .child(div().flex_shrink_0().text_color(look.muted).child(chevron))
+        .child(div().flex_shrink_0().text_color(look.p.muted).child(chevron))
         .children(mark);
     let here = (shell.shared.read(cx).workspace.projects[project_index].here())
         .map(|seat| seat.path.clone());
@@ -318,7 +303,7 @@ fn project_row(
         .flex()
         .items_center()
         .justify_center()
-        .text_color(look.muted)
+        .text_color(look.p.muted)
         .cursor_pointer()
         .child(symbol("ellipsis", MENU).weight(Weight::Medium))
         .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, window, cx| {

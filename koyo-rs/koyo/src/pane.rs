@@ -62,10 +62,16 @@ impl Shell {
                 || div().size_full().into_any_element(),
                 |chat| chat.clone().into_any_element(),
             ),
-            Content::Terminal(id) => {
-                (id.and_then(|id| self.terminal_pane(id, p, cx))).unwrap_or_else(|| terminal(p))
+            Content::Terminal(held) => {
+                (self.terminal_pane(held, p, cx)).unwrap_or_else(|| terminal(p))
             }
-            Content::CliChat(chat) => (self.shared.read(cx).cli_chat_content(chat.terminal))
+            Content::TerminalGroup(group) => {
+                let shown = (self.terminal_pane(&group.shown().terminal, p, cx))
+                    .unwrap_or_else(|| terminal(p));
+                self.terminal_group_pane(pane.id, group, shown, p, cx)
+            }
+            Content::CliChat(chat) => (chat.terminal.as_ref())
+                .and_then(|held| self.shared.read(cx).cli_chat_content(held))
                 .unwrap_or_else(|| terminal(p)),
             Content::Browser(browser) => view_or_empty(browser.view()),
             Content::Editor(view) => view_or_empty(view.as_ref()),

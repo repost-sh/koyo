@@ -3,13 +3,13 @@ use std::time::Duration;
 
 use koyo_rpc::Caller;
 use koyo_term_control::{
-    ClientKind, Hello, Naming, OpenRequest, Place, Program, TermDir, Welcome,
+    ClientKind, Hello, OpenRequest, Place, Program, TermDir, Welcome,
 };
 use tokio::sync::oneshot;
 
 use super::*;
 use crate::contained::TermReach;
-use crate::host::Host;
+use crate::host::{Built, Host};
 use crate::registry::Registry;
 use crate::request::RequestBody;
 use crate::server::Daemon;
@@ -51,12 +51,12 @@ fn daemon(name: &str) -> Arc<Daemon> {
     let root = Path::new(env!("KOYO_TARGET_DIR")).join("test-daemons").join(name);
     let _ = std::fs::remove_dir_all(&root);
     let dir = TermDir::at(&root);
-    let registry = Registry::load(dir.registry());
     let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
     let login = "printf 'PATH=/usr/bin:/bin\\0'";
     let shell = crate::host::tests::stub_shell("respawn-login", login);
     let folders = ("/data".into(), "/data/term".into());
     let host = Host::new("0", "/koyo".into(), folders, shell, koyo_place::Site::server().places());
+    let registry = Registry::load(dir.registry(), &host);
     Arc::new(Daemon::new(dir, registry, stopper, host))
 }
 
@@ -73,10 +73,10 @@ fn a_program_asked_to_start_again_twice_at_once_starts_once_and_both_are_answere
     let person = person(&daemon);
     let program = Program::argv(["/bin/sh", "-c", "[ ! -e again ] || sleep 30"].map(Into::into).to_vec());
     let place = Place::NoWorktree { cwd: cwd.clone() };
-    let open = OpenRequest::new(place, Naming::Exactly("twice".into()), program);
+    let open = OpenRequest::new(place, program);
     let (reply, answered) = asking(&person);
     daemon.request(&person, RequestBody::Open { open, reply }).unwrap();
-    let terminal = answer(answered).unwrap().terminal.handle;
+    let terminal = answer(answered).unwrap().handle;
     let deadline = Instant::now() + WAIT;
     while daemon.record(&terminal).unwrap().exit.is_none() {
         assert!(Instant::now() < deadline, "the program didn't exit within {WAIT:?}");
@@ -87,15 +87,19 @@ fn a_program_asked_to_start_again_twice_at_once_starts_once_and_both_are_answere
     let live = session.live.record.lock().clone().unwrap();
     let asked = [asking(&person), asking(&person)].map(|(reply, answered)| {
         let launch = crate::session::launch(&daemon, &live, None).unwrap();
-        let runs = (live.command.clone(), live.chat.clone());
-        session.tx.send(Cmd::Respawn { launch, runs, reply }).unwrap();
+        let built = Built {
+            command: live.command.clone(),
+            chat: live.chat.clone(),
+            process: live.process.clone(),
+            runs: live.runs.clone(),
+            typed: None,
+        };
+        let close_after_exit = CloseAfterExit::Never;
+        session.tx.send(Cmd::Respawn { launch, built, close_after_exit, reply }).unwrap();
         answered
     });
-    let answered = asked.map(|answered| {
-        let opened = answer(answered).unwrap();
-        (opened.existed, opened.terminal.incarnation)
-    });
+    let answered = asked.map(|answered| answer(answered).unwrap().incarnation);
     daemon.stop();
     daemon.finish(Programs::End);
-    assert_eq!(answered, [(true, 2), (true, 2)]);
+    assert_eq!(answered, [2, 2]);
 }

@@ -1,6 +1,6 @@
-//! The app's tools and resources end to end: a real MCP client lists both catalogs, calls
-//! app tools that the server forwards over the control socket to the app's stand-in, and reads
-//! the app's resources; without an app, calls fail `app_not_running`.
+//! The app's tools end to end: a real MCP client lists both catalogs and calls app tools that
+//! the server forwards over the control socket to the app's stand-in; without an app, calls fail
+//! `app_not_running`.
 
 #![cfg(unix)]
 
@@ -10,7 +10,7 @@ pub mod common;
 use std::sync::Arc;
 
 use common::{
-    App, CLIENT, answering, answers, call, config, connect, failure, folder, relay, scratch, texts,
+    App, CLIENT, answering, call, config, connect, failure, folder, relay, scratch, texts,
 };
 use koyo_app_api::stand_in::{Call, Heard};
 use koyo_app_api::ops::shared::PanePlace;
@@ -19,9 +19,7 @@ use koyo_app_api::{APP_LAUNCH, APP_LAUNCH_TITLE, ControlError, Operation, catalo
 use koyo_term_control::catalog::{CATALOG, Scope};
 use koyo_term_mcp::{Config, Launcher, Reach, Server};
 use rmcp::ServiceError;
-use rmcp::model::{
-    CallToolRequestParams, ErrorCode, ProtocolVersion, ReadResourceRequestParams, ResourceContents,
-};
+use rmcp::model::{CallToolRequestParams, ErrorCode};
 use serde_json::{Value, json};
 
 fn tab_opened() -> Value {
@@ -33,11 +31,7 @@ async fn tools_list_both_catalogs_with_their_annotations() {
     let dir = scratch("list");
     let folder = folder(&dir);
     let launcher = Launcher::new(Ok(folder.clone()), Arc::new(|| Ok(())));
-    let (session, _) = connect(
-        relay(&dir, &folder, Some(launcher)),
-        ProtocolVersion::V_2025_11_25,
-    )
-    .await;
+    let session = connect(relay(&dir, &folder, Some(launcher))).await;
     let tools = session.peer().list_all_tools().await.unwrap();
     let find = |name: &str| tools.iter().find(|tool| tool.name == name);
 
@@ -88,11 +82,7 @@ async fn tools_list_both_catalogs_with_their_annotations() {
     );
     assert_eq!(tools.len(), terminals.len() + catalog().len() + 1);
 
-    let (session, _) = connect(
-        Server::new(config(&dir), Some(common::app(&folder, None))),
-        ProtocolVersion::V_2025_11_25,
-    )
-    .await;
+    let session = connect(Server::new(config(&dir), Some(common::app(&folder, None)))).await;
     let tools = session.peer().list_all_tools().await.unwrap();
     assert!(tools.iter().all(|tool| tool.name != APP_LAUNCH));
     assert_eq!(tools.len(), terminals.len() + catalog().len());
@@ -105,7 +95,7 @@ async fn a_host_with_no_app_serves_the_terminals_alone_as_the_release_it_came_wi
         release: "7.3.1",
         ..config(&dir)
     };
-    let (session, _) = connect(Server::new(released, None), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(Server::new(released, None)).await;
     let server = session
         .peer()
         .peer_info()
@@ -124,23 +114,12 @@ async fn a_host_with_no_app_serves_the_terminals_alone_as_the_release_it_came_wi
     terminals.sort_unstable();
     assert_eq!(listed, terminals, "the terminal catalog, and no app_launch");
 
-    let prompts = session.peer().list_all_prompts().await.unwrap();
-    let prompts: Vec<&str> = prompts.iter().map(|prompt| prompt.name.as_str()).collect();
-    assert_eq!(prompts, ["terminal_guide"]);
     let instructions = (session.peer().peer_info())
         .and_then(|info| info.instructions.clone())
         .unwrap();
     assert!(
-        instructions.contains("a host with no app"),
+        instructions.contains("terminals of the worktree"),
         "{instructions}"
-    );
-    assert!(!instructions.contains("app_launch"), "{instructions}");
-
-    let read = ReadResourceRequestParams::new("koyo://app");
-    let refused = session.peer().read_resource(read).await.unwrap_err();
-    assert!(
-        refused.to_string().contains("this host has none"),
-        "{refused}"
     );
 }
 
@@ -151,7 +130,7 @@ async fn terminals_a_service_manager_no_longer_keeps_are_said_not_to_run_and_wha
         daemon: Reach::Kept(dir.join("term").join("daemon.sock")),
         ..config(&dir)
     };
-    let (session, _) = connect(Server::new(kept, None), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(Server::new(kept, None)).await;
 
     let result = call(&session, "terminal_list", json!({})).await;
     let error = failure(&result);
@@ -171,7 +150,7 @@ async fn an_app_call_is_forwarded_with_its_request_id() {
     let dir = scratch("call");
     let folder = folder(&dir);
     let app = App::start(&folder, Arc::new(|_| Ok(tab_opened())));
-    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(relay(&dir, &folder, None)).await;
 
     let result = call(
         &session,
@@ -220,9 +199,9 @@ async fn an_app_error_is_an_is_error_result_with_the_error() {
         &folder,
         Arc::new(|_| Err(ControlError::not_found("There's no pane 9."))),
     );
-    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
+    let session = connect(relay(&dir, &folder, None)).await;
 
-    let result = call(&session, "pane_focus", json!({ "pane": 9 })).await;
+    let result = call(&session, "tab_select", json!({ "pane": 9 })).await;
     assert_eq!(
         failure(&result),
         json!({ "code": "not_found", "message": "There's no pane 9.", "retryable": false })
@@ -231,7 +210,7 @@ async fn an_app_error_is_an_is_error_result_with_the_error() {
 
     let result = call(
         &session,
-        "pane_focus",
+        "tab_select",
         json!({ "pane": 9, "colour": "red" }),
     )
     .await;
@@ -243,11 +222,7 @@ async fn without_the_app_calls_fail_app_not_running_and_app_launch_is_listed() {
     let dir = scratch("absent");
     let folder = folder(&dir);
     let launcher = Launcher::new(Ok(folder.clone()), Arc::new(|| Ok(())));
-    let (session, _) = connect(
-        relay(&dir, &folder, Some(launcher)),
-        ProtocolVersion::V_2025_11_25,
-    )
-    .await;
+    let session = connect(relay(&dir, &folder, Some(launcher))).await;
 
     let result = call(&session, "app_status", json!({})).await;
     let error = failure(&result);
@@ -261,9 +236,9 @@ async fn without_the_app_calls_fail_app_not_running_and_app_launch_is_listed() {
     assert!(tools.iter().any(|tool| tool.name == APP_LAUNCH));
 
     let app = App::start(&folder, answering());
-    let result = call(&session, "settings_close", json!({})).await;
+    let result = call(&session, "app_status", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
-    assert_eq!(app.next_call().operation, "settings_close");
+    assert_eq!(app.next_call().operation, "app_status");
 }
 
 /// A name the server doesn't list is no tool of its own, whoever else might carry it out: the
@@ -274,12 +249,12 @@ async fn a_name_the_server_does_not_list_is_an_unknown_tool() {
     let dir = scratch("unlisted");
     let folder = folder(&dir);
     let _app = App::start(&folder, answering());
-    let (with_app, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
+    let with_app = connect(relay(&dir, &folder, None)).await;
     let reads = Config {
         grants: vec![Scope::Read],
         ..config(&dir)
     };
-    let (no_app, _) = connect(Server::new(reads, None), ProtocolVersion::V_2025_11_25).await;
+    let no_app = connect(Server::new(reads, None)).await;
 
     for (session, name) in [
         (&with_app, APP_LAUNCH),
@@ -305,51 +280,12 @@ async fn the_client_flag_names_the_caller() {
     let mut named = config(&dir);
     named.client = Some("night-shift".into());
     let server = Server::new(named, Some(common::app(&folder, None)));
-    let (session, _) = connect(server, ProtocolVersion::V_2025_11_25).await;
+    let session = connect(server).await;
 
-    let result = call(&session, "app_focus", json!({})).await;
+    let result = call(&session, "app_status", json!({})).await;
     assert_eq!(result.is_error, Some(false), "{result:?}");
     let Heard::Open(introduction) = app.next() else {
         panic!("the relay opened its session first");
     };
     assert_eq!(introduction.client.name, "night-shift");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn app_resources_are_read_through_their_operations() {
-    let dir = scratch("read");
-    let folder = folder(&dir);
-    let app = App::start(&folder, answering());
-    let (session, _) = connect(relay(&dir, &folder, None), ProtocolVersion::V_2025_11_25).await;
-
-    let cases = [
-        ("koyo://app", "app_status", json!({})),
-        ("koyo://projects", "project_list", json!({})),
-        ("koyo://tabs", "tab_list", json!({ "all": true })),
-        ("koyo://settings", "settings_get", json!({})),
-    ];
-    for (uri, operation, input) in cases {
-        let read = session
-            .peer()
-            .read_resource(ReadResourceRequestParams::new(uri))
-            .await
-            .unwrap();
-        let [
-            ResourceContents::TextResourceContents {
-                uri: read_uri,
-                mime_type,
-                text,
-                ..
-            },
-        ] = &read.contents[..]
-        else {
-            panic!("one text content for {uri}: {read:?}");
-        };
-        assert_eq!(read_uri, uri);
-        assert_eq!(mime_type.as_deref(), Some("application/json"));
-        let forwarded = app.next_call();
-        assert_eq!((forwarded.operation, &forwarded.input), (operation, &input));
-        let answered = answers(&forwarded);
-        assert_eq!(serde_json::from_str::<Value>(text).unwrap(), answered);
-    }
 }

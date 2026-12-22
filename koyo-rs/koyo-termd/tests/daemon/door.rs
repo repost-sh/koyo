@@ -93,14 +93,9 @@ fn a_call_through_a_door_is_held_to_its_containers_worktree_and_the_own_socket_i
     runtime.block_on(async {
         let shutdown = held.shutdown(pb::ShutdownRequest {}).await;
         assert_eq!(refusal_code(shutdown), Some(ErrorCode::ScopeDenied));
-        let diagnostics = held.get_diagnostics(pb::GetDiagnosticsRequest { log_bytes: 1024 }).await;
-        assert_eq!(refusal_code(diagnostics), Some(ErrorCode::ScopeDenied));
-        let worktrees = held.list_worktrees(pb::ListWorktreesRequest {}).await.unwrap();
-        assert!(worktrees.into_inner().worktrees.is_empty());
+        let listed = held.list_terminals(pb::ListTerminalsRequest::default()).await.unwrap();
+        assert!(listed.into_inner().terminals.is_empty());
     });
-
-    let diagnostics = person.connection.diagnostics(1024);
-    assert!(diagnostics.is_ok(), "{diagnostics:?}");
 }
 
 #[test]
@@ -112,14 +107,14 @@ fn a_size_out_of_range_is_answered_invalid_argument_for_any_client() {
     let place = Place::NoWorktree { cwd: cwd.clone() };
     let empty = OpenRequest {
         size: Some(Size::cells(0, 0)),
-        ..OpenRequest::new(place, Naming::Exactly("empty".into()), Program::Shell)
+        ..OpenRequest::new(place, Program::Shell)
     };
     let opened = person.connection.open(&empty);
     assert_eq!(code(opened), Some(ErrorCode::InvalidArgument));
 
-    let (terminal, _) = person.open("sized", &cwd, &ECHOER, false);
+    let terminal = person.open(&cwd, &ECHOER);
     let handle = terminal.handle;
-    let attach = |size| person.connection.attach(&handle, AttachOptions::control(Some(size), None));
+    let attach = |size| person.connection.attach(&handle, AttachOptions::new(Some(size), None));
     let attached = attach(Size::cells(1, 1));
     assert_eq!(code(attached), Some(ErrorCode::InvalidArgument));
     let shown = attach(Size::cells(60, 12)).unwrap();
@@ -174,6 +169,6 @@ fn a_daemon_told_its_incus_and_folders_holds_a_door_call_to_a_worktree_of_that_l
     assert!(welcome.actor.id.starts_with("held:web:"), "{:?}", welcome.actor);
     let listed = koyo_rpc::runtime()
         .unwrap()
-        .block_on(held.list_worktrees(pb::ListWorktreesRequest {}));
+        .block_on(held.list_terminals(pb::ListTerminalsRequest::default()));
     assert!(listed.is_ok(), "{listed:?}");
 }

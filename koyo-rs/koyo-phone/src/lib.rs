@@ -24,11 +24,15 @@
 //! Through a host's workspace service it makes a worktree of a project there or in Cloud, as the
 //! Mac's New Worktree does (`worktrees`), and deletes one, as its Delete does (`deleting`), each
 //! in the Mac's own words, and follows what a worktree's checkout changed and how its branch stands
-//! (`checkouts`). Through a Mac's app it follows a worktree's layout, the Mac's tabs and
-//! their panes, and the Mac's branch prefix and look (`macs`), and splits, closes, brings back
-//! and moves panes and tabs there (`panes`), as the person on the phone does; with no Mac's app
-//! to reach, a worktree's sessions stand alone. Through a Mac's app it follows the spaces of its
-//! sidebar too, so the phone lists the projects as that Mac does (`spaces`).
+//! (`checkouts`). Through each Mac's app it follows every worktree's tabs and their panes once
+//! the Mac's home is followed, and hands each worktree of the pool its layout with the home
+//! (`layouts`); it follows the Mac's branch prefix and look (`macs`), and splits, closes, brings
+//! back and moves panes and tabs there (`panes`), as the person on the phone does; with no Mac's
+//! app ever heard, a worktree's sessions stand alone. Through a Mac's app it follows the spaces of its
+//! sidebar too, so the phone lists the projects as that Mac does (`spaces`). Of all that it makes
+//! the home, one tree from the Mac's spaces down to each session of each worktree, of what each
+//! host answered last, kept until it answers again and in the phone's folder, and hands it on once
+//! it took something of every host, and again as it changes (`home`).
 //!
 //! What it hands the app, [`Update`], what the app asks, [`Request`], and what it answers,
 //! [`Answer`] or [`PhoneError`], are plain data that serialize; the C boundary the app links,
@@ -36,16 +40,21 @@
 //!
 //! Threads throughout, each call waited for on gRPC's runtime.
 
+mod answered;
 mod chats;
 mod checkouts;
 mod deleting;
 mod error;
 mod feed;
 pub mod ffi;
+#[cfg(test)]
+mod fixtures;
 mod follows;
+mod home;
 mod host;
 mod info;
 mod joining;
+mod layouts;
 mod lists;
 mod macs;
 pub mod packed;
@@ -69,15 +78,18 @@ pub use chats::queue::QueueAct;
 pub use checkouts::{Checkout, Next, NextKind, PullRequest};
 pub use deleting::{BranchNote, Deleting, Said};
 pub use error::PhoneError;
+pub use home::{
+    Home, HomeHost, HomeProject, HomeRow, HomeSession, HomeSpace, HomeTab, HomeWorktree, TabShape,
+    ToGroup,
+};
 pub use info::Info;
-pub use macs::Layout;
+pub use layouts::{LaidPage, LaidTab, Layout, MoveTo};
 pub use panes::{PaneAct, PaneWith};
 pub use phone::{Config, HEARTBEAT, Phone};
 pub use projects::{Project, Worktree};
 pub use request::{Answer, Request};
 pub use said::Words;
 pub use services::{Service, ServiceState};
-pub use spaces::{Placed, Sidebar, Space};
 pub use state::{Device, DeviceState, State};
 pub use terminals::Act;
 pub use themes::{Acknowledgement, ThemeChoice};

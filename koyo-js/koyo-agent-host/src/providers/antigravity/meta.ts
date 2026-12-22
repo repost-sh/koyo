@@ -20,16 +20,14 @@ export const ANTIGRAVITY_APPEAL_URL = "https://support.google.com/accounts/conta
 const UPDATE_MESSAGE = "Update Antigravity CLI (agy update) to 1.5.1+ for full model access.";
 
 /**
- * Which of `agy acp`'s MCP servers is the chat's Koyo. `agy acp` appends an 8-hex hash suffix to
- * session-injected MCP servers (`koyo_<hex>`), while the person's own `agy` configuration may
- * also list an external server named `koyo` with restricted scopes.
+ * Which of `agy acp`'s MCP servers is the chat's Koyo. `agy acp` lists a session's own server as
+ * `koyo_<hex>`, beside any the person set up in `agy` themselves, one named `koyo` maybe among
+ * them, which reaches Koyo as a client from outside; and it has no way to leave theirs out of
+ * one session.
  */
 const ACP_WHICH_SERVER =
-  "In this chat, if an MCP server named `koyo_<hex>` (with an 8-character hex suffix) is listed, "
-  + "that server is this chat's Koyo MCP server — always call Koyo tools on that `koyo_<hex>` "
-  + "server and never on a plain `koyo` server (which is an external client entry with restricted "
-  + "scopes). Where these instructions name `mcp__koyo__<tool>`, call `<tool>` on that "
-  + "`koyo_<hex>` server; only use plain `koyo` if no `koyo_<hex>` server is listed.";
+  "This chat's koyo MCP server is the one listed as `koyo_<hex>`, with 8 hex characters. Call "
+  + "Koyo's tools on it, never on one named plain `koyo`, which is the person's own.";
 
 /** Builds Koyo's system prompt for an Antigravity ACP chat. */
 export function antigravitySystemPrompt(tools: boolean): string {

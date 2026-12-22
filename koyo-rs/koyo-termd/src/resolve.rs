@@ -5,44 +5,71 @@
 //! `scope_denied`, another worktree's terminal as one that doesn't exist.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use koyo_term_control::{
     ErrorCode, Handle, Place, Program, ProgramReach, ProtocolError, Selector, TerminalRecord,
-    WorktreeRef,
+    TerminalSummary, WorktreeRef,
 };
 
 use crate::connection::Client;
 use crate::contained::{Held, TermReach};
-use crate::server::Daemon;
+use crate::server::{Daemon, Found, no_longer_kept};
+use crate::session::Remains;
 use crate::worktree;
 
 /// A terminal a client reaches, made here alone: from a handle the client named, once its
-/// terminal is found in the client's reach. Whatever acts on one terminal takes one.
-pub struct Terminal(Handle);
+/// terminal is found in the client's reach, open or closed a moment ago. Whatever acts on one
+/// terminal takes one.
+pub struct Terminal {
+    handle: Handle,
+    reached: Reached,
+}
+
+/// What a client reaches of a terminal.
+pub enum Reached {
+    /// It's open, its program running or not: as a list shows it.
+    Open(Box<TerminalSummary>),
+    /// It was closed a moment ago: what it left.
+    Closed(Arc<Remains>),
+}
 
 impl Terminal {
     pub fn handle(&self) -> &Handle {
-        &self.0
+        &self.handle
+    }
+
+    pub fn reached(&self) -> &Reached {
+        &self.reached
     }
 }
 
-/// The terminal `handle` in `client`'s reach. A client of the daemon's socket reaches any, and
-/// is told by what acts on it when there's none; a held client only one it sees ([`sees`]), and
-/// is told of any other as of one that doesn't exist.
+/// The terminal `handle` in `client`'s reach, open or closed a moment ago. A client of the
+/// daemon's socket reaches any, and is told when it was closed and what it left let go; a held
+/// client only one it sees ([`sees`]), and is told of any other as of one that doesn't exist.
 pub fn terminal(daemon: &Daemon, client: &Client, handle: Handle) -> Result<Terminal, ProtocolError> {
-    match &client.reach {
-        TermReach::Daemon => Ok(Terminal(handle)),
-        TermReach::Worktree(_) => {
-            if daemon.record(&handle).is_some_and(|record| sees(client, &record)) {
-                Ok(Terminal(handle))
-            } else {
-                Err(ProtocolError::new(
-                    ErrorCode::TerminalNotFound,
-                    format!("no terminal {handle}"),
-                ))
-            }
+    let reached = match daemon.find(&handle) {
+        Found::Open(summary) => Reached::Open(summary),
+        Found::Closed(remains) => Reached::Closed(remains),
+        Found::Gone if matches!(client.reach, TermReach::Daemon) => {
+            return Err(no_longer_kept(&handle));
         }
+        Found::Gone | Found::Unknown => return Err(no_terminal(&handle)),
+    };
+    let record = match &reached {
+        Reached::Open(summary) => &summary.record,
+        Reached::Closed(remains) => &remains.summary.record,
+    };
+    if sees(client, record) {
+        Ok(Terminal { handle, reached })
+    } else {
+        Err(no_terminal(&handle))
     }
+}
+
+/// That the daemon has no terminal `handle`, or none its asker may know of.
+pub(crate) fn no_terminal(handle: &Handle) -> ProtocolError {
+    ProtocolError::new(ErrorCode::TerminalNotFound, format!("no terminal {handle}"))
 }
 
 /// Whether `client` sees `terminal`, in its lists and its events and to act on: a client of the
@@ -54,18 +81,6 @@ pub fn sees(client: &Client, terminal: &TerminalRecord) -> bool {
         TermReach::Worktree(held) => {
             held.has(terminal.worktree.as_ref()) && terminal.reach() == ProgramReach::Place
         }
-    }
-}
-
-/// Whether `client` may open `existing`, the terminal its worktree has by the name it asked:
-/// not when it can't see it, a chat's terminal of its worktree.
-pub fn named(client: &Client, existing: &TerminalRecord) -> Result<(), ProtocolError> {
-    match &client.reach {
-        TermReach::Worktree(held) if !sees(client, existing) => Err(denied(
-            held,
-            &format!("{} is a chat's terminal, the agent host's", existing.name),
-        )),
-        TermReach::Daemon | TermReach::Worktree(_) => Ok(()),
     }
 }
 

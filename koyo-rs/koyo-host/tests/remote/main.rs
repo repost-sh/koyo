@@ -14,6 +14,9 @@
 
 mod accounts;
 mod commands;
+#[expect(dead_code, reason = "each test crate builds what it needs of these")]
+#[path = "../support/daemons.rs"]
+mod daemons;
 mod in_terminal;
 #[path = "../support/login.rs"]
 mod login;
@@ -62,7 +65,8 @@ const THIS: &str = if cfg!(target_os = "macos") {
 };
 
 /// A host: a data folder and a home, the daemons of the data folder, and the service manager
-/// that keeps them. Its daemons are stopped and its folder removed when it's dropped.
+/// that keeps them. Its terminals are ended, its daemons stopped and its folder removed when it's
+/// dropped.
 struct Host {
     root: PathBuf,
     daemons: All,
@@ -216,6 +220,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
+        daemons::end_terminals(&self.daemons.terminals());
         self.manager.end_all();
         let _ = std::fs::remove_dir_all(&self.root);
     }

@@ -16,7 +16,7 @@ use crate::container::ContainerState;
 use crate::moves::{Moving, OfferedFile};
 
 /// One of the host's projects: a repository, by its main checkout.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Project {
     pub path: PathBuf,
     /// What it's known by on every host that holds it.
@@ -258,10 +258,11 @@ pub struct Loss {
 /// A terminal of the host's that runs in a worktree, which removing the worktree stops.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Terminal {
-    /// What it's called among its worktree's terminals.
-    pub name: String,
-    /// What its program is doing, as the terminal daemon tells, and what that came from: "prompt",
-    /// "command running".
+    /// What it's called: the title its program set, else what it runs
+    /// (`TerminalRecord::display_title`).
+    pub title: String,
+    /// What its program is doing, as the terminal daemon tells, and what that came from that the
+    /// status doesn't say: "output", "bell", or nothing.
     pub status: Status,
     pub reason: String,
     /// The harness whose CLI it runs as a chat, when it runs one.

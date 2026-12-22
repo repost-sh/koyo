@@ -31,7 +31,7 @@ pub use updating::{Updating, update};
 /// (`koyo_daemon::claim`): a client meets a gateway of its own build's or has it replaced
 /// (`koyo_gateway_control::OwnGateway`). Any change to what the gateway runs bumps it
 /// (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 33;
+pub const DAEMON_VERSION: u32 = 36;
 
 /// Who this device is, and where its gateway listens.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -227,8 +227,10 @@ mod tests {
     use gpui_kit::{Bounds, TestAppContext, point, px, size};
 
     use super::{framed, of};
-    use crate::model::NewPane;
-    use crate::test_support::{close_shown, draw, shell_on};
+    use koyo_term_control::Status;
+
+    use crate::model::Tab;
+    use crate::test_support::{close_shown, draw, shell_on, terminal_record};
 
     #[test]
     fn a_picture_is_of_the_top_of_a_tall_tab_and_the_middle_of_a_wide_one() {
@@ -243,11 +245,17 @@ mod tests {
     fn a_closed_tabs_picture_is_let_go_at_once_and_the_others_are_kept(cx: &mut TestAppContext) {
         let (window, shell, _) = shell_on("pictures-closed", cx);
         let mut keys = Vec::new();
-        for _ in 0..2 {
+        for at in 0..2 {
             let key = shell.update(cx, |shell, cx| {
                 let by = shell.win;
                 shell.shared.update(cx, |shared, cx| {
-                    shared.workspace.new_tab(by, NewPane::Terminal);
+                    let handle = format!("term_{at}");
+                    let path = shared.workspace.branch(by).unwrap().worktree.path.clone();
+                    let at_prompt = Status::Prompt;
+                    let record = terminal_record(&handle, path.to_str().unwrap(), at_prompt, "");
+                    shared.terminals.heard_of(&record);
+                    let terminal = crate::test_support::terminal_pane(&handle);
+                    shared.workspace.push_tab(by, Tab::Single(terminal));
                     cx.notify();
                     shared.shown_tab_key(by).unwrap()
                 })

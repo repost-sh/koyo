@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use futures::{Stream, StreamExt as _};
 use koyo_proto::app::v1 as pb;
+use koyo_rpc::call::Invalid;
 use koyo_rpc::{Caller, DoorChat, Origin};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -17,12 +18,13 @@ use tonic::service::Routes;
 use tonic::{Request, Response, Status};
 
 use super::{Answer, Call, Follow as Following, Heard, Shared};
+use crate::accounts::{AccountPick, PICK_ACCOUNT};
 use crate::convert::refusal;
 use crate::ops::app::AppStatus;
 use crate::ops::project::ProjectList;
 use crate::ops::settings::SettingsGet;
 use crate::ops::tab::TabList;
-use crate::rpc::{Follow, FollowLook, MAX_ANSWER, MAX_CALL, Rpc, request_id, session_named};
+use crate::rpc::{Follow, FollowAccounts, FollowLook, MAX_ANSWER, MAX_CALL, Rpc, request_id, session_named};
 use crate::{Introduction, Welcome};
 
 /// A server stream's messages.
@@ -78,6 +80,7 @@ crate::with_operations!(stood_in, [
     {
         type OpenSessionStream = Messages<pb::OpenSessionResponse>;
         type FollowAppStatusStream = Messages<pb::FollowAppStatusResponse>;
+        type FollowAccountsStream = Messages<pb::FollowAccountsResponse>;
 
         async fn open_session(
             &self,
@@ -91,6 +94,22 @@ crate::with_operations!(stood_in, [
             request: Request<pb::FollowAppStatusRequest>,
         ) -> Result<Response<Self::FollowAppStatusStream>, Status> {
             self.follow::<AppStatus>(request).await
+        }
+
+        async fn follow_accounts(
+            &self,
+            request: Request<pb::FollowAccountsRequest>,
+        ) -> Result<Response<Self::FollowAccountsStream>, Status> {
+            self.follow::<FollowAccounts>(request).await
+        }
+
+        async fn pick_account(
+            &self,
+            request: Request<pb::PickAccountRequest>,
+        ) -> Result<Response<pb::PickAccountResponse>, Status> {
+            self.asked(PICK_ACCOUNT, request, AccountPick::try_from)
+                .await
+                .map(|()| Response::new(pb::PickAccountResponse {}))
         }
     }
     {
@@ -176,26 +195,36 @@ impl Served {
 
     /// A call of `Op`, answered as the test says.
     async fn call<Op: Rpc>(&self, request: Request<Op::Request>) -> Result<Response<Op::Response>, Status> {
+        let output = self.asked(Op::NAME, request, Op::input).await?;
+        Ok(Response::new(Op::response(output)))
+    }
+
+    /// What the test answers `operation`, asked what `input` reads of `request`.
+    async fn asked<R, I: Serialize, T: DeserializeOwned + Send + 'static>(
+        &self,
+        operation: &'static str,
+        request: Request<R>,
+        input: impl FnOnce(R) -> Result<I, Invalid>,
+    ) -> Result<T, Status> {
         let caller = self.session(&request)?;
         let request_id = request_id(&request)?.map(|id| id.as_str().to_owned());
         let chat = DoorChat::named(request.metadata());
         let call = Call {
-            operation: Op::NAME,
-            input: json(&Op::input(request.into_inner())?)?,
+            operation,
+            input: json(&input(request.into_inner())?)?,
             request_id,
             caller,
             chat,
         };
         let _ = self.shared.told.send(Heard::Call(call.clone()));
         let answer = Arc::clone(&self.shared.answer);
-        let output = tokio::task::spawn_blocking(move || read::<Op::Output>(&answer, &call))
+        tokio::task::spawn_blocking(move || read::<T>(&answer, &call))
             .await
-            .map_err(|error| Status::internal(format!("the stand-in's answer: {error}")))??;
-        Ok(Response::new(Op::response(output)))
+            .map_err(|error| Status::internal(format!("the stand-in's answer: {error}")))?
     }
 
     /// A follow of `F`: its state now, read as a call of what it follows would be, then each the
-    /// test has it send ([`super::StandIn::push`]).
+    /// test has it send ([`super::StandIn::push`]), none missed between the two.
     async fn follow<F: Follow>(
         &self,
         request: Request<F::FollowRequest>,
@@ -205,16 +234,16 @@ impl Served {
         let input = json(&F::follow_input(request.into_inner())?)?;
         let (sender, states) = unbounded();
         let mut next = state::<F>(sender, input, (caller, chat));
-        let answer = Arc::clone(&self.shared.answer);
-        let next = tokio::task::spawn_blocking(move || next(&answer).then_some(next))
-            .await
-            .map_err(|error| Status::internal(format!("the stand-in's state: {error}")))?;
-        if let Some(next) = next {
-            self.shared.follows.lock().push(Following {
-                operation: F::FOLLOWS,
-                next: Box::new(next),
-            });
-        }
+        let shared = Arc::clone(&self.shared);
+        tokio::task::spawn_blocking(move || {
+            let mut follows = shared.follows.lock();
+            if next(&shared.answer) {
+                follows.push(Following {
+                    operation: F::FOLLOWS,
+                    next: Box::new(next),
+                });
+            }
+        }).await.map_err(|error| Status::internal(format!("the stand-in's state: {error}")))?;
         let _ = self.shared.told.send(Heard::Follow(F::FOLLOWS));
         let states: Messages<_> = Box::pin(states);
         Ok(Response::new(states))

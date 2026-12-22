@@ -6,8 +6,7 @@
 
 use std::path::Path;
 
-use koyo_term_control::{
-    Naming, OpenRequest, Place, Program, Selector,
+use koyo_term_control::{OpenRequest, Place, Program, Selector,
 };
 
 use super::drive::{act, wait_until};
@@ -46,7 +45,6 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     let program = ["/bin/sh", "-c", "echo serving; sleep 60"].map(str::to_owned);
     let open = OpenRequest::new(
         Place::worktree(Selector::Path(gone.clone())),
-        Naming::Exactly("server".into()),
         Program::argv(program.to_vec()),
     );
     let own = client.ok_or("the app has no terminal client")?;
@@ -92,7 +90,7 @@ pub(super) fn delete(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
     wait_until(drawn, "the worktree gone with its terminal", |drawn| {
         Ok(!gone.exists() && !has_terminals(drawn, &gone))
     })?;
-    let listed = (own.client.connection_now()).and_then(|session| session.list_terminals(None, &[]));
+    let listed = (own.client.connection_now()).and_then(|session| session.list_terminals(None));
     let Ok(terminals) = listed else {
         return Err("the daemon didn't list its terminals".into());
     };

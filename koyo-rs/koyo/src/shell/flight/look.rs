@@ -164,9 +164,8 @@ fn chip(name: SharedString, shape: Shape, p: Palette) -> AnyElement {
         .into_any_element()
 }
 
-/// What a card and a chip are on, as `shape` has it: the app's cards' colour, solid, as what
-/// floats over the desktop has no blurred glass under it for their tint to read on
-/// (`Palette::floating`), rounded and edged as they are, with a deep shadow.
+/// What a card and a chip are on, as `shape` has it: the app's cards' colour (`Palette::card`),
+/// rounded and edged as they are, with a deep shadow.
 fn framed(shape: Shape, p: Palette) -> gpui_kit::Div {
     div()
         .w(shape.size.width)
@@ -174,7 +173,7 @@ fn framed(shape: Shape, p: Palette) -> gpui_kit::Div {
         .rounded(px(shape.corners))
         .border_1()
         .border_color(p.hairline)
-        .bg(p.floating())
+        .bg(p.card)
         .shadow_2xl()
         .overflow_hidden()
         .text_sm()
@@ -183,8 +182,7 @@ fn framed(shape: Shape, p: Palette) -> gpui_kit::Div {
 
 /// A window's picture as `shape` has it, the window `full` large: scaled whole by the shape's
 /// width from its top, its foot cut where the shape is less high than that, its traffic lights
-/// over it as large; on the cards' colour, solid, where the window's glass would show the
-/// desktop through unblurred.
+/// over it as large; on the cards' colour.
 fn window(
     picture: CFRetained<CVPixelBuffer>,
     full: Size<Pixels>,
@@ -221,7 +219,7 @@ fn window(
         .h(shape.size.height)
         .relative()
         .rounded(px(shape.corners))
-        .bg(p.floating())
+        .bg(p.card)
         .shadow_2xl()
         .overflow_hidden()
         .child(picture)

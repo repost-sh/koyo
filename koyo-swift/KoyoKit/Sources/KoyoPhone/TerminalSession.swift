@@ -52,10 +52,10 @@ package final class TerminalSession {
     /// is taken in the order they were asked.
     @ObservationIgnored private var last: Task<Void, Never>?
 
-    /// Live terminal name from `phone.terminalLists`, read lazily (e.g. for accessibility) so views
-    /// do not observe host-wide terminal list updates.
+    /// What the terminal is called as the home lists it, read lazily (e.g. for accessibility) so
+    /// views do not observe host-wide terminal list updates.
     package var liveName: String? {
-        phone.terminalLists[key.host]?.first { $0.record.handle == key.terminal }?.record.name
+        phone.listedTerminal(key)?.title
     }
 
     /// The terminal `terminal` on `host`, showing `frame`, the last screen it showed on this

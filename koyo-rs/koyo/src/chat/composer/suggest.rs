@@ -115,10 +115,11 @@ fn popover(p: Palette) -> Stateful<Div> {
         .flex_col()
         .gap_1()
         .p_2()
+        .rounded(px(14.))
         .occlude()
         .text_color(p.text)
         .capture_any_mouse_down(|_, window, _| window.prevent_default());
-    theme::frosted::card(popover, px(14.), p)
+    theme::card::floating(popover, p)
 }
 
 impl ChatComposer {

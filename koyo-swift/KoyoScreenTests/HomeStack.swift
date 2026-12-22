@@ -12,7 +12,7 @@ struct HomeStack: View {
     var body: some View {
         @Bindable var navigator = navigator
         NavigationStack(path: $navigator.stack) {
-            HomeList(status: status, failures: [:]) { _, _ in }
+            HomeList(status: status, screenWidth: width, failures: [:]) { _, _ in }
                 .navigationDestination(for: Route.self) { route in
                     SessionScreen(
                         route: route,

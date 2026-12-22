@@ -7,12 +7,12 @@ use gpui_kit::{App, Context, Entity, PromptLevel, WeakEntity, Window};
 
 use super::{Shared, Shell, leaving};
 use crate::browser::{BrowserView, Dock};
-use crate::model::{ClosedFrom, ClosedPane, ClosedTab, Pane, Spot, Tab, Win};
+use crate::model::{ClosedFrom, ClosedPane, ClosedTab, Pane, Spot, Tab, TermRef, Win};
 
 /// What closing panes needs agreed first, and what it loses.
 pub(crate) struct ToAsk {
     /// Their terminals, which end.
-    terminals: Vec<u64>,
+    terminals: Vec<TermRef>,
     /// The titles of their chats at work, which stop.
     chats: Vec<String>,
     /// Their pages, as Chrome asks a window's (`leaving.rs`).
@@ -25,6 +25,11 @@ impl ToAsk {
     /// The titles of the chats at work closing stops.
     pub(crate) fn chats(&self) -> &[String] {
         &self.chats
+    }
+
+    /// The terminals the person's closing ends.
+    pub(crate) fn terminals(&self) -> &[TermRef] {
+        &self.terminals
     }
 }
 
@@ -170,7 +175,11 @@ impl Shared {
     pub(crate) fn to_ask(&self, by: Win, panes: &[&Pane], window: &Window, cx: &App) -> ToAsk {
         let typing = self.pane_with_keyboard(by, window, cx);
         ToAsk {
-            terminals: panes.iter().filter_map(|pane| pane.shell()).collect(),
+            terminals: panes
+                .iter()
+                .flat_map(|pane| pane.shells())
+                .cloned()
+                .collect(),
             chats: self.chats_closing_stops(panes, cx),
             pages: leaving::pages(panes.iter().copied(), cx),
             typing: typing.is_some_and(|typing| panes.iter().any(|pane| pane.id == typing)),

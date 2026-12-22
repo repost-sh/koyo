@@ -4,7 +4,9 @@
 use std::time::{Duration, Instant};
 
 use koyo_desk_wire::Point;
-use koyo_desk_wire::link::{Act, Answer, Ask, Close, Refusal, RefusalCode, RequestId, Window};
+use koyo_desk_wire::link::{
+    Act, Answer, Ask, Close, Recording, Refusal, RefusalCode, RequestId, Window,
+};
 
 use crate::apps;
 use crate::ax::Done;
@@ -78,12 +80,8 @@ impl Host {
         window: Option<u32>,
         scale: u8,
     ) -> Option<Result<Answer, Refusal>> {
-        if !self.grants.screen_recording {
-            return Some(Err(Refusal::new(
-                RefusalCode::NotPermitted,
-                "Screen Recording isn't granted to the agent desktop's host: the person grants \
-                 it in Settings → Agent desktop",
-            )));
+        if let Some(refusal) = not_recording(self.grants.screen_recording) {
+            return Some(Err(refusal));
         }
         self.list();
         let Some(bounds) = self.desktop.as_ref().map(|desktop| desktop.display) else {
@@ -215,4 +213,26 @@ impl Host {
 pub fn no_window(id: u32) -> Refusal {
     let message = format!("no window {id} on the agent desktop: desktop_windows lists them");
     Refusal::new(RefusalCode::NotFound, message)
+}
+
+/// Why nothing can be captured while the Screen Recording grant stands as `recording`, if so.
+fn not_recording(recording: Recording) -> Option<Refusal> {
+    match recording {
+        Recording::Given => None,
+        Recording::Missing => Some(Refusal::new(
+            RefusalCode::NotPermitted,
+            "Screen Recording isn't granted to the agent desktop's host: the person grants it in \
+             Settings → Agent desktop",
+        )),
+        Recording::Refused => Some(recording_refused()),
+    }
+}
+
+/// Why nothing can be captured once macOS refused a capture, whatever it says of the grant.
+pub fn recording_refused() -> Refusal {
+    Refusal::new(
+        RefusalCode::NotPermitted,
+        "macOS refuses the agent desktop's host Screen Recording, though it's switched on: the \
+         person switches it off and on again from Settings → Agent desktop",
+    )
 }

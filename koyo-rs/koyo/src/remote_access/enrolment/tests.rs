@@ -296,11 +296,7 @@ fn an_enrolment_whose_command_ended_says_nothing_of_waiting() {
 }
 
 #[test]
-fn an_enrolments_terminal_has_a_name_its_daemon_takes_whatever_the_host_is_called() {
+fn an_enrolments_terminal_is_of_no_worktree() {
     let request = terminal(Program::Shell, "/Users/ana".into());
-    let Naming::After(name) = &request.name else {
-        panic!("an enrolment's terminal is named after what it runs: {:?}", request.name);
-    };
-    assert!(koyo_term_control::terminal::is_terminal_name(name), "{name}");
     assert!(matches!(request.place, Place::NoWorktree { .. }));
 }

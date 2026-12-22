@@ -23,13 +23,13 @@ use crate::test_support::{repo, terminal_record};
 fn an_agent_in_a_koyo_terminal_is_welcomed_without_asking(cx: &mut TestAppContext) {
     let root = repo("control-hello-terminal", &[("README.md", "hi\n")]);
     let _rig = controlled("control-hello-terminal", &[&root], cx);
-    let record = terminal_record("term_1", &root.to_string_lossy(), Status::Idle, "");
+    let record = terminal_record("term_1", &root.to_string_lossy(), Status::Prompt, "");
     cx.update(|cx| Control::get_mut(cx).test_terminals.push(record));
     let welcome = hello(&terminal("term_1"), cx).unwrap();
     assert_eq!(welcome.grant, Scope::AGENT.to_vec());
     assert!(!cx.has_pending_prompt(), "nobody was asked");
     let refused = hello(&terminal("term_gone"), cx).unwrap_err();
-    assert_eq!(refused.code, ErrorCode::TerminalNotFound);
+    assert_eq!(refused.code, ErrorCode::NotFound);
 }
 
 #[gpui_kit::test]
@@ -69,7 +69,7 @@ fn a_chats_agent_is_welcomed_without_asking_once_the_window_knows_the_chat(
     let agent = welcome.caller;
     assert_eq!(agent.key(), "chat:019a");
     assert_eq!(agent.label(), "claude-code (in chat 019a)");
-    call(&agent, "layout_set", json!({ "sidebar": false }), cx).unwrap();
+    call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
     assert_eq!(
         activity(cx)[0].client,
         Logged::Chat("019a".into()),
@@ -95,8 +95,8 @@ fn an_agent_in_a_chats_own_cli_is_a_chats_agent_under_the_koyo_tools_switch(
     let root = repo("control-hello-cli-chat", &[("README.md", "hi\n")]);
     let _rig = controlled("control-hello-cli-chat", &[&root], cx);
     let path = root.to_string_lossy();
-    let shell = terminal_record("term_shell", &path, Status::Idle, "");
-    let mut chat = terminal_record("term_chat", &path, Status::Idle, "");
+    let shell = terminal_record("term_shell", &path, Status::Prompt, "");
+    let mut chat = terminal_record("term_chat", &path, Status::Prompt, "");
     chat.chat = Some(CliChat {
         provider: "claude".into(),
         id: "0192".into(),

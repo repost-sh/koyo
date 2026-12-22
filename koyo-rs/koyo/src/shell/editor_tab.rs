@@ -1,9 +1,9 @@
 //! The Editor's pane on a checkout, one at most (`crate::editor`), and what the shell shows in
 //! it: ⌘⇧E shows the Editor as it is, and View › Changes what changed, in its Source Control.
-//! Asked for by the person in a chat or a terminal, by a button in its header, a link in it or
-//! a key, the Editor is beside that pane, at its right in its tab; asked for anywhere else it's
-//! in a tab of its own, and an agent's tool names where its tab is: each a [`Place`]
-//! (`one_tab`).
+//! Asked for by the person in a chat or a terminal, by a link in it or a key, the Editor is
+//! beside that pane, at its right in its tab; asked for anywhere else, or from a chat details
+//! card's changes row, it's in a tab of its own, and an agent's tool names where its tab is:
+//! each a [`Place`] (`one_tab`).
 
 use gpui_kit::{
     App, AppContext as _, Context, Div, Entity, Focusable as _, InteractiveElement as _, Task,
@@ -16,28 +16,32 @@ use crate::browser::profiles::By;
 use koyo_workspace_control::ClientError;
 
 use crate::browser::{EditorEvent, EditorView, Opened};
-use crate::editor::{Show, ShowChanges, ShowEditor};
+use crate::editor::{Show, ShowChanges, ShowChangesInTab, ShowEditor};
 use crate::model::{Content, Pane, PaneKind, Tab, Win};
 
-/// Whether the Editor the person asks for in `pane` opens beside it: a chat's or a terminal's
-/// pane, whose header has the Editor's buttons (`editor_buttons`).
+/// Whether the Editor the person asks for in `pane` opens beside it: a chat's, a terminal's or
+/// a terminal group's pane.
 pub(super) fn opens_beside(pane: &Pane) -> bool {
     matches!(
         pane.content,
-        Content::Chat(_) | Content::CliChat(_) | Content::Terminal(_)
+        Content::Chat(_) | Content::CliChat(_) | Content::Terminal(_) | Content::TerminalGroup(_)
     )
 }
 
 impl Shell {
     /// What the window does with the Editor's actions wherever the keyboard is: ⌘⇧E shows the
-    /// selected checkout's Editor, and View › Changes has it show what changed; either way it
-    /// takes the keyboard.
+    /// selected checkout's Editor, and View › Changes has it show what changed, where the person
+    /// asks for it; a chat details card's changes row has it show what changed in a tab of its
+    /// own. Either way it takes the keyboard.
     pub(super) fn handle_editor(root: Div, cx: &mut Context<Self>) -> Div {
         root.on_action(cx.listener(|this, _: &ShowEditor, window, cx| {
             this.show_editor(window, cx);
         }))
         .on_action(cx.listener(|this, _: &ShowChanges, window, cx| {
             this.edit(Show::Changes, true, window, cx);
+        }))
+        .on_action(cx.listener(|this, _: &ShowChangesInTab, window, cx| {
+            this.edit_at(Some(Show::Changes), Place::Shown, true, window, cx);
         }))
     }
 

@@ -15,12 +15,16 @@ pub enum ProgramReach {
 }
 
 impl Program {
-    /// Where it runs: a shell, a command line or a program runs in its terminal's place,
-    /// through `koyo container exec` in a container; a chat's CLI, `koyo cli-chat run`, runs on
-    /// the host, which starts the CLI in the container itself.
+    /// Where it runs: a shell, a command line, typed or not, a program or a process runs in its
+    /// terminal's place, through `koyo container exec` in a container; a chat's CLI, `koyo
+    /// cli-chat run`, runs on the host, which starts the CLI in the container itself.
     pub fn reach(&self) -> ProgramReach {
         match self {
-            Program::Shell | Program::Line(_) | Program::Argv { .. } => ProgramReach::Place,
+            Program::Shell
+            | Program::Line(_)
+            | Program::Typed(_)
+            | Program::Argv { .. }
+            | Program::Process { .. } => ProgramReach::Place,
             Program::Chat(_) => ProgramReach::Host,
         }
     }

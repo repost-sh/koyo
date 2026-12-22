@@ -222,7 +222,7 @@ fn a_repeat_with_the_same_request_id_answers_the_first_result(cx: &mut TestAppCo
 }
 
 /// Has `caller` follow `F` as `asked` asks, its slot.
-fn follow<F: Followed>(caller: &Caller, asked: F::Asked, cx: &mut TestAppContext) -> Told<F::Message> {
+pub(super) fn follow<F: Followed>(caller: &Caller, asked: F::Asked, cx: &mut TestAppContext) -> Told<F::Message> {
     let (followed, reply) = slot();
     let asking = Asking::<F> {
         caller: caller.clone(),

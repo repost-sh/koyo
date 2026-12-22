@@ -113,10 +113,7 @@ pub fn app_success(Answered { mut output, summary }: Answered) -> CallToolResult
 
 /// The daemon's refusal as a result.
 pub fn terminal_failure(error: &ProtocolError) -> CallToolResult {
-    refused(
-        serde_json::to_value(error).unwrap_or_default(),
-        &error.message,
-    )
+    refused(error.value(), &error.message)
 }
 
 /// Why an app call failed, as a result.
@@ -173,6 +170,35 @@ mod tests {
             .collect();
         reads.sort_unstable();
         assert_eq!(allowed, reads);
+    }
+
+    /// A terminal's refusal and the app's come from one server, so they go by one set of codes:
+    /// every one a terminal tool answers is the app's too, or a client's own `app_not_running`,
+    /// but `exited`, which only a terminal can be.
+    #[test]
+    fn the_terminals_refusals_go_by_the_apps_codes() {
+        use koyo_term_control::ErrorCode as Terminals;
+        for code in [
+            Terminals::WorktreeRequired,
+            Terminals::WorktreeNotFound,
+            Terminals::AmbiguousWorktree,
+            Terminals::TerminalNotFound,
+            Terminals::PersonHasControl,
+            Terminals::ControlRequired,
+            Terminals::Timeout,
+            Terminals::InvalidArgument,
+            Terminals::ScopeDenied,
+            Terminals::RequestConflict,
+            Terminals::AppNotRunning,
+            Terminals::Unsupported,
+            Terminals::Internal,
+        ] {
+            let word = code.word();
+            let apps = koyo_app_api::ErrorCode::ALL
+                .iter()
+                .any(|app| app.id() == word);
+            assert!(apps || word == koyo_app_api::APP_NOT_RUNNING, "{word}");
+        }
     }
 
     /// `output`, of the operation `Op`, as the app answers it, with its summary.

@@ -142,7 +142,7 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     let shell = drawn.shell.clone();
     let known = drawn.cx.read(|cx| {
         let chats = shell.read(cx).shared.read(cx).chats().read(cx);
-        chats.provider_status(OPENCODE, cx).is_some()
+        (chats.providers().read(cx).iter()).any(|status| status.provider == OPENCODE)
     });
     said.push(format!("before ⌘T, the host had said how OpenCode stands: {known}"));
     drawn.cx.simulate_keystrokes(drawn.window, "cmd-t");
@@ -152,8 +152,8 @@ fn launcher_on_opencode(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<Any
     drawn.until(HOST, |drawn| {
         let runs = |cx: &gpui_kit::App| {
             let chats = shell.read(cx).shared.read(cx).chats().read(cx);
-            let status = chats.provider_status(OPENCODE, cx);
-            status.is_some_and(|status| status.cli.is_some())
+            let mut statuses = chats.providers().read(cx).iter();
+            statuses.any(|status| status.provider == OPENCODE && status.cli.is_some())
         };
         Ok(drawn.cx.read(runs))
     }).map_err(|error| format!("waiting for the host to say OpenCode runs chats: {error}"))?;
@@ -191,9 +191,10 @@ fn cli_chat(drawn: &mut Drawn) -> Result<CliChatPane> {
 /// The view of the terminal that draws `chat`, once it's made.
 fn view(drawn: &mut Drawn, chat: &CliChatPane) -> Result<Entity<TerminalView>> {
     let shell = drawn.shell.clone();
+    let terminal = chat.terminal.as_ref().ok_or("the chat's terminal isn't open")?;
     (drawn
         .cx
-        .read(|cx| shell.read(cx).shared.read(cx).terminals.view(chat.terminal)))
+        .read(|cx| shell.read(cx).shared.read(cx).terminals.view(terminal)))
     .ok_or_else(|| "the chat's terminal isn't drawn".into())
 }
 

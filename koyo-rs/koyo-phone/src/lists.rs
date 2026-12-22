@@ -1,83 +1,57 @@
-//! The lists a phone shows, followed once asked for (`docs/remote.md` D13, one shared list per
-//! host): the pool's projects as one list (`projects`), each followed host's with the worktrees of
-//! every one, as the workspace service says a project was added or removed or a project's worktrees
-//! changed; a host's threads, watched as the agent host says each one changed or went; and its
-//! terminals (`terminals`). Each is handed on whole
-//! as it changes (`Update::Projects`, `Update::Threads`, `Update::Terminals`), and asked for again
-//! when the host's connection, which carried it, is back, so a list on screen is what its hosts
-//! list now. A host that can't be reached keeps what it listed last; one removed takes it along.
+//! The lists the home is made of, followed once asked for (`docs/remote.md` D13, one shared list
+//! per host): each followed host's projects with the worktrees of every one (`projects`), as the
+//! workspace service says a project was added or removed or a project's worktrees changed; a
+//! host's threads, watched as the agent host says each one changed or went; and its terminals
+//! (`terminals`). Each is what its host said last: one that can't be reached keeps what it listed
+//! last, and one removed takes it along; each a revision that moves as it changes (`answered`),
+//! which the home takes it by (`home`). Each is asked for by its keeper (`follows`), again as its
+//! service comes back or its host's connection is up again.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
-use crossbeam_channel::{Receiver, Sender, bounded, select};
 use koyo_chat_api::ids::ThreadId;
 use koyo_chat_api::model::ThreadSummary;
 use koyo_pool_api::DeviceId;
-use koyo_workspace_api::{self as workspace, Followed, Project, WorktreeId};
+use koyo_workspace_api::{self as workspace, Project, WorktreeId};
 use parking_lot::Mutex;
 
+use crate::answered::Answered;
 use crate::error::PhoneError;
-use crate::host::LONGEST_WAIT;
+use crate::follows;
+use crate::home::Part;
 use crate::projects::Held;
+use crate::projects::list::OneList;
 use crate::services::Services;
 use crate::shared::Shared;
-use crate::update::{ListedThread, Update};
-use crate::{chats, follows};
+use crate::update::ListedThread;
 
 pub mod terminals;
 
-/// A host's retry cancellation pair: dropping its sender disconnects every cloned receiver.
-type WakeChannel = (Sender<()>, Receiver<()>);
 
 /// What's followed of each host.
 #[derive(Default)]
 pub struct Lists {
     /// What each host whose projects are followed last listed of them.
     projects: Mutex<Held>,
-    /// The hosts whose threads are watched, each with its list as last told.
-    threads: Mutex<HashMap<DeviceId, Vec<ListedThread>>>,
+    /// Each host's threads, as last told, once they were.
+    threads: Mutex<Answered<Vec<Arc<ListedThread>>>>,
     /// What each host last said of its terminals.
     terminals: terminals::Terminals,
-    /// Per-host cancellation channel for in-flight workspace/chat retry loops, dropped on resume
-    /// or host removal so superseded loops exit immediately.
-    wakes: Mutex<HashMap<DeviceId, WakeChannel>>,
-}
-
-impl Lists {
-    /// Returns the cancellation receiver for `host`, closed when `host` reconnects or is forgotten.
-    fn watch_wake(&self, host: DeviceId) -> Receiver<()> {
-        self.wakes
-            .lock()
-            .entry(host)
-            .or_insert_with(|| bounded(0))
-            .1
-            .clone()
-    }
-
-    /// Cancels every retry loop waiting on `host` by dropping its sender.
-    fn wake(&self, host: &DeviceId) {
-        self.wakes.lock().remove(host);
-    }
 }
 
 /// Forgets what's followed of `host`: it was removed, and its projects leave the list.
 pub fn forget(shared: &Shared, host: &DeviceId) {
     shared.lists.threads.lock().remove(host);
     shared.lists.terminals.forget(host);
-    let mut projects = shared.lists.projects.lock();
-    if projects.forget(host) {
-        shared.feed.update(Update::Projects(projects.list()));
+    if shared.lists.projects.lock().forget(host) {
+        shared.feed.changed();
     }
-    drop(projects);
-    shared.lists.wake(host);
 }
 
-/// Follows `host`'s projects and the worktrees of each from now on, and hands the pool's list on
-/// as each is taken in. What `host` says unasked meanwhile is taken in too, and beats what its
-/// calls answer (`projects`).
+/// Asks for `host`'s projects and the worktrees of each, followed from now on, and makes the home
+/// again as each is taken in. What `host` says unasked meanwhile is taken in too, and beats what its calls
+/// answer (`projects`).
 pub fn projects(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
     let asked = shared.lists.projects.lock().follow(host);
@@ -89,49 +63,21 @@ pub fn projects(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> 
     let asked_worktrees = {
         let mut held = shared.lists.projects.lock();
         held.answered(host, projects, asked);
-        shared.feed.update(Update::Projects(held.list()));
+        shared.feed.changed();
         held.asked()
     };
     follow_worktrees(shared, host, &services, folders, asked_worktrees)
 }
 
-/// Follows `host`'s projects and the worktrees of each from now on, as [`projects`] does, unless
-/// they're followed already: every change to them then comes as it is.
-pub fn follow(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
-    if shared.lists.projects.lock().follows(&host) {
-        return Ok(());
-    }
-    projects(shared, host)
-}
-
-/// Follows `host`'s projects again and hands the list on, retrying with backoff while `host`'s
-/// connection is up if the workspace daemon is restarting. Stops once all projects and worktrees
-/// are followed, `host` disconnects (handled by [`resume`]), `host` is forgotten, or the phone
-/// stops.
-pub fn relist_projects(shared: &Arc<Shared>, host: DeviceId) {
-    retry_while_connected(shared, host, || {
-        if !shared.lists.projects.lock().follows(&host) {
-            return true;
-        }
-        match projects(shared, host) {
-            Ok(()) => true,
-            Err(error) => {
-                log::debug!("couldn't follow {host}'s projects again: {error}");
-                false
-            }
-        }
-    });
-}
-
-/// `host` lists `projects` now, one added or removed there: the list is handed on, and again
-/// once each new one's worktrees are followed.
+/// `host` lists `projects` now, one added or removed there: the home is made again, and again
+/// once each new one's worktrees are followed, all of them asked for again where one's can't be.
 pub fn projects_changed(shared: &Arc<Shared>, host: DeviceId, projects: Vec<Project>) {
     let (new, asked) = {
         let mut held = shared.lists.projects.lock();
         let Some(new) = held.told(host, projects) else {
             return;
         };
-        shared.feed.update(Update::Projects(held.list()));
+        shared.feed.changed();
         (new, held.asked())
     };
     if new.is_empty() {
@@ -141,7 +87,7 @@ pub fn projects_changed(shared: &Arc<Shared>, host: DeviceId, projects: Vec<Proj
         return;
     };
     if follow_worktrees(shared, host, &services, new, asked).is_err() {
-        relist_projects(shared, host);
+        follows::wake_part(shared, host, Part::Projects);
     }
 }
 
@@ -155,12 +101,6 @@ pub fn worktree(
     shared.lists.projects.lock().worktree(host, project, id).cloned()
 }
 
-/// The hosts that hold the project of the worktree `id` among their projects, in the order of
-/// their keys, as the hosts followed listed them.
-pub fn holders(shared: &Shared, id: &WorktreeId) -> Vec<DeviceId> {
-    shared.lists.projects.lock().holders(id)
-}
-
 /// The id of the worktree at `path` on `host`, as last listed.
 pub fn worktree_id(shared: &Shared, host: DeviceId, path: &Path) -> Option<WorktreeId> {
     shared.lists.projects.lock().worktree_id(host, path)
@@ -171,12 +111,30 @@ pub fn project_of(shared: &Shared, host: DeviceId, id: &WorktreeId) -> Option<Pa
     shared.lists.projects.lock().project_of(host, id)
 }
 
-/// A project of `host`'s has other worktrees now, as `followed` says: the list is handed on.
-pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: Followed) {
-    let mut held = shared.lists.projects.lock();
-    if held.told_worktrees(host, followed.project, followed.listing.worktrees) {
-        shared.feed.update(Update::Projects(held.list()));
+/// A project of `host`'s has other worktrees now, as `followed` says: the home is made again.
+pub fn worktrees_changed(shared: &Shared, host: DeviceId, followed: workspace::Followed) {
+    let told = (shared.lists.projects.lock()).told_worktrees(
+        host,
+        followed.project,
+        followed.listing.worktrees,
+    );
+    if told {
+        shared.feed.changed();
     }
+}
+
+/// Numbers every listing of projects taken in from now on after `kept`, the newest the home kept
+/// from a run before this one.
+pub fn number_from(shared: &Shared, kept: u64) {
+    shared.lists.projects.lock().number_from(kept);
+}
+
+/// Takes what `host` lists of its projects now into `taken`, the home's, once it listed them:
+/// whether that changed it.
+pub fn take_projects(shared: &Shared, host: DeviceId, taken: &mut OneList) -> bool {
+    let held = shared.lists.projects.lock();
+    held.listing(&host)
+        .is_some_and(|listed| taken.take(host, listed))
 }
 
 /// Follows the worktrees of each of `projects` on `host` concurrently on its one connection,
@@ -223,118 +181,114 @@ fn follow_worktrees(
             changed |= held.listed(host, project, worktrees, asked);
         }
         if changed {
-            shared.feed.update(Update::Projects(held.list()));
+            shared.feed.changed();
         }
     }
     first_error.map_or(Ok(()), Err)
 }
 
-/// `host`'s threads, watched from now on.
-pub fn threads(shared: &Arc<Shared>, host: DeviceId) -> Result<Vec<ListedThread>, PhoneError> {
+/// Asks for `host`'s threads, watched from now on, and makes the home again.
+pub fn threads(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
     let threads = shared.answer(host, services.chats.follow_threads())?;
-    let threads: Vec<ListedThread> = threads.into_iter().map(Into::into).collect();
-    shared.lists.threads.lock().insert(host, threads.clone());
-    Ok(threads)
+    let threads = threads.into_iter().map(|summary| Arc::new(summary.into())).collect();
+    if shared.lists.threads.lock().set(host, threads) {
+        shared.feed.changed();
+    }
+    Ok(())
 }
 
-/// Changes the list of `host`'s threads as `change` does, and hands it on, if it's watched.
-fn change_threads(shared: &Shared, host: DeviceId, change: impl FnOnce(&mut Vec<ListedThread>)) {
-    let mut watched = shared.lists.threads.lock();
-    if let Some(threads) = watched.get_mut(&host) {
-        change(threads);
-        let threads = threads.clone();
-        shared.feed.update(Update::Threads { host, threads });
+/// Takes `host`'s threads as last told into `taken`, the home's, where they changed since: whether
+/// they did.
+pub fn take_threads(
+    shared: &Shared,
+    host: DeviceId,
+    taken: &mut Answered<Vec<Arc<ListedThread>>>,
+) -> bool {
+    taken.take(&shared.lists.threads.lock(), host)
+}
+
+/// Changes the list of `host`'s threads as `change` does, which says whether it changed it, and
+/// makes the home again when it did, if it's watched.
+fn change_threads(
+    shared: &Shared,
+    host: DeviceId,
+    change: impl FnOnce(&mut Vec<Arc<ListedThread>>) -> bool,
+) {
+    if shared.lists.threads.lock().change(&host, change) {
+        shared.feed.changed();
     }
 }
 
 /// A thread of `host`'s changed, as `summary` says.
 pub fn summary(shared: &Shared, host: DeviceId, summary: ThreadSummary) {
+    let told = Arc::new(ListedThread::from(summary));
     change_threads(shared, host, |threads| {
-        match threads.iter_mut().find(|listed| listed.summary.id == summary.id) {
-            Some(listed) => *listed = summary.into(),
-            None => threads.insert(0, summary.into()),
+        match threads.iter_mut().find(|listed| listed.summary.id == told.summary.id) {
+            Some(listed) if *listed == told => return false,
+            Some(listed) => *listed = told,
+            None => threads.insert(0, told),
         }
+        true
     });
 }
 
 /// A thread of `host`'s is no more.
 pub fn removed(shared: &Shared, host: DeviceId, thread: &ThreadId) {
     change_threads(shared, host, |threads| {
+        let before = threads.len();
         threads.retain(|listed| listed.summary.id != *thread);
+        threads.len() != before
     });
 }
 
 /// The person has seen `thread` on `host`, so what it says it has new isn't.
 pub fn seen(shared: &Shared, host: DeviceId, thread: &ThreadId) {
     change_threads(shared, host, |threads| {
-        if let Some(listed) = threads.iter_mut().find(|listed| listed.summary.id == *thread) {
-            let summary = ThreadSummary {
-                unread: false,
-                ..listed.summary.clone()
-            };
-            *listed = summary.into();
-        }
+        let unseen = |listed: &&mut Arc<ListedThread>| {
+            listed.summary.id == *thread && listed.summary.unread
+        };
+        let Some(listed) = threads.iter_mut().find(unseen) else {
+            return false;
+        };
+        let summary = ThreadSummary {
+            unread: false,
+            ..listed.summary.clone()
+        };
+        *listed = Arc::new(summary.into());
+        true
     });
 }
 
-/// Watches `host`'s threads again and hands them on, if they were watched; returns `true` when
-/// threads are up to date or weren't watched, `false` when the host failed to answer.
-pub fn rewatch_threads(shared: &Arc<Shared>, host: DeviceId) -> bool {
-    if !shared.lists.threads.lock().contains_key(&host) {
-        return true;
-    }
-    match threads(shared, host) {
-        Ok(threads) => {
-            shared.feed.update(Update::Threads { host, threads });
-            true
-        }
-        Err(error) => {
-            log::debug!("couldn't watch {host}'s threads again: {error}");
-            false
-        }
-    }
-}
 
-/// Retries `attempt` with exponential backoff while `host`'s connection is up, stopping once
-/// `attempt` returns `true`, `host` disconnects or reconnects (in which case [`resume`] owns
-/// recovery), `host` is forgotten, or the phone stops.
-pub fn retry_while_connected(shared: &Shared, host: DeviceId, mut attempt: impl FnMut() -> bool) {
-    let wake = shared.lists.watch_wake(host);
-    let mut wait = shared.config.heartbeat.min(Duration::from_secs(1));
-    let max_wait = shared.config.heartbeat * LONGEST_WAIT;
-    while !shared.is_stopped() && shared.connections.is_up(&host) {
-        if attempt() {
-            return;
-        }
-        if !shared.connections.is_up(&host) {
-            return;
-        }
-        select! {
-            recv(shared.stop) -> _ => return,
-            recv(wake) -> _ => return,
-            default(wait) => {},
-        }
-        wait = (wait * 2).min(max_wait);
-    }
-}
+#[cfg(test)]
+mod tests {
+    use koyo_chat_api::activity::Activity;
 
-/// `host`'s connection is up again: everything followed there is asked for anew, on a thread of
-/// its own, since the connection it was followed on ended.
-pub fn resume(shared: &Arc<Shared>, host: DeviceId) {
-    shared.lists.wake(&host);
-    let resuming = Arc::clone(shared);
-    let spawned = std::thread::Builder::new()
-        .name("phone-resume".into())
-        .spawn(move || {
-            std::thread::scope(|scope| {
-                scope.spawn(|| relist_projects(&resuming, host));
-                scope.spawn(|| chats::recover(&resuming, host));
-                scope.spawn(|| terminals::relist(&resuming, host));
-                follows::resume(&resuming);
-            });
-        });
-    if let Err(error) = spawned {
-        log::warn!("couldn't follow {host} again: {error}");
+    use super::*;
+    use crate::fixtures::{shared, thread};
+
+    #[test]
+    fn a_thread_seen_already_unknown_or_told_as_it_was_changes_nothing() {
+        let (phone, mac, _going) = shared("lists-unchanged");
+        let chat = thread("c1", "/w/koyo", true, Activity::default());
+        phone.lists.threads.lock().set(mac, vec![Arc::clone(&chat)]);
+        let revision = || phone.lists.threads.lock().revision(&mac);
+        let listed = revision();
+        seen(&phone, mac, &chat.summary.id);
+        removed(&phone, mac, &ThreadId("c9".to_owned()));
+        summary(&phone, mac, chat.summary.clone());
+        assert_eq!(revision(), listed);
+
+        let unread = ThreadSummary {
+            unread: true,
+            ..chat.summary.clone()
+        };
+        summary(&phone, mac, unread);
+        let told = revision();
+        assert_ne!(told, listed, "a chat unread");
+        seen(&phone, mac, &chat.summary.id);
+        assert_ne!(revision(), told, "and seen");
+        assert_eq!(phone.lists.threads.lock().get(&mac), Some(&vec![chat]));
     }
 }

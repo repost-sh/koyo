@@ -115,6 +115,7 @@ fn act_on(
         Act::Switch(pane) => {
             shell.focus_pane(pane, Intent::Launcher, window, cx);
         }
+        Act::ShowTerminal(terminal) => shell.pick_grouped(&terminal, Intent::Launcher, window, cx),
         Act::Resume(host, id) => {
             shell.open_chat(host, &id, cx);
         }

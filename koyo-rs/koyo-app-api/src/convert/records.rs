@@ -41,7 +41,6 @@ enumeration!(ErrorCode {
     DeviceNeedsPerson,
     GitFailed,
     Internal,
-    TerminalNotFound,
     Unsupported,
 });
 
@@ -54,6 +53,7 @@ enumeration!(PaneKind {
     Desktop,
     Device,
     Launcher,
+    TerminalGroup,
 });
 
 impl From<OpenKind> for pb::PaneKind {

@@ -34,6 +34,12 @@ impl Look {
         rgb(self.colors.background)
     }
 
+    /// What the terminal is drawn on where its program sets no colour of its own, as the window
+    /// paints it: what's drawn beside a terminal to look of a piece with it is drawn on it too.
+    pub fn ground(&self) -> gpui_kit::Hsla {
+        crate::paint::hsla(self.background())
+    }
+
     /// The cursor, where the program sets no colour of its own for it.
     pub fn cursor(&self) -> gpui_kit::Hsla {
         crate::paint::hsla(rgb(self.colors.cursor))

@@ -3,8 +3,8 @@
 //! read them.
 
 use koyo_term_control::{
-    ActivityEntry, ActorKind, ClientError, ClientKind, CommandRecord, DAEMON_VERSION, ErrorCode,
-    EventKind, Handle, HumanInput, LogFrom, LogKind, Status, StreamRead,
+    ActivityEntry, ActorKind, ClientKind, CommandRecord, EventKind, Handle, HumanInput, LogFrom,
+    LogKind, Status, StreamRead,
 };
 use serde::de::DeserializeOwned;
 
@@ -27,9 +27,7 @@ fn the_logs_keep_who_did_what_and_every_command_the_shell_ran() {
     let terminal = open_zsh(&person, &dir);
     let handle = terminal.handle;
     let shown = person.attach(&handle, None);
-    let idle = |record: &koyo_term_control::TerminalRecord| {
-        record.status == Status::Idle && record.status_reason == "prompt"
-    };
+    let idle = |record: &koyo_term_control::TerminalRecord| record.status == Status::Prompt;
     let record = || {
         (person.list().into_iter())
             .find(|summary| summary.record.handle == handle)
@@ -51,7 +49,7 @@ fn the_logs_keep_who_did_what_and_every_command_the_shell_ran() {
         )
     });
     let agents = agent.attach(&handle, None);
-    agent.connection.claim(&handle, false, None).unwrap();
+    agent.connection.claim(&handle).unwrap();
     agents.typist.input(b"false\r").unwrap();
     wait_until("the second command", || {
         entries::<CommandRecord>(&person, &handle, LogKind::Commands).len() == 2
@@ -113,7 +111,7 @@ fn the_output_reads_as_text_from_where_the_last_read_ended() {
     let person = connect(&dir, ClientKind::App);
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let shell = ["/usr/bin/env", "PS1=% ", "/bin/sh", "-i"];
-    let (terminal, _) = person.open("stream", &cwd, &shell, false);
+    let terminal = person.open(&cwd, &shell);
     let handle = terminal.handle;
     let shown = person.attach(&handle, None);
     let read = |since: Option<u64>| {
@@ -133,45 +131,4 @@ fn the_output_reads_as_text_from_where_the_last_read_ended() {
     let (text, next) = read(Some(mark));
     assert!(!text.contains('\x1b'), "{text:?}");
     assert_eq!(read(Some(next)).0, "", "nothing new since");
-}
-
-/// A screenshot is read by the path its log gives, under the terminal's folder and nowhere
-/// else, and the daemon says what it is with its log's tail: all through the connection, as a
-/// client on another machine reads them.
-#[test]
-fn screenshots_and_diagnostics_are_read_through_the_connection() {
-    let dir = test_dir("reads");
-    let _stop = StopOnDrop(dir.clone());
-    let client = connect(&dir, ClientKind::App);
-    let cwd = dir.root().parent().unwrap().to_path_buf();
-    let (terminal, _) = client.open("reads", &cwd, &["/bin/sh", "-c", "sleep 30"], false);
-    let handle = terminal.handle;
-    let shots = dir.terminal(&handle).join("screenshots");
-    std::fs::create_dir_all(&shots).unwrap();
-    std::fs::write(shots.join("one.png"), b"\x89PNG").unwrap();
-    let screenshot = |path: &str| client.connection.read_screenshot(&handle, path);
-    assert_eq!(screenshot("screenshots/one.png").unwrap(), b"\x89PNG");
-    for outside in [
-        "../../registry.json",
-        "/etc/hosts",
-        "screenshots/../../../daemon.log",
-        "",
-    ] {
-        match screenshot(outside) {
-            Err(ClientError::Protocol(error)) => {
-                assert_eq!(error.code, ErrorCode::InvalidArgument, "{outside}");
-            }
-            other => panic!("{outside}: {other:?}"),
-        }
-    }
-
-    let diagnostics = client.connection.diagnostics(64 << 10).unwrap();
-    assert_eq!(diagnostics.daemon_version, DAEMON_VERSION);
-    assert_eq!(diagnostics.terminals, 1);
-    assert!(diagnostics.sessions >= 1);
-    assert!(
-        (diagnostics.log.iter()).any(|line| line.contains("opened: reads")),
-        "{:?}",
-        diagnostics.log
-    );
 }

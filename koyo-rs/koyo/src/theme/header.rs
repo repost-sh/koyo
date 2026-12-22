@@ -87,11 +87,22 @@ pub fn tip(
     says: impl Into<SharedString>,
     key: Option<Box<dyn Action>>,
 ) -> Stateful<Div> {
+    tip_in(button, says, key, None)
+}
+
+/// [`tip`], the key the one `key` is bound to in the key context `context`, where it's bound
+/// only there: a terminal's keys are its own.
+pub fn tip_in(
+    button: Stateful<Div>,
+    says: impl Into<SharedString>,
+    key: Option<Box<dyn Action>>,
+    context: Option<&'static str>,
+) -> Stateful<Div> {
     let says = says.into();
     button.tooltip(move |window, cx| {
         let tip = Tooltip::new(says.clone());
         match key.as_deref() {
-            Some(key) => tip.action(key, None),
+            Some(key) => tip.action(key, context),
             None => tip,
         }
         .build(window, cx)

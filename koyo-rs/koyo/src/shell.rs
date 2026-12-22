@@ -18,7 +18,7 @@ use crate::navigation::{OpenSettings, SettingsPage};
 use crate::right_panel::RightPanel;
 use crate::settings;
 use crate::settings_view::PageList;
-use crate::{chat_backdrop, keyboard, theme};
+use crate::{keyboard, theme};
 
 mod actions;
 mod browser_tabs;
@@ -30,7 +30,6 @@ mod closing;
 pub(crate) mod containers;
 mod device_tabs;
 mod edges;
-mod editor_buttons;
 mod editor_tab;
 mod elements;
 mod entering;
@@ -39,7 +38,6 @@ mod flight;
 pub(crate) mod glass;
 mod gone;
 mod held_checkouts;
-mod into_focus;
 mod islands;
 pub(crate) mod kept;
 mod keys;
@@ -84,9 +82,9 @@ pub use actions::{
 pub(crate) use closing::{ToAsk, confirm};
 use elements::drag_area;
 pub use elements::{
-    NEW_PAGE, add_project_row, cut_to_fit, glass, icon, icon_button,
+    NEW_PAGE, add_project_row, at_end, cut_to_fit, end_place, glass, icon, icon_button,
     new_page_button, new_tab_button, noted, project_error, resize_handle, row, row_shape,
-    section_label, selectable, solid, tab_close_button, text_button,
+    section_label, selectable, shown_on_hover, solid, tab_close_button, text_button,
 };
 pub use file_rows::{ROW, file_icon, file_label, file_name, file_row, relative};
 pub use held_checkouts::HeldCheckouts;
@@ -148,8 +146,6 @@ pub struct Shell {
     /// tooltip says the latest from its next frame.
     pub(crate) accounts_button: (Option<AnyView>, SharedString),
     _accounts: Option<Subscription>,
-    /// What's shown where a tab goes, coming into focus as it takes another's place.
-    into_focus: Entity<into_focus::IntoFocus>,
     /// Draws the shell again as the update moves (`update_prompt`).
     _updates: Option<Subscription>,
     /// The tab being dragged along its list, shared by every list of tabs.
@@ -183,7 +179,6 @@ impl Shell {
         let agents = shared.read(cx).chats().read(cx).providers().clone();
         let settings_pages = cx.new(|cx| PageList::new(agents, window, cx));
         let downloads = cx.new(crate::browser::DownloadsButton::new);
-        let into_focus = cx.new(|_| into_focus::IntoFocus::default());
         let _subscriptions = [
             settings::observe(cx),
             cx.observe_window_bounds(window, |this, window, cx| {
@@ -197,14 +192,13 @@ impl Shell {
                 this.follow_selection(window, cx);
                 if visibility.is_visible() {
                     window.refresh();
-                    chat_backdrop::look_again(cx);
                 }
             }),
             cx.observe_window_activation(window, |_, window, cx| {
                 keyboard::follow_focus(window, cx);
                 keyboard::key_state(window);
                 if window.is_window_active() {
-                    crate::accounts::window_activated(cx);
+                    crate::accounts::looked_at(cx);
                 }
                 cx.notify();
             }),
@@ -249,7 +243,6 @@ impl Shell {
                     cx.notify();
                 }
             }),
-            into_focus,
             _updates: update_prompt::observe(cx),
             tab_hand: Rc::default(),
             row_hand: Rc::default(),
@@ -279,9 +272,6 @@ impl Shell {
         self.follow_selection(window, cx);
         self.make_shown(window, cx);
         self.tell_sidebar_top(cx);
-        let shown = self.shared.read(cx).shown_in_place(by);
-        let length = settings::get(cx).focus_fade();
-        (self.into_focus).update(cx, |focusing, cx| focusing.show((shown, length), cx));
         let workspace = &self.shared.read(cx).workspace;
         let pane = (workspace.tab_shown(by)).map(|tab| tab.first().id);
         let settings = workspace.settings_shown(by).map(SettingsTab::page);
@@ -309,7 +299,8 @@ impl Shell {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.set_bottom_panel_open(!self.bottom_panel_open, cx);
+        self.bottom_panel_open = !self.bottom_panel_open;
+        cx.notify();
     }
 
     /// Opens `pane`, a new chat's, in a tab on the selected checkout, with the keyboard.

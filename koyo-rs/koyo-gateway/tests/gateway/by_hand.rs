@@ -163,6 +163,8 @@ pub enum Heard {
         records: Vec<Record>,
         last: bool,
     },
+    /// Its app started.
+    AppStarted,
     /// The exchange ended, with what the host's last word said.
     Ended(Result<(), Status>),
 }
@@ -208,6 +210,7 @@ impl Exchange {
                                 .collect(),
                             last: page.last,
                         },
+                        pb::exchange_response::Kind::AppStarted(_) => Heard::AppStarted,
                     },
                     Ok(None) => Heard::Ended(Ok(())),
                     Err(status) => Heard::Ended(Err(status)),

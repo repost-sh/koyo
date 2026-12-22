@@ -10,6 +10,8 @@ use gpui_kit::{
     div, px,
 };
 
+use koyo_desk_wire::link::Recording;
+
 use super::granting::{Grant, Step};
 use super::{Desk, State, desk};
 use crate::modal::{self, Button, Mark, Tone};
@@ -104,7 +106,7 @@ impl Setup {
         let desk = self.desk.read(cx);
         let given = desk.grants.is_some_and(|grants| match grant {
             Grant::Accessibility => grants.accessibility,
-            Grant::ScreenRecording => grants.screen_recording,
+            Grant::ScreenRecording => grants.records(),
         });
         let waited = self.going && self.seen == Step::Needs(grant);
         let (mark, stands) = if given {
@@ -143,7 +145,15 @@ impl Setup {
     /// What to do now, in a line or two.
     fn hint(&self, cx: &App) -> String {
         let settings = "switch on Koyo Agent Desktop";
+        let grants = self.desk.read(cx).grants;
+        let refused = grants.is_some_and(|grants| grants.screen_recording == Recording::Refused);
         match (self.seen, self.going) {
+            (Step::Needs(Grant::ScreenRecording), _) if refused => {
+                "macOS has Koyo Agent Desktop switched on in Screen & System Audio Recording, and \
+                 still doesn't let it record the screen, as after an update. In System Settings, \
+                 switch it off, then on again."
+                    .to_owned()
+            }
             (Step::Needs(grant), false) => {
                 let lists = match grant {
                     Grant::Accessibility => "in two lists",

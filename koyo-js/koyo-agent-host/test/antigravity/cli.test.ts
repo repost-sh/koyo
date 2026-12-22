@@ -161,7 +161,6 @@ describe("starting agy as a chat", () => {
       arguments: [],
       setup: "needed",
       instructions: null,
-      marksTitle: false,
       takesChoices: true,
     });
   });
@@ -208,7 +207,7 @@ describe("setting Koyo up in agy", () => {
         .toBe(`cli-chat report antigravity ${event} --data-dir ${DATA}`);
     }
     const instructions = (await cli.status(files))?.instructions ?? "";
-    const which = "In this chat, Koyo's MCP server is the one listed as koyo_koyo,";
+    const which = "This chat's koyo MCP server is the one listed as koyo_koyo.";
     expect(instructions).toStartWith(which);
     expect(instructions).toEndWith(KOYO_TOOLS_PROMPT);
   });

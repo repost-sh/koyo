@@ -5,27 +5,15 @@
 //! the Mac's layout ride its one connection to the host, which ends them all at once as the
 //! host's gateway stops, the host then offline, and brings them all back as it starts.
 
-use std::cell::Cell;
-
 use koyo_gateway_control::DeviceId;
 use koyo_phone::ffi::outcome;
-use koyo_phone::{Answer, DeviceState, PhoneError, Request, Service, ServiceState, State, Update};
+use koyo_phone::{Answer, DeviceState, PhoneError, Request, Service, ServiceState, State};
 use koyo_pool_api::failure::ErrorCode;
 
 use super::host::Host;
 use super::layouts::{layout_where, main_checkout};
 use super::mac::MacApp;
-use super::{TestPhone, WAIT, started, stands};
-
-/// How `device` stands in `state`; `None` when it isn't listed.
-fn standing(state: &State, device: DeviceId) -> Option<DeviceState> {
-    let State::Member { devices, .. } = state else {
-        return None;
-    };
-    (devices.iter())
-        .find(|listed| listed.key == device)
-        .map(|listed| listed.state.clone())
-}
+use super::{TestPhone, WAIT, standing, stands, started};
 
 /// Whether `host`'s gateway lists `device` among the pool's members.
 fn lists(host: &Host, device: DeviceId) -> bool {
@@ -123,22 +111,11 @@ fn a_phones_services_ride_one_connection_that_ends_them_all_and_brings_them_all_
     let phone = TestPhone::new();
     let host = joined(&phone, &alpha);
     let (project, worktree) = main_checkout(&phone, &alpha, host);
-    let _mac = MacApp::start(&alpha.data(), &project).unwrap();
+    let _mac = MacApp::start(&alpha.data(), &project, &worktree).unwrap();
     let followed = (host, &worktree);
-    let laid_out = Request::Layout {
-        host,
-        worktree: worktree.clone(),
-    };
-    assert_eq!(phone.phone().request(laid_out), Ok(Answer::Done));
     layout_where(&phone, followed, "the Mac's layout", |layout| layout.is_some());
-    let asked = |phone: &TestPhone| {
-        let threads = phone.phone().request(Request::Threads { host });
-        let terminals = phone.phone().request(Request::Terminals { host });
-        (threads, terminals)
-    };
-    let (threads, terminals) = asked(&phone);
-    assert!(matches!(threads, Ok(Answer::Threads(_))), "{threads:?}");
-    assert!(matches!(terminals, Ok(Answer::Terminals(_))), "{terminals:?}");
+    let asked = |phone: &TestPhone| phone.phone().request(Request::Home { host });
+    assert_eq!(asked(&phone), Ok(Answer::Done));
     let every = [
         Service::Terminals,
         Service::Chats,
@@ -159,38 +136,16 @@ fn a_phones_services_ride_one_connection_that_ends_them_all_and_brings_them_all_
     phone.until_state("the host offline", |state| {
         standing(state, host) == Some(DeviceState::Offline)
     });
-    let (threads, terminals) = asked(&phone);
+    let offline = asked(&phone);
     assert!(
-        matches!(threads, Err(PhoneError::Service { .. }))
-            && matches!(terminals, Err(PhoneError::Service { .. })),
-        "a host offline answered {threads:?} and {terminals:?}"
+        matches!(offline, Err(PhoneError::Service { .. })),
+        "a host offline answered {offline:?}"
     );
 
     alpha.start_gateway(port).unwrap();
     phone.until_state("the host connected again", |state| {
         standing(state, host) == Some(DeviceState::Connected)
     });
-    let (laid_out, listed) = (Cell::new(false), Cell::new(false));
-    phone.until("the Mac's layout and the project back", |update| {
-        match update {
-            Update::Layout {
-                host: of,
-                layout: Some(_),
-                ..
-            } if *of == host => laid_out.set(true),
-            Update::Projects(projects)
-                if (projects.iter().flat_map(|shown| &shown.worktrees))
-                    .any(|shown| shown.checkout.path == project) =>
-            {
-                listed.set(true);
-            }
-            _ => {}
-        }
-        (laid_out.get() && listed.get()).then_some(())
-    });
-    let (threads, terminals) = asked(&phone);
-    assert!(matches!(threads, Ok(Answer::Threads(_))), "{threads:?}");
-    assert!(matches!(terminals, Ok(Answer::Terminals(_))), "{terminals:?}");
-    let state = phone.phone().state();
-    assert!(all_online(&state), "not all four online again: {state:?}");
+    assert_eq!(asked(&phone), Ok(Answer::Done));
+    phone.until_state("all four online again", all_online);
 }

@@ -104,10 +104,6 @@ macro_rules! run {
 
 run! {
     ops::app::AppStatus => |_, _, cx| Exec::Ready(Ok(app::status(cx)));
-    ops::app::AppFocus => |_, _, cx| app::focus(cx);
-    ops::app::LayoutSet => |_, input, cx| Exec::Ready(app::layout_set(&input, cx));
-    ops::app::SettingsOpen => |_, input, cx| Exec::Ready(app::settings_open(input.page, cx));
-    ops::app::SettingsClose => |_, _, cx| Exec::Ready(app::settings_close(cx));
     ops::project::ProjectList => |_, _, cx| Exec::Ready(project::list(cx));
     ops::project::ProjectAdd => |caller, input, cx| project::add(caller, &input, cx).into();
     ops::project::ProjectSelect => |_, input, cx| Exec::Ready(project::select(&input.project, cx));
@@ -120,18 +116,16 @@ run! {
         asks |caller, input, cx| worktree::question(&caller.label(), caller, input, cx);
     ops::tab::TabList => |caller, input, cx| Exec::Ready(tab::list(caller, &input, cx));
     ops::tab::TabOpen => |caller, input, cx| tab::open(caller, &input, cx).into();
-    ops::tab::TabSelect => |caller, input, cx| Exec::Ready(tab::select(caller, &input, cx));
+    ops::tab::TabSelect => |_, input, cx| Exec::Ready(tab::select(input.pane, cx));
     ops::tab::TabMove => |_, input, cx| Exec::Ready(tab::move_to(&input, cx));
-    ops::tab::TabClose => |_, input, cx| Exec::Ready(tab::close(&input, true, cx)),
+    ops::tab::TabClose => |caller, input, cx| Exec::Ready(tab::close(caller, &input, true, cx)),
         asks |caller, input, cx| Task::ready(tab::close_question(&caller.label(), input, true, cx));
     ops::tab::TabReopen => |_, input, cx| Exec::Ready(tab::reopen(input.closed, cx));
-    ops::pane::PaneSplit => |caller, input, cx| pane::split(caller, &input, cx).into();
-    ops::pane::PaneFocus => |_, input, cx| Exec::Ready(pane::focus(input.pane, cx));
-    ops::pane::PaneResize => |_, input, cx| Exec::Ready(pane::resize(&input, cx));
-    ops::pane::PaneDetach => |_, input, cx| Exec::Ready(pane::detach(input.pane, cx));
-    ops::pane::PaneClose => |_, input, cx| Exec::Ready(tab::close(&input, false, cx)),
+    ops::pane::PaneSplit => |_, input, cx| Exec::Ready(pane::split(&input, cx));
+    ops::pane::PaneDetach => |_, input, cx| Exec::Ready(pane::detach(&input, cx));
+    ops::pane::PaneAttach => |_, input, cx| Exec::Ready(pane::attach(input.pane, cx));
+    ops::pane::PaneClose => |caller, input, cx| Exec::Ready(tab::close(caller, &input, false, cx)),
         asks |caller, input, cx| Task::ready(tab::close_question(&caller.label(), input, false, cx));
-    ops::file::FileOpen => |caller, input, cx| file::open(caller, &input, cx);
     ops::file::ChangesOpen => |caller, input, cx| file::changes_open(caller, &input, cx);
     ops::chat::ChatList => |caller, input, cx| chat::list(caller, &input, cx).into();
     ops::chat::ChatChoicesRead => |caller, input, cx| chat::choices(caller, &input, cx).into();
@@ -144,8 +138,7 @@ run! {
     ops::settings::SettingsGet => |_, _, cx| Exec::Ready(Ok(settings::get(cx)));
     ops::settings::SettingsSet => |_, input, cx| settings::set(input, cx).into();
     ops::activity::ActivityList => |caller, input, cx| Exec::Ready(Ok(activity::list(caller, &input, cx)));
-    ops::accounts::ClaudeAccountsList => |_, _, cx| Exec::Ready(Ok(accounts::list(cx)));
-    ops::accounts::GoogleAccountsList => |_, _, cx| Exec::Ready(Ok(accounts::list_google(cx)));
+    ops::accounts::AccountsList => |_, _, cx| Exec::Ready(Ok(accounts::list(cx)));
     ops::browser::BrowserList => |caller, _, cx| Exec::Ready(browser::list(caller, cx));
     ops::browser::BrowserClaim => |caller, input, cx| browser::claim(caller, &input, cx).into();
     ops::browser::BrowserRelease => |caller, input, cx| Exec::Ready(browser::release(caller, input.pane, cx));

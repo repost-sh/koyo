@@ -390,7 +390,7 @@ fn records_until(exchange: &Exchange, marker: DeviceId) -> Vec<Record> {
         match exchange.next() {
             Heard::Records { records: page, .. } => records.extend(page),
             Heard::Pool(pool) if pool.is_member(&marker) => return records,
-            Heard::Pool(_) => {}
+            Heard::Pool(_) | Heard::AppStarted => {}
             Heard::Ended(ended) => panic!("the exchange ended: {ended:?}"),
         }
     }

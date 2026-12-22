@@ -145,7 +145,8 @@ fn the_cards_ellipsis_in_the_header_opens_what_the_card_shows(cx: &mut TestAppCo
 }
 
 /// The card's changes row asks the worktree's Editor to show what changed, in its Source
-/// Control: the Editor is beside the chat the person is in, made the first time.
+/// Control: the Editor is in a tab of its own, not beside the chat the person is in, made the
+/// first time.
 #[gpui_kit::test]
 fn the_cards_changes_row_shows_the_changes_in_the_editor(cx: &mut TestAppContext) {
     let (window, shell, _, _) = shell_with_chat("chat-details-changes", settled("0001"), cx);
@@ -154,6 +155,7 @@ fn the_cards_changes_row_shows_the_changes_in_the_editor(cx: &mut TestAppContext
     click(window, "chat-details-changes", cx);
     cx.run_until_parked();
     draw(window, cx);
-    assert_eq!(tabs(&shell, cx).last().map(String::as_str), Some("[A chat|Editor]"));
+    assert_eq!(tabs(&shell, cx).last().map(String::as_str), Some("[Editor]"));
+    assert!(tabs(&shell, cx).iter().any(|tab| tab == "A chat"), "the chat's tab stays alone");
     assert_eq!(editors_asked(&shell, cx), [[Show::Changes]]);
 }

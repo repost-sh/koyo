@@ -390,7 +390,7 @@ impl BrowserView {
         let current = self.responsive.mode.as_ref();
         let mode = (change.resolve(current, self.pane_size(), self.window_scale(), by))
             .map_err(ViewportRefused::Invalid)?;
-        (self.agent_claims(actor.clone(), false, None, cx)).map_err(ViewportRefused::Refused)?;
+        (self.agent_claims(actor.clone(), None, cx)).map_err(ViewportRefused::Refused)?;
         self.set_responsive(mode, cx);
         Ok(self.wanted_viewport())
     }

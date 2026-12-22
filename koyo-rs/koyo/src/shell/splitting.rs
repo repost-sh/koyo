@@ -7,7 +7,7 @@ use gpui_kit::{App, Context, Div, InteractiveElement as _, KeyBinding, Window, a
 
 use super::{Shared, Shell};
 use crate::keyboard::Intent;
-use crate::model::{Edge, NewPane, Pane, Tab, Win};
+use crate::model::{Content, Edge, Pane, Tab, Win};
 
 actions!(
     koyo,
@@ -57,7 +57,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let made = Pane::new(NewPane::Launcher);
+        let made = Pane::of(Content::Launcher);
         let id = made.id;
         let by = self.win;
         self.shared.update(cx, |shared, cx| {

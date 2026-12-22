@@ -193,13 +193,13 @@ fn a_page_an_agent_opens_starts_at_the_persons_size_for_agents_pages(cx: &mut Te
         (json!("device"), json!("iphone-15"))
     );
     let split = json!({
-        "pane": shown, "edge": "right", "kind": "browser", "url": "https://example.com/",
+        "split": { "pane": shown, "edge": "right" }, "kind": "browser", "url": "https://example.com/",
         "viewport": { "fill": true }
     });
-    let filled = call(&agent, "pane_split", split, cx).unwrap()["pane"].clone();
+    let filled = call(&agent, "tab_open", split, cx).unwrap()["pane"].clone();
     assert_eq!(listed_viewport(&agent, &filled, cx)["mode"], "fill");
-    let split = json!({ "pane": shown, "edge": "bottom", "kind": "browser" });
-    let split = call(&agent, "pane_split", split, cx).unwrap()["pane"].clone();
+    let split = json!({ "split": { "pane": shown, "edge": "bottom" }, "kind": "browser" });
+    let split = call(&agent, "tab_open", split, cx).unwrap()["pane"].clone();
     assert_eq!(
         size_of(&listed_viewport(&agent, &split, cx)),
         (json!(1440), json!(900))

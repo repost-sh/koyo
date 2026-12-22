@@ -1020,6 +1020,9 @@ message ProviderCapabilities {
 // `program` with `adds`, Koyo's own arguments, then `arguments`, the person's settings as they'd
 // type them.
 message CliStatus {
+  reserved 6;
+  reserved "marks_title";
+
   // Its program.
   string program = 1;
   // Koyo's own arguments.
@@ -1030,9 +1033,6 @@ message CliStatus {
   CliSetup setup = 4;
   // What Koyo adds to its instructions; none when Koyo has none for it or isn't set up in it.
   optional string instructions = 5;
-  // Whether it leads the title it gives its terminal with a mark of what it's doing, which a
-  // chat's tab leaves out.
-  bool marks_title = 6;
   // Whether it starts with the model, effort and mode Koyo's settings choose for it.
   bool takes_choices = 7;
 }

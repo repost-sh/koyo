@@ -160,7 +160,6 @@ fn cli_status(status: CliStatus) -> pb::CliStatus {
         arguments: status.arguments,
         setup: number(status.setup),
         instructions: status.instructions,
-        marks_title: status.marks_title,
         takes_choices: status.takes_choices,
     }
 }
@@ -172,7 +171,6 @@ fn of_cli_status(wire: pb::CliStatus) -> Result<CliStatus, Invalid> {
         arguments: wire.arguments,
         setup: Enum::of(wire.setup)?,
         instructions: wire.instructions,
-        marks_title: wire.marks_title,
         takes_choices: wire.takes_choices,
     })
 }

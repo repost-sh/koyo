@@ -32,7 +32,7 @@ pub(in crate::chat) use controls::Controls;
 
 use super::ChatView;
 use crate::checkout::Checkout;
-use crate::editor::ShowChanges;
+use crate::editor::ShowChangesInTab;
 use crate::menu::MenuItem;
 use crate::place::Key;
 use crate::settings::{self, ChatDetails, DetailsItem, FlipDetailsItem};
@@ -239,7 +239,7 @@ fn changes(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> {
         clickable(line, "chat-details-changes", p)
             .debug_selector(|| "chat-details-changes".into())
             .on_click(|_, window, cx| {
-                window.dispatch_action(Box::new(ShowChanges), cx);
+                window.dispatch_action(Box::new(ShowChangesInTab), cx);
             }),
     ))
 }

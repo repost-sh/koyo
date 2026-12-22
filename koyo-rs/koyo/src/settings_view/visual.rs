@@ -174,7 +174,7 @@ fn cli_only(provider: Harness, cli: Option<CliStatus>) -> ProviderStatus {
 /// `OpenCode`, whose chats run in its CLI only. The launch command is as long as the host's, which
 /// names each of Koyo's tools.
 fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
-    let tools = ["app_status", "project_list", "worktree_list", "tab_list", "chat_list"];
+    let tools = ["app_status", "project_list", "terminal_list", "tab_list", "chat_list"];
     let allowed: Vec<String> = (tools.iter().cycle().take(35))
         .map(|tool| format!("mcp__koyo__{tool}"))
         .collect();
@@ -196,7 +196,6 @@ fn chat_page(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
         ],
         arguments: vec!["--permission-mode".to_owned(), "bypassPermissions".to_owned()],
         instructions: Some(in_cli.to_owned()),
-        marks_title: true,
         ..cli_said("/Users/person/.local/bin/claude")
     };
     let antigravity = CliStatus {
@@ -265,7 +264,7 @@ fn agent_desktop(drawn: &mut Drawn) -> Result<PathBuf> {
     };
     let grants = crate::agent_desktop::Grants {
         accessibility: true,
-        screen_recording: false,
+        screen_recording: koyo_desk_wire::link::Recording::Missing,
     };
     stands(drawn, crate::agent_desktop::State::Running, Some(grants));
     drawn.cx.update(|cx| {

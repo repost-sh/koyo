@@ -110,7 +110,6 @@ describe("OpenCode's status", () => {
       arguments: ["--auto"],
       setup: null,
       instructions: KOYO_TOOLS_PROMPT,
-      marksTitle: false,
       takesChoices: false,
     });
   });

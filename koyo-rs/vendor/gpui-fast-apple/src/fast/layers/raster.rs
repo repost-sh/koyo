@@ -22,7 +22,7 @@ use block2::RcBlock;
 use gpui::{
     DevicePixels, LayerKey, PrimitiveBatch, Rgba, Scene, TileCoord, decode_layer_tile, size,
 };
-use objc2::{Message as _, rc::Retained, runtime::ProtocolObject};
+use objc2::{Message as _, runtime::ProtocolObject};
 use objc2_core_foundation::CFRetained;
 use objc2_core_video::CVMetalTexture;
 use objc2_foundation::NSString;
@@ -32,7 +32,7 @@ use objc2_metal::{
 };
 
 use crate::metal_renderer::{
-    ColourPass, InstanceBindings, InstanceBufferWriter, MetalRenderer, SurfaceBounds,
+    InstanceBindings, InstanceBufferWriter, MetalRenderer, SurfaceBounds,
     new_command_encoder_for_texture,
 };
 
@@ -142,7 +142,7 @@ fn encode(
             DevicePixels(layer.tile_size as i32),
             DevicePixels(layer.tile_size as i32),
         );
-        let mut command_encoder = match new_command_encoder_for_texture(
+        let command_encoder = match new_command_encoder_for_texture(
             &command_buffer,
             &texture,
             viewport_size,
@@ -154,24 +154,19 @@ fn encode(
                 break;
             }
         };
-        let pass = ColourPass {
-            commands: &command_buffer,
-            target: &texture,
-            viewport: viewport_size,
-            rebind: &|_| {},
-        };
-        if let Err(error) = draw_tile_scene(
+        let drawn = draw_tile_scene(
             renderer,
             &tile_scene,
             &bindings,
-            &pass,
-            &mut command_encoder,
+            viewport_size,
+            &command_encoder,
             &mut surface_textures,
-        ) {
+        );
+        command_encoder.endEncoding();
+        if let Err(error) = drawn {
             result = Err(error);
             break;
         }
-        command_encoder.endEncoding();
         #[cfg(test)]
         {
             renderer.fast_layers.rasterized += 1;
@@ -229,19 +224,16 @@ fn write_instances(scene: &Scene, writer: &mut InstanceBufferWriter) -> Result<I
 }
 
 /// Draws a tile scene's batches with the renderer's pipelines, as upstream's
-/// `draw_primitives_to_texture` draws a frame without paths. Koyo: in `pass`,
-/// with `encoder`, which an error leaves ended.
+/// `draw_primitives_to_texture` draws a frame without paths.
 fn draw_tile_scene(
     renderer: &mut MetalRenderer,
     scene: &Scene,
     bindings: &InstanceBindings,
-    pass: &ColourPass<'_>,
-    encoder: &mut Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
+    viewport_size: gpui::Size<DevicePixels>,
+    command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
 ) -> Result<()> {
-    let viewport_size = pass.viewport;
     for batch in scene.batches() {
-        let command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder> = encoder;
         match batch {
             PrimitiveBatch::Shadows(range) => {
                 renderer.draw_shadows(range, bindings, viewport_size, command_encoder)
@@ -272,8 +264,8 @@ fn draw_tile_scene(
                 &scene.surfaces[range.clone()],
                 range.start,
                 bindings,
-                pass,
-                encoder,
+                viewport_size,
+                command_encoder,
                 surface_textures,
             )?,
             // The core keeps paths out of layers: a path rasterized into a

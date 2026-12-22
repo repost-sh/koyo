@@ -31,6 +31,7 @@ use super::Caller;
 use crate::model::Win;
 use crate::shell::Shell;
 
+pub(crate) use accounts::account;
 pub(crate) use app::status as app_status;
 #[cfg(test)]
 pub(crate) use browser::{DECLINED_FOR, IDLE, OTHERS_WAIT, declines_kept};
@@ -81,7 +82,9 @@ fn shells(cx: &App) -> impl Iterator<Item = (AnyWindowHandle, Entity<Shell>)> + 
 
 /// Why an operation on the window can't be carried out while it's closed.
 pub(crate) fn window_closed() -> ControlError {
-    ControlError::not_found("Koyo's window is closed. Call app_focus to open it, then try again.")
+    ControlError::not_found(
+        "Koyo's window is closed, and the person opens it: ask them to, then try again.",
+    )
 }
 
 /// Runs `change` on the shell in its window.

@@ -15,7 +15,7 @@ use crate::test_support::{repo, select, terminal_record};
 
 /// An agent in Koyo terminal `term_1`, which runs in the checkout at `root` as the window has it.
 fn agent_in(rig: &Rig, root: &Path, cx: &mut TestAppContext) -> Caller {
-    let record = terminal_record("term_1", &root.to_string_lossy(), Status::Idle, "");
+    let record = terminal_record("term_1", &root.to_string_lossy(), Status::Prompt, "");
     rig.shell.update(cx, |shell, cx| {
         (shell.shared).update(cx, |shared, _| shared.terminals.heard_of(&record));
     });
@@ -88,7 +88,7 @@ fn a_terminal_the_daemon_runs_that_the_window_never_heard_of_gives_files_once_it
     let root = repo("control-upload-daemons", &[("README.md", "hi\n")]);
     let rig = controlled("control-upload-daemons", &[&root], cx);
     select(&rig.shell, &root, cx);
-    let record = terminal_record("term_9", &root.to_string_lossy(), Status::Idle, "");
+    let record = terminal_record("term_9", &root.to_string_lossy(), Status::Prompt, "");
     cx.update(|cx| Control::get_mut(cx).test_terminals.push(record));
     let agent = terminal("term_9");
     hello(&agent, cx).expect("the daemon runs it");

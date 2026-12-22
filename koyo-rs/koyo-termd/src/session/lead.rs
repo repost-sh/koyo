@@ -1,12 +1,11 @@
-//! Who leads a terminal's size and theme: the control view last focused or typed into.
-//! Leaving (detaching) keeps the departed leader's size and theme until another view focuses
-//! or types into the terminal, or a view of the same device reattaches in control. Unfocused
-//! attaches and observers never steal lead; input that only reports what a view did (a focus
-//! change, a wheel turn) isn't typing, and a client that writes without attaching, as a relay's
-//! `Send` does, never leads.
+//! Who leads a terminal's size and theme: the view last focused or typed into. Leaving
+//! (detaching) keeps the departed leader's size and theme until another view focuses or types
+//! into the terminal, or a view of the same device attaches again. Unfocused attaches never steal
+//! lead; input that only reports what a view did (a focus change, a wheel turn) isn't typing, and
+//! a client that writes without attaching, as a relay's `Send` does, never leads.
 
 use koyo_rpc::Caller;
-use koyo_term_control::{AttachMode, ClientKind, EventKind, Size};
+use koyo_term_control::{ClientKind, EventKind, Size};
 
 use super::cmd::Attached;
 use super::{Session, engine_size};
@@ -30,37 +29,32 @@ impl Owner {
 /// Who currently leads the terminal's size and theme.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) enum Lead {
-    /// No control view has ever attached to this terminal yet.
+    /// No view has ever attached to this terminal yet.
     #[default]
     Never,
-    /// The attached control view on this lane leads right now.
+    /// The attached view on this lane leads right now.
     View(u64),
     /// A view of `owner` led and has since detached; its `size` stays until another view
-    /// focuses or types into the terminal, or a view of `owner` reattaches in control.
+    /// focuses or types into the terminal, or a view of `owner` attaches again.
     Kept { owner: Owner, size: Option<Size> },
 }
 
 impl Session {
-    /// The currently attached control view that leads, if one does.
+    /// The currently attached view that leads, if one does.
     fn lead_view(&self) -> Option<&Attached> {
         let Lead::View(lane) = self.lead else {
             return None;
         };
-        self.views
-            .get(&lane)
-            .filter(|attached| attached.mode == AttachMode::Control)
+        self.views.get(&lane)
     }
 
-    /// Updates who leads after `lane` attached: a control view takes lead when it asked to lead
+    /// Updates who leads after `lane` attached: a view takes lead when it asked to lead
     /// (focused), when no view has ever led yet, or when it belongs to the same device whose
     /// departed view's size was kept across a disconnect.
     pub(super) fn attached_view(&mut self, lane: u64, lead: bool) {
         let Some(attached) = self.views.get(&lane) else {
             return;
         };
-        if attached.mode != AttachMode::Control {
-            return;
-        }
         let claims = lead
             || match &self.lead {
                 Lead::Never => true,
@@ -85,15 +79,9 @@ impl Session {
         }
     }
 
-    /// The control view on `lane` was focused or typed into: it leads from now on.
+    /// The view on `lane` was focused or typed into: it leads from now on.
     pub(super) fn take_lead(&mut self, lane: u64) {
-        if self.lead == Lead::View(lane) {
-            return;
-        }
-        let Some(attached) = self.views.get(&lane) else {
-            return;
-        };
-        if attached.mode != AttachMode::Control {
+        if self.lead == Lead::View(lane) || !self.views.contains_key(&lane) {
             return;
         }
         self.lead = Lead::View(lane);
@@ -117,7 +105,7 @@ impl Session {
     }
 
     /// Sizes the terminal: its pin while one is set, else the lead's size (or the departed
-    /// leader's kept size); observers never size it. The pty and the engine take the size, and
+    /// leader's kept size). The pty and the engine take the size, and
     /// every client is told when it changed or when `announce`, as a pin set or gone is news
     /// even at the same size.
     pub(super) fn settle_size(&mut self, announce: bool) {
@@ -127,7 +115,6 @@ impl Session {
             Lead::Kept { size, .. } => *size,
             Lead::Never => None,
         };
-        let lead_actor = lead_view.map(|attached| &attached.client.actor);
         let size = match &self.record.pinned {
             Some(pinned) => {
                 let cell = lead_size.unwrap_or(self.record.size);
@@ -141,10 +128,6 @@ impl Session {
             None => lead_size.unwrap_or(self.record.size),
         };
         let changed = size != self.record.size && size.cols != 0 && size.rows != 0;
-        let lead_changed = self.record.lead.as_ref() != lead_actor;
-        if lead_changed {
-            self.record.lead = lead_actor.cloned();
-        }
         if changed {
             if let Some(pty) = &self.pty
                 && let Err(error) = pty.resize(size)
@@ -159,18 +142,13 @@ impl Session {
             }
             self.record.size = size;
         }
-        let notify = changed || announce;
-        if !notify && !lead_changed {
+        if !changed && !announce {
             return;
         }
-        self.publish(notify);
-        if notify {
-            let event = EventKind::Size {
-                size: self.record.size,
-                pinned: self.record.pinned.clone(),
-                lead: self.record.lead.clone(),
-            };
-            self.daemon.broadcast(&self.record, &event);
-        }
+        let event = EventKind::Size {
+            size: self.record.size,
+            pinned: self.record.pinned.clone(),
+        };
+        self.tell(&event, true);
     }
 }

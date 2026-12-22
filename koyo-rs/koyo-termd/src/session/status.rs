@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use koyo_term_control::Status;
+use koyo_term_control::{Exit, Status};
 use koyo_term_engine::Mark;
 
 /// Output this recent, with no marks to go by, is the program working.
@@ -93,7 +93,9 @@ impl Tracker {
         asks.into_iter().chain(still).min()
     }
 
-    /// The status now and why, or `None` to keep the one it has.
+    /// The status now and why, or `None` to keep the one it has. Why says only what the status
+    /// doesn't: the shell's marks, which say a command runs or the prompt is back, and quiet,
+    /// say nothing more; output with no marks, a bell, or a notification do.
     pub fn status(&mut self, now: Instant) -> Option<(Status, String)> {
         if let Some(rang) = self.bell
             && now.duration_since(rang) >= ATTENTION
@@ -105,20 +107,31 @@ impl Tracker {
             return Some((Status::NeedsInput, reason.clone()));
         }
         if self.marked {
-            return Some(if self.command {
-                (Status::Running, "command running".to_owned())
+            let marked = if self.command {
+                Status::Running
             } else {
-                (Status::Idle, "prompt".to_owned())
-            });
+                Status::Prompt
+            };
+            return Some((marked, String::new()));
         }
         let quiet = now.duration_since(self.last_output?);
         if quiet < BUSY {
             Some((Status::Running, "output".to_owned()))
         } else if quiet >= STILL {
-            Some((Status::Idle, "quiet".to_owned()))
+            Some((Status::Quiet, String::new()))
         } else {
             None
         }
+    }
+}
+
+/// Why a terminal's status is exited, in what its program's end says that the status doesn't:
+/// the code it exited with, or the signal that killed it; nothing more for one that just ended.
+pub fn ended(exit: Exit) -> String {
+    match (exit.code, exit.signal) {
+        (Some(code), _) => format!("code {code}"),
+        (None, Some(signal)) => format!("killed by signal {signal}"),
+        (None, None) => String::new(),
     }
 }
 
@@ -132,6 +145,43 @@ mod tests {
 
     fn status(tracker: &mut Tracker, now: Instant) -> Option<(Status, String)> {
         tracker.status(now)
+    }
+
+    /// Whether `reason` says again what `status` says: a word of it among the status's words.
+    fn says_again(status: Status, reason: &str) -> bool {
+        let words: Vec<&str> = status.words().split(' ').collect();
+        reason
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|word| words.contains(&word))
+    }
+
+    /// A terminal's status and the reason for it are said together, "running, …", wherever a
+    /// person reads them: the reason says only what the status doesn't, or nothing.
+    #[test]
+    fn a_reason_never_says_its_status_again() {
+        let start = Instant::now();
+        let mut said = Vec::new();
+        let mut shell = Tracker::default();
+        shell.output(start, &[Mark::PromptStart, Mark::InputStart]);
+        said.extend(status(&mut shell, at(start, 10)));
+        shell.output(at(start, 100), &[Mark::OutputStart]);
+        said.extend(status(&mut shell, at(start, 5000)));
+        let mut unmarked = Tracker::default();
+        unmarked.output(start, &[]);
+        said.extend(status(&mut unmarked, at(start, 100)));
+        said.extend(status(&mut unmarked, at(start, 1600)));
+        unmarked.bell(at(start, 1700));
+        said.extend(status(&mut unmarked, at(start, 3700)));
+        let exits = [(Some(0), None), (Some(1), None), (None, Some(9)), (None, None)];
+        said.extend(
+            exits.map(|(code, signal)| (Status::Exited, ended(Exit::now(code, signal, false)))),
+        );
+        assert_eq!(said.len(), 9, "{said:?}");
+        let again: Vec<&(Status, String)> = said
+            .iter()
+            .filter(|(status, reason)| says_again(*status, reason))
+            .collect();
+        assert!(again.is_empty(), "the status said again: {again:?}");
     }
 
     /// What the session sleeps until: the quiet that makes unmarked output idle, and the quiet
@@ -168,12 +218,12 @@ mod tests {
         tracker.output(start, &[Mark::PromptStart, Mark::InputStart]);
         assert_eq!(
             status(&mut tracker, at(start, 10)),
-            Some((Status::Idle, "prompt".into()))
+            Some((Status::Prompt, String::new()))
         );
         tracker.output(at(start, 100), &[Mark::OutputStart]);
         assert_eq!(
             status(&mut tracker, at(start, 5000)),
-            Some((Status::Running, "command running".into()))
+            Some((Status::Running, String::new()))
         );
         tracker.output(
             at(start, 6000),
@@ -181,7 +231,7 @@ mod tests {
         );
         assert_eq!(
             status(&mut tracker, at(start, 6010)),
-            Some((Status::Idle, "prompt".into()))
+            Some((Status::Prompt, String::new()))
         );
         assert_eq!(tracker.last_exit, Some(2));
     }
@@ -206,7 +256,7 @@ mod tests {
         );
         assert_eq!(
             status(&mut tracker, at(start, 1600)),
-            Some((Status::Idle, "quiet".into()))
+            Some((Status::Quiet, String::new()))
         );
     }
 
@@ -226,7 +276,7 @@ mod tests {
         tracker.input();
         assert_eq!(
             status(&mut tracker, at(start, 2200)),
-            Some((Status::Idle, "quiet".into()))
+            Some((Status::Quiet, String::new()))
         );
     }
 
@@ -246,7 +296,7 @@ mod tests {
         shell.bell(at(start, 10));
         assert_eq!(
             status(&mut shell, at(start, 3000)),
-            Some((Status::Idle, "prompt".into()))
+            Some((Status::Prompt, String::new()))
         );
     }
 
@@ -267,7 +317,7 @@ mod tests {
         }
         assert_eq!(
             status(&mut tracker, at(start, 2410)),
-            Some((Status::Running, "command running".into()))
+            Some((Status::Running, String::new()))
         );
     }
 }

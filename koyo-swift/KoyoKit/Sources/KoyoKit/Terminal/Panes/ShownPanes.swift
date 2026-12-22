@@ -15,7 +15,7 @@ struct ShownPanes: Equatable {
 
     /// A pane shown, and whether its tab's info was gone to from it.
     private struct Shown: Equatable {
-        let pane: UInt64
+        let pane: TabPane
         var info = false
     }
 
@@ -23,7 +23,7 @@ struct ShownPanes: Equatable {
     private var latest: [Key: [Shown]] = [:]
 
     /// Shows `pane`, of a tab kept at `key`.
-    mutating func show(_ pane: UInt64, of key: Key) {
+    mutating func show(_ pane: TabPane, of key: Key) {
         latest[key, default: []].removeAll { $0.pane == pane }
         latest[key, default: []].insert(Shown(pane: pane), at: 0)
     }
@@ -47,13 +47,13 @@ struct ShownPanes: Equatable {
     }
 
     /// The panes shown of `tab`, the latest first.
-    func panes(of tab: SessionTab) -> [UInt64] {
+    func panes(of tab: SessionTab) -> [TabPane] {
         shown(of: tab).map(\.pane)
     }
 
     /// The pane shown of `tab`, or the one its info was gone to from: the one shown last, else the
     /// one the tab was found by.
-    func pane(of tab: SessionTab) -> UInt64 {
+    func pane(of tab: SessionTab) -> TabPane {
         shown(of: tab).first?.pane ?? tab.opened
     }
 

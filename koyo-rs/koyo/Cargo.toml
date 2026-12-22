@@ -123,8 +123,7 @@ libc = "0.2"
 log = { version = "0.4", features = ["std"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 serde = { version = "1", features = ["derive"] }
-# A dynamic wallpaper's schedule and the wallpaper store, both property lists
-# (chat_backdrop/dynamic.rs).
+# What an app bundle says of itself, its Info.plist (updates/installed.rs).
 plist = "1"
 serde_json = "1"
 # Only named to turn on GPUI's hot-reload feature; it must match the version gpui-kit pins.
@@ -190,8 +189,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSImage",
   # A native menu tracking the keys, which the keyboard hears of (keyboard/appkit.rs).
   "NSMenu",
-  # Each screen's wallpaper, behind a chat (chat_backdrop/wallpaper.rs).
-  "NSWorkspace",
+  # The screens, their frames and their display IDs (native/screen.rs).
   "NSScreen",
   "NSGraphics",
   # Apple's symbols, made at a point size and weight and drawn into the bitmaps GPUI tints
@@ -214,13 +212,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSNotification",
   "NSOperation",
   "NSString",
-  # A wallpaper's options, file and screen (chat_backdrop/wallpaper.rs).
+  # A screen's description, and its display ID in it (native/screen.rs).
   "NSDictionary",
-  "NSURL",
   "NSValue",
-  # Which picture of a dynamic wallpaper the system shows (chat_backdrop/dynamic.rs).
-  "NSUserDefaults",
-  "NSDistributedNotificationCenter",
   # This Mac's macOS, which a release must run on to be offered (updates/version.rs).
   "NSProcessInfo",
 ] }
@@ -252,8 +246,6 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
   "CFNumber",
   "CFString",
   "CFURL",
-  # A chat backdrop's picture, compressed into memory (chat_backdrop/astc.rs).
-  "CFData",
   # The stall meter's observers on the main run loop (stall.rs), and its test's timer.
   "CFRunLoop",
   "CFDate",
@@ -343,10 +335,6 @@ objc2-image-io = { version = "0.3", default-features = false, features = [
   "std",
   "CGImageProperties",
   "CGImageSource",
-  # A chat backdrop's picture compressed to ASTC by the system's encoder (chat_backdrop/astc.rs).
-  "CGImageDestination",
-  # A dynamic wallpaper's schedule, in its first image's metadata (chat_backdrop/dynamic.rs).
-  "CGImageMetadata",
   "objc2-core-graphics",
 ] }
 

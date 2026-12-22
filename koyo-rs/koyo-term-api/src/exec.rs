@@ -1,6 +1,7 @@
 //! Carrying out the catalog's operations over a connection to
-//! the daemon, as the caller that connection is: the terminal it means when it names none,
-//! what it was granted, and the answer a repeated request id gets back.
+//! the daemon, as the caller that connection is: what it was granted, and the answer a repeated
+//! request id gets back. Writing to a terminal takes control of one no one holds, and the hold
+//! lapses on its own, so an agent never asks for it.
 
 mod log;
 mod read;
@@ -14,14 +15,11 @@ use parking_lot::Mutex;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use crate::catalog::args::{
-    ClaimArgs, CloseArgs, CommandArg, IfExistsArg, ListArgs, OpenArgs, RenameArgs, SignalArgs,
-    TerminalArgs,
-};
+use crate::catalog::args::{CloseArgs, CommandArg, ListArgs, OpenArgs};
 use crate::catalog::{Scope, operation};
 use crate::{
-    Account, Actor, ClientError, Connection, Control, ErrorCode, ErrorDetails, Handle, IfExists,
-    LogKind, Naming, OpenRequest, Place, Program, ProtocolError, Selector, Size, Status,
+    Account, Actor, ActorKind, ClientError, CloseAfterExit, Connection, ErrorCode, Handle,
+    OpenRequest, Place, Program, ProtocolError, Selector, Size, Status, TerminalRecord,
     TerminalSummary,
 };
 
@@ -40,15 +38,8 @@ pub struct Executor {
     /// Who the daemon takes the connection to be.
     actor: Actor,
     grants: Vec<Scope>,
-    state: Mutex<State>,
-}
-
-#[derive(Default)]
-struct State {
-    /// The terminal last acted on: what a call naming none means, while it's in the worktree.
-    last: Option<Handle>,
     /// Answers by request id, with the arguments that got them.
-    receipts: VecDeque<(String, Value, Done)>,
+    receipts: Mutex<VecDeque<(String, Value, Done)>>,
 }
 
 impl Executor {
@@ -57,23 +48,8 @@ impl Executor {
             connection,
             actor,
             grants: grants.to_vec(),
-            state: Mutex::default(),
+            receipts: Mutex::default(),
         }
-    }
-
-    /// The terminal `terminal` names, with who holds it and its size.
-    pub fn describe(&self, terminal: &str) -> Result<Value, ProtocolError> {
-        let summary = self.terminal(Some(terminal))?;
-        let size = summary.record.size;
-        Ok(json!({
-            "terminal": shape::summary(&summary),
-            "control": shape::control(&summary.record.control, &self.actor),
-            "size": { "cols": size.cols, "rows": size.rows },
-        }))
-    }
-
-    pub fn grants(&self) -> &[Scope] {
-        &self.grants
     }
 
     /// Whether the daemon connection ended, so a new one is needed.
@@ -111,28 +87,22 @@ impl Executor {
             return Ok(done);
         }
         let done = match name {
-            "terminal_list" => self.list(parse(&args)?),
+            "terminal_list" => self.list(&parse(&args)?),
             "terminal_open" => self.open(parse(&args)?),
-            "terminal_read" => self.read(&parse(&args)?),
             "terminal_send" => self.send(parse(&args)?),
+            "terminal_read" => self.read(&parse(&args)?),
             "terminal_wait" => self.wait(&parse(&args)?),
-            "terminal_claim" => self.claim(parse(&args)?),
-            "terminal_release" => self.release(&parse(&args)?),
-            "terminal_control" => self.control(&parse(&args)?),
-            "terminal_resize" => self.resize(parse(&args)?),
-            "terminal_rename" => self.rename(parse(&args)?),
-            "terminal_signal" => self.signal(&parse(&args)?),
-            "terminal_close" => self.close(&parse(&args)?),
             "terminal_log" => self.log(&parse(&args)?),
-            "worktree_list" => self.worktrees(),
+            "terminal_resize" => self.resize(&parse(&args)?),
+            "terminal_close" => self.close(&parse(&args)?),
             _ => Err(invalid(format!("{name} isn't carried out here yet"))),
         }?;
         if let Some(id) = request_id {
-            let mut state = self.state.lock();
-            if state.receipts.len() == RECEIPTS {
-                state.receipts.pop_front();
+            let mut receipts = self.receipts.lock();
+            if receipts.len() == RECEIPTS {
+                receipts.pop_front();
             }
-            state.receipts.push_back((id, args, done.clone()));
+            receipts.push_back((id, args, done.clone()));
         }
         Ok(done)
     }
@@ -146,10 +116,12 @@ impl Executor {
                 "requestId is 1 to 128 letters, digits, `_` and `-`",
             ));
         }
-        let state = self.state.lock();
-        match state.receipts.iter().find(|(seen, ..)| seen == id) {
+        match self.receipts.lock().iter().find(|(seen, ..)| seen == id) {
             Some((_, given, done)) if given == args => Ok(Some(done.clone())),
-            Some(_) => Err(invalid("that requestId came with other arguments before")),
+            Some(_) => Err(ProtocolError::new(
+                ErrorCode::RequestConflict,
+                "that requestId came with other arguments before",
+            )),
             None => Ok(None),
         }
     }
@@ -171,100 +143,28 @@ impl Executor {
         })
     }
 
-    fn terminals(&self, worktree: Option<&Selector>) -> Result<Vec<TerminalSummary>, ProtocolError> {
-        Self::answer(self.connection.list_terminals(worktree, &[]))
+    /// The terminal `handle` now, open or closed a moment ago.
+    fn record(&self, handle: &Handle) -> Result<TerminalRecord, ProtocolError> {
+        Ok(Self::answer(self.connection.get_terminal(handle))?.summary.record)
     }
 
-    /// The terminal `given` names, or the one a call naming none means: the one last acted
-    /// on in the caller's worktree, else its only one.
-    fn terminal(&self, given: Option<&str>) -> Result<TerminalSummary, ProtocolError> {
-        if let Some(handle) = given.filter(|given| given.starts_with("term_")) {
-            return (self.terminals(None)?.into_iter())
-                .find(|terminal| terminal.record.handle.as_str() == handle)
-                .ok_or_else(|| not_found(format!("no terminal is {handle}")));
-        }
-        let mut here = self.terminals(Some(&Selector::Current))?;
-        if let Some(name) = given {
-            return (here.into_iter())
-                .find(|terminal| terminal.record.name == name)
-                .ok_or_else(|| {
-                    not_found(format!(
-                        "your worktree has no terminal named {name:?}; terminal_list shows them"
-                    ))
-                });
-        }
-        let last = self.state.lock().last.clone();
-        if let Some(found) = last.and_then(|last| here.iter().find(|t| t.record.handle == last)) {
-            return Ok(found.clone());
-        }
-        if here.len() == 1
-            && let Some(only) = here.pop()
-        {
-            return Ok(only);
-        }
-        if here.is_empty() {
-            return Err(not_found(
-                "your worktree has no terminals; open one with terminal_open",
-            ));
-        }
-        let names: Vec<String> = (here.iter())
-            .map(|t| format!("{} ({})", t.record.name, t.record.handle))
-            .collect();
-        let handles = here.iter().map(|t| t.record.handle.clone()).collect();
-        Err(ProtocolError::new(
-            ErrorCode::AmbiguousTerminal,
-            format!("say which terminal: {}", names.join(", ")),
-        )
-        .with_details(ErrorDetails::Terminals { handles }))
-    }
-
-    /// The terminal `handle` now.
-    fn record(&self, handle: &Handle) -> Result<TerminalSummary, ProtocolError> {
-        (self.terminals(None)?.into_iter())
-            .find(|terminal| &terminal.record.handle == handle)
-            .ok_or_else(|| not_found(format!("{handle} is gone")))
-    }
-
-    fn remember(&self, handle: &Handle) {
-        self.state.lock().last = Some(handle.clone());
-    }
-
-    fn list(&self, args: ListArgs) -> Result<Done, ProtocolError> {
-        let worktree = Some(
-            args.worktree
-                .as_deref()
-                .map_or(Selector::Current, Selector::parse),
-        );
-        let status = args.status.unwrap_or_default();
-        let mut terminals =
-            Self::answer(self.connection.list_terminals(worktree.as_ref(), &status))?;
-        if let Some(labels) = &args.labels {
-            terminals.retain(|t| labels.iter().all(|label| t.record.labels.contains(label)));
-        }
+    fn list(&self, args: &ListArgs) -> Result<Done, ProtocolError> {
+        let worktree = (args.worktree.as_deref()).map_or(Selector::Current, Selector::parse);
+        let mut terminals = Self::answer(self.connection.list_terminals(Some(&worktree)))?;
         terminals.sort_by_key(|t| t.record.created_ms);
-        let start = match args.cursor.as_deref() {
-            Some(cursor) => cursor
-                .parse()
-                .map_err(|error| invalid(format!("cursor is a nextCursor: {error}")))?,
-            None => 0,
-        };
-        let limit = args.limit.unwrap_or(50).clamp(1, 500) as usize;
-        let page: Vec<&TerminalSummary> = terminals.iter().skip(start).take(limit).collect();
-        let next = (start + limit < terminals.len()).then(|| (start + limit).to_string());
-        let named: Vec<String> = (page.iter())
-            .map(|t| format!("{} ({})", t.record.name, t.record.status.words()))
+        let named: Vec<String> = (terminals.iter())
+            .map(|t| format!("{} ({})", t.record.display_title(), t.record.status.words()))
             .collect();
         let summary = match named.len() {
             0 => "no terminals".to_owned(),
-            n => format!(
-                "{n} terminal{}: {}",
-                if n == 1 { "" } else { "s" },
-                named.join(", ")
-            ),
+            1 => format!("1 terminal: {}", named.join(", ")),
+            n => format!("{n} terminals: {}", named.join(", ")),
         };
-        let page: Vec<Value> = page.into_iter().map(shape::summary).collect();
+        let listed: Vec<Value> = (terminals.iter())
+            .map(|TerminalSummary { record, preview }| shape::record(record, preview))
+            .collect();
         Ok(Done {
-            structured: json!({ "terminals": page, "nextCursor": next }),
+            structured: json!({ "terminals": listed }),
             summary,
         })
     }
@@ -279,43 +179,19 @@ impl Executor {
                 selector: (args.worktree.as_deref()).map_or(Selector::Current, Selector::parse),
                 cwd: args.cwd,
             },
-            name: Naming::Exactly(args.name),
             program,
             env: args.env.unwrap_or_default(),
             account: Account::InUse,
             size: args.size.map(|size| Size::cells(size.cols, size.rows)),
-            labels: args.labels.unwrap_or_default().into_iter().collect(),
-            if_exists: match args.if_exists {
-                Some(IfExistsArg::Error) => IfExists::Error,
-                Some(IfExistsArg::Attach) | None => IfExists::Attach,
-            },
-            respawn: args.respawn.unwrap_or(false),
+            close_after_exit: CloseAfterExit::Never,
         };
-        let (record, existed) = Self::answer(self.connection.open(&request))?;
-        self.remember(&record.handle);
-        let mut control = record.control.clone();
-        let claiming = args.claim.unwrap_or(true);
-        if claiming
-            && control.holder.is_none()
-            && let Ok(now) = self.connection.claim(&record.handle, false, None)
-        {
-            control = now;
+        let mut record = Self::answer(self.connection.open(&request))?;
+        if let Ok(control) = self.connection.claim(&record.handle) {
+            record.control = control;
         }
-        let verb = if existed { "found" } else { "opened" };
-        let mut summary = format!(
-            "{verb} {} ({}); {}",
-            record.name,
-            record.handle,
-            shape::holder(&control, &self.actor)
-        );
-        let mut record = record;
-        let pinned =
-            (args.size.filter(|_| claiming)).map(|size| self.pin_opened(&mut record, size));
-        let mut structured = json!({
-            "terminal": shape::record(&record, ""),
-            "existed": existed,
-            "control": shape::control(&control, &self.actor),
-        });
+        let pinned = args.size.map(|size| self.pin_opened(&mut record, size));
+        let mut summary = format!("opened {} ({})", record.display_title(), record.handle);
+        let mut structured = json!({ "terminal": shape::record(&record, "") });
         if let Some(pinned) = pinned {
             summary.push_str(&resize::opened(&mut structured, &record, pinned));
         }
@@ -325,91 +201,25 @@ impl Executor {
         })
     }
 
-    fn claim(&self, args: ClaimArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let handle = terminal.record.handle;
-        let takeover = args.takeover.unwrap_or(false);
-        let control = Self::answer(self.connection.claim(&handle, takeover, args.reason))?;
-        self.remember(&handle);
-        Ok(self.control_done(&terminal.record.name, &control, Value::Null))
-    }
-
-    fn release(&self, args: &TerminalArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let control = Self::answer(self.connection.release(&terminal.record.handle))?;
-        Ok(self.control_done(&terminal.record.name, &control, Value::Null))
-    }
-
-    fn control(&self, args: &TerminalArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let tail = self.log_tail(&terminal.record.handle, LogKind::Activity, 5)?;
-        let control = terminal.record.control;
-        Ok(self.control_done(&terminal.record.name, &control, Value::Array(tail)))
-    }
-
-    fn control_done(&self, name: &str, control: &Control, tail: Value) -> Done {
-        let mut structured = json!({ "control": shape::control(control, &self.actor) });
-        if !tail.is_null() {
-            structured["activityTail"] = tail;
-        }
-        Done {
-            structured,
-            summary: format!("{name}: {}", shape::holder(control, &self.actor)),
-        }
-    }
-
-    fn rename(&self, args: RenameArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let labels = args.labels.map(|labels| labels.into_iter().collect());
-        let handle = &terminal.record.handle;
-        Self::answer(self.connection.rename(handle, args.name, args.title, labels))?;
-        let now = self.record(&terminal.record.handle)?;
-        Ok(Done {
-            summary: format!("renamed {} to {}", terminal.record.name, now.record.name),
-            structured: json!({ "terminal": shape::summary(&now) }),
-        })
-    }
-
-    fn signal(&self, args: &SignalArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        Self::answer(self.connection.signal(&terminal.record.handle, args.signal))?;
-        self.remember(&terminal.record.handle);
-        Ok(Done {
-            summary: format!("sent {} to {}", args.signal.name(), terminal.record.name),
-            structured: json!({ "sent": args.signal.name() }),
-        })
-    }
-
-    /// Closes a terminal; one whose program runs needs the person, unless the client was
-    /// granted destruction.
+    /// Closes a terminal, ending its program: any an agent opened, and any other once its
+    /// program ended, or as it runs when the client was granted destruction.
     fn close(&self, args: &CloseArgs) -> Result<Done, ProtocolError> {
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let record = &terminal.record;
+        let record = self.record(&args.terminal)?;
         let live = record.status != Status::Exited && record.pid.is_some();
-        if live && !self.grants.contains(&Scope::Destructive) {
+        let agents = record.created_by.kind == ActorKind::Agent;
+        if live && !agents && !self.grants.contains(&Scope::Destructive) {
             return Err(ProtocolError::new(
-                ErrorCode::ConfirmationRequired,
+                ErrorCode::ScopeDenied,
                 format!(
-                    "{}'s program still runs: stop it (terminal_signal or terminal_send with \
-                     interrupt), then close it, or ask the person to close it",
-                    record.name
+                    "{}'s program runs and no agent opened it, so it's the person's to close",
+                    record.display_title()
                 ),
             ));
         }
-        Self::answer(self.connection.close_terminal(&record.handle))?;
+        self.claiming(&record.handle, || self.connection.close_terminal(&record.handle))?;
         Ok(Done {
-            summary: format!("closed {}", record.name),
-            structured: json!({ "closed": [record.handle], "confirmed": false }),
-        })
-    }
-
-    fn worktrees(&self) -> Result<Done, ProtocolError> {
-        let worktrees = Self::answer(self.connection.list_worktrees())?;
-        let summary = format!("{} worktrees with terminals", worktrees.len());
-        let worktrees: Vec<Value> = worktrees.iter().map(shape::worktree).collect();
-        Ok(Done {
-            structured: json!({ "worktrees": worktrees }),
-            summary,
+            summary: format!("closed {}", record.display_title()),
+            structured: json!({ "closed": record.handle }),
         })
     }
 }
@@ -421,8 +231,3 @@ fn parse<T: DeserializeOwned>(args: &Value) -> Result<T, ProtocolError> {
 fn invalid(message: impl Into<String>) -> ProtocolError {
     ProtocolError::new(ErrorCode::InvalidArgument, message)
 }
-
-fn not_found(message: impl Into<String>) -> ProtocolError {
-    ProtocolError::new(ErrorCode::TerminalNotFound, message)
-}
-

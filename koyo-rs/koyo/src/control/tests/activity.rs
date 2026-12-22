@@ -24,7 +24,7 @@ fn agents_read_what_every_client_did_and_a_client_what_it_did(cx: &mut TestAppCo
     allow("Cursor", &[Scope::Read, Scope::Navigate], cx);
     let agent = terminal("term_1");
     let cursor = external("Cursor");
-    call(&agent, "layout_set", json!({ "sidebar": false }), cx).unwrap();
+    call(&agent, "tab_open", json!({ "kind": "chat" }), cx).unwrap();
     call(
         &cursor,
         "settings_set",
@@ -52,7 +52,7 @@ fn agents_read_what_every_client_did_and_a_client_what_it_did(cx: &mut TestAppCo
     assert_eq!(entries[1]["error"]["code"], "scope_denied");
     assert!(entries[1].get("summary").is_none());
     assert_eq!(entries[2]["client"], "terminal:term_1");
-    assert_eq!(entries[2]["operation"], "layout_set");
+    assert_eq!(entries[2]["operation"], "tab_open");
     assert!(entries[2]["summary"].is_string() && entries[2].get("error").is_none());
     assert!(
         entries[0]["at"].as_u64() >= entries[2]["at"].as_u64(),

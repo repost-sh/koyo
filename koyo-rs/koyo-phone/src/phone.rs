@@ -17,6 +17,7 @@ use koyo_rpc::tls::Identity;
 
 use crate::error::PhoneError;
 use crate::feed;
+use crate::home;
 use crate::host;
 use crate::joining;
 use crate::request::{self, Answer, Request};
@@ -64,11 +65,14 @@ pub struct Phone {
     stop: Option<Sender<()>>,
     /// The thread that hands the updates on, waited for as the phone stops.
     feed: Option<JoinHandle<()>>,
+    /// The thread that keeps the home in the phone's folder, waited for as the phone stops, once
+    /// the feed handed on its last.
+    writer: Option<home::Writer>,
 }
 
 impl Phone {
-    /// Starts the phone whose key `seed` makes, with what `config` says, and dials every host of
-    /// the pool its folder keeps. `changed` is handed the phone's state now, again each time
+    /// Starts the phone whose key `seed` makes, with what `config` says, and, on its own thread,
+    /// reads the home its folder keeps and dials every host of the pool its folder keeps. `changed` is handed the phone's state now, again each time
     /// it changes, and every other update as it comes, from a thread of the phone's.
     pub fn start(
         seed: &[u8; 32],
@@ -98,20 +102,25 @@ impl Phone {
         let own = Entry::renewed(&key, description, pool.entry(&key.device()));
         let (stop_sender, stop) = bounded(0);
         let shared = Shared::new((key, identity), config, own, pool, stop);
+        let writer = home::write_on(&shared)?;
         let feed = std::thread::Builder::new()
             .name("phone-feed".into())
             .spawn({
                 let shared = Arc::clone(&shared);
-                move || feed::run(&shared, changed)
+                move || {
+                    home::load(&shared);
+                    for host in shared.hosts() {
+                        host::keep(&shared, host);
+                    }
+                    feed::run(&shared, changed);
+                }
             })?;
         shared.feed.changed();
-        for host in shared.hosts() {
-            host::keep(&shared, host);
-        }
         Ok(Phone {
             shared,
             stop: Some(stop_sender),
             feed: Some(feed),
+            writer: Some(writer),
         })
     }
 
@@ -178,8 +187,9 @@ impl Phone {
 }
 
 /// Stopping, the phone closes its connections and ends its threads, and returns once its
-/// feed has handed on its last update: nothing is handed on after. Dropped on the feed's own
-/// thread, as from within what it hands updates to, it doesn't wait for itself.
+/// feed has handed on its last update, and the home it handed on last is kept: nothing is handed
+/// on after. Dropped on the feed's own thread, as from within what it hands updates to, it doesn't
+/// wait for itself.
 impl Drop for Phone {
     fn drop(&mut self) {
         self.shared.stop();
@@ -188,6 +198,9 @@ impl Drop for Phone {
             && feed.thread().id() != std::thread::current().id()
         {
             let _ = feed.join();
+        }
+        if let Some(writer) = self.writer.take() {
+            writer.finish(&self.shared);
         }
     }
 }

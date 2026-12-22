@@ -12,9 +12,16 @@
     reason = "a test fails loudly at the step that broke"
 )]
 
+#[path = "../../examples/phone_host/accounts.rs"]
+mod accounts;
 mod chats;
 mod checkouts;
 mod ffi;
+#[path = "../../examples/phone_host/groups.rs"]
+mod groups;
+mod home;
+#[path = "../../examples/phone_host/homes.rs"]
+mod homes;
 #[path = "../../examples/phone_host/host.rs"]
 mod host;
 mod layouts;
@@ -25,10 +32,17 @@ mod mac;
 mod pool;
 mod projects;
 mod queue;
+#[path = "../../examples/phone_host/running.rs"]
+mod running;
 #[path = "../support/scratch.rs"]
 mod scratch;
 mod set_up_again;
+#[path = "../../examples/phone_host/settings.rs"]
+mod settings;
+mod switching;
 mod terminals;
+#[path = "../../examples/phone_host/tree.rs"]
+mod tree;
 mod worktrees;
 
 use std::collections::HashMap;
@@ -40,7 +54,7 @@ use std::time::Duration;
 use koyo_gateway_control::{Build, DeviceId};
 use koyo_host::daemons::Machine;
 use koyo_phone::packed::{Unpacked, unpack};
-use koyo_phone::{Config, Phone, Service, ServiceState, State, Update};
+use koyo_phone::{Config, DeviceState, Phone, Service, ServiceState, State, Update};
 
 use host::{Host, repository};
 use scratch::scratch;
@@ -70,6 +84,16 @@ fn stands(state: &State, host: DeviceId, service: Service) -> Option<ServiceStat
     };
     let device = devices.iter().find(|device| device.key == host)?;
     device.services.get(&service).cloned()
+}
+
+/// How `device` stands in `state`; none when it isn't listed.
+fn standing(state: &State, device: DeviceId) -> Option<DeviceState> {
+    let State::Member { devices, .. } = state else {
+        return None;
+    };
+    (devices.iter())
+        .find(|listed| listed.key == device)
+        .map(|listed| listed.state.clone())
 }
 
 /// The Mac called `name`, in a folder of its own, with all four daemons running: its gateway
@@ -104,12 +128,17 @@ impl TestPhone {
 
     /// The phone whose key `seed` makes, its folder in `root`.
     fn start(seed: [u8; 32], root: PathBuf) -> TestPhone {
+        TestPhone::beating(HEARTBEAT, seed, root)
+    }
+
+    /// The phone whose key `seed` makes, its folder in `root`, whose heartbeat is `heartbeat`.
+    fn beating(heartbeat: Duration, seed: [u8; 32], root: PathBuf) -> TestPhone {
         let build = Build {
             release: "test".parse().unwrap(),
             commit: env!("KOYO_COMMIT").parse().unwrap(),
         };
         let mut config = Config::new(root.join("phone"), "phone".parse().unwrap(), build);
-        config.heartbeat = HEARTBEAT;
+        config.heartbeat = heartbeat;
         let (sent, updates) = channel();
         let screens = Arc::new(Mutex::new(HashMap::new()));
         let shown = Arc::clone(&screens);

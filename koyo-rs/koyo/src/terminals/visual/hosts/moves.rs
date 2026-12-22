@@ -17,7 +17,7 @@ use koyo_agent::model::ThreadSummary;
 use koyo_workspace_control::MoveState;
 
 use super::super::drive::act;
-use super::{PATIENCE, answered, host_named, in_focus, last_said, new_worktree_on, shell_on};
+use super::{PATIENCE, answered, host_named, last_said, new_worktree_on, shell_on};
 use crate::delete_worktree::DeleteWorktreeDialog;
 use crate::modal;
 use crate::new_worktree::{NewWorktreeDialog, On};
@@ -218,7 +218,6 @@ fn arrived(
             seen.push(stands);
         }
         if let (Some(MoveState::Moving { .. }), Some(name), None) = (&now.2, moving, &pictured) {
-            in_focus(drawn)?;
             let still = where_now(drawn, id)
                 .is_some_and(|now| matches!(now.2, Some(MoveState::Moving { .. })));
             pictured = if still { Some(drawn.save(name)?) } else { None };
@@ -235,7 +234,6 @@ fn arrived(
         return Err("the chat's tab didn't follow the worktree".into());
     }
     let had = last_said(drawn, to, chat).ok_or_else(|| format!("{name} doesn't have the chat"))?;
-    in_focus(drawn)?;
     said.push(format!("the chat is where it was, reached on {name}, having said {had}"));
     where_now(drawn, id).ok_or_else(|| "the worktree isn't listed".into())
 }
@@ -271,14 +269,12 @@ fn waits_and_is_cancelled(
         Ok(matches!(where_now(drawn, id), Some((_, _, Some(MoveState::Waiting { .. })))))
     }))
     .map_err(|error| format!("the move didn't wait for the chat: {error}"))?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("move-waiting.png")?.display()));
     act(drawn, Box::new(CancelMove(id.clone())))?;
     (drawn.until(PATIENCE, |drawn| {
         Ok(matches!(where_now(drawn, id), Some((HostId::This, _, None))))
     }))
     .map_err(|error| format!("the move wasn't cancelled: {error}"))?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("move-cancelled.png")?.display()));
     said.push("the move waited for the chat at work, and Cancel cancelled it".into());
     answered(drawn, HostId::This, chat, before.as_deref())
@@ -388,7 +384,6 @@ fn deleted(drawn: &mut Drawn, id: &WorktreeId, parked: &Path, said: &mut Vec<Str
         .map_err(|error| error.to_string())?;
     (drawn.until(PATIENCE, |drawn| Ok(where_now(drawn, id).is_none() && !parked.exists())))
         .map_err(|error| format!("the worktree or its parked copy stayed: {error}"))?;
-    in_focus(drawn)?;
     said.push(format!("{}", drawn.save("deleted.png")?.display()));
     said.push("deleted, and its copy parked on the second host went too".into());
     Ok(())

@@ -1,13 +1,13 @@
-//! A chat through the phone (`phone_host fixtures`): made, listed, opened, set to a model, an
-//! effort and a mode its agent offers, said something to, its answer streaming in, and shown
-//! work, its work laid out quietly, asked for a plan, said something to while a turn works,
-//! which a stop holds in its queue, then closed.
+//! A chat through the phone (`phone_host fixtures`), made as the home is captured (`home`):
+//! opened, set to a model, an effort and a mode its agent offers, said something to, its answer
+//! streaming in, and shown work, its work laid out quietly, asked for a plan, said something to
+//! while a turn works, which a stop holds in its queue, then closed.
 
 use std::path::Path;
 
 use koyo_agent::ids::ThreadId;
 use koyo_agent::methods::UpdateParams;
-use koyo_agent::model::Mode;
+use koyo_agent::model::{Mode, Thread};
 use koyo_agent::timeline::RowKind;
 use koyo_agent::verbosity::Preset;
 use koyo_gateway_control::DeviceId;
@@ -17,25 +17,18 @@ use koyo_phone::{Answer, Request, Update};
 use super::{Recorder, put};
 use crate::host::Failed;
 
-/// A chat made, listed, opened, set to a model, an effort and a mode its agent offers, said
-/// something to, its answer streaming in, and shown work, its work laid out quietly, asked for a
-/// plan, said something to while a turn works, which a stop holds in its queue, then closed.
-pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> Result<(), Failed> {
+/// The chat `made` in `project` opened, set to a model, an effort and a mode its agent offers,
+/// said something to, its answer streaming in, and shown work, its work laid out quietly, asked
+/// for a plan, said something to while a turn works, which a stop holds in its queue, then
+/// closed.
+pub fn capture(
+    phone: &Recorder,
+    out: &Path,
+    host: DeviceId,
+    (project, made): (&Path, Thread),
+) -> Result<(), Failed> {
     let cwd = project.display().to_string();
-    let made = phone.ask(Request::CreateThread {
-        host,
-        cwd: cwd.clone(),
-    });
-    put(out, "answer-thread.json", outcome(&made).into_bytes())?;
-    let Ok(Answer::Thread(thread)) = made else {
-        return Err(format!("a new chat was answered {made:?}").into());
-    };
-    let (thread, provider) = (thread.id, thread.provider);
-    put(
-        out,
-        "answer-threads.json",
-        outcome(&phone.ask(Request::Threads { host })).into_bytes(),
-    )?;
+    let (thread, provider) = (made.id, made.provider);
     let open = Request::OpenThread {
         host,
         thread: thread.clone(),
@@ -68,18 +61,7 @@ pub fn capture(phone: &Recorder, out: &Path, host: DeviceId, project: &Path) -> 
         out,
         "answer-closed.json",
         outcome(&phone.ask(Request::CloseThread { host, thread })).into_bytes(),
-    )?;
-    put(
-        out,
-        "answer-threads-closed.json",
-        outcome(&phone.ask(Request::Threads { host })).into_bytes(),
-    )?;
-    let followed = phone.until("the chats' list without the one closed", |update| {
-        matches!(update, Update::Threads { threads, .. }
-            if threads.iter().all(|listed| !listed.summary.tab_open))
-        .then(|| update.clone())
-    })?;
-    put(out, "update-threads.json", serde_json::to_vec(&followed)?)
+    )
 }
 
 /// `thread` on `host` said something to, its answer streaming in, and asked to show its work,

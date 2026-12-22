@@ -2,8 +2,7 @@
 //! sign-in's popup), which the engine made already: each gets a tab right after its opener's,
 //! in front as Chrome would have shown it, of its opener's profile and maker, and goes when its
 //! page closes itself, the person taken back to its opener. One an agent's page opens out of
-//! the person's sight is the agent's, and stays behind unless the person set what agents open
-//! to show.
+//! the person's sight is the agent's, and stays behind.
 
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext};
 use koyo_browser_ipc::{AppRequest, HostEvent, PaneId};
@@ -115,20 +114,4 @@ fn a_popup_an_agents_page_opens_out_of_sight_is_the_agents_and_stays_behind(cx: 
     assert_eq!(shown.as_deref(), Some("https://b.example/"), "the person stays where they are");
     let popup = page_of(&shell, OPENED + 1, cx).expect("the popup's page");
     assert_eq!(popup.read_with(cx, |view, _| view.by()), By::Agent, "the agent's page's popup is the agent's");
-
-    cx.update(|cx| {
-        crate::settings::update(cx, |settings| {
-            settings.external_control.show_what_agents_open = true;
-        });
-    });
-    opens(
-        &host,
-        &opener,
-        (OPENED + 2, "https://a.example/again"),
-        true,
-        cx,
-    );
-    draw(window, cx);
-    let (_, shown) = tabs(&shell, cx);
-    assert_eq!(shown.as_deref(), Some("https://a.example/again"), "shown, as the person set what agents open");
 }

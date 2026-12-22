@@ -11,7 +11,8 @@ use koyo_term_control::CliChat;
 
 use super::content::{CliChatPane, Content, Device, ViewerFile};
 use super::page::Browser;
-use super::{NewPane, PaneKind};
+use super::terminal_group::TerminalGroup;
+use super::{NewPane, PaneKind, TermRef};
 use crate::browser::BrowserView;
 use crate::browser::profiles::By;
 use crate::devices::DeviceView;
@@ -37,9 +38,10 @@ pub struct Pane {
 }
 
 impl Pane {
-    /// An empty pane of `kind`, titled as a new tab of it.
-    pub fn new(kind: NewPane) -> Self {
-        Pane::of(Content::empty(kind))
+    /// An empty pane of `kind`, titled as a new tab of it: none of a terminal, which only the
+    /// terminal opened for it gives (`Content::empty`).
+    pub fn new(kind: NewPane) -> Option<Self> {
+        Content::empty(kind).map(Pane::of)
     }
 
     /// A new unsent chat pane configured for `provider`.
@@ -65,20 +67,64 @@ impl Pane {
         self.content.kind()
     }
 
-    /// The terminal the pane draws, by the number `crate::terminals` knows it by: a terminal
-    /// pane's, or the one a chat's CLI runs in.
-    pub fn terminal(&self) -> Option<u64> {
+    /// The terminals the pane holds: a terminal pane's, a terminal group's, or the one a chat's
+    /// CLI runs in once it's open.
+    pub fn terminals(&self) -> impl Iterator<Item = &TermRef> + '_ {
+        let chat = self.cli_chat().and_then(|chat| chat.terminal.as_ref());
+        self.shells().chain(chat)
+    }
+
+    /// The shells and programs the person runs that the pane holds: a terminal pane's, or a
+    /// terminal group's, never a chat's CLI.
+    pub fn shells(&self) -> impl Iterator<Item = &TermRef> + '_ {
+        let alone = match &self.content {
+            Content::Terminal(terminal) => Some(terminal),
+            _ => None,
+        };
+        let grouped = self
+            .terminal_group()
+            .into_iter()
+            .flat_map(TerminalGroup::held);
+        alone.into_iter().chain(grouped)
+    }
+
+    /// Whether the pane holds `terminal`, shown or not.
+    pub fn holds_terminal(&self, terminal: &TermRef) -> bool {
+        self.terminals().any(|held| held == terminal)
+    }
+
+    /// The terminal the pane draws now: a terminal pane's, the one a terminal group shows, or
+    /// the one a chat's CLI runs in once it's open.
+    pub fn drawn_terminal(&self) -> Option<&TermRef> {
         match &self.content {
-            Content::Terminal(id) => *id,
-            Content::CliChat(chat) => Some(chat.terminal),
+            Content::Terminal(terminal) => Some(terminal),
+            Content::TerminalGroup(group) => Some(&group.shown().terminal),
+            Content::CliChat(chat) => chat.terminal.as_ref(),
             _ => None,
         }
     }
 
-    /// A terminal pane's terminal: a shell or a program the person runs, never a chat's CLI.
-    pub fn shell(&self) -> Option<u64> {
+    /// The shell or program the pane draws now: a terminal pane's, or the one a terminal group
+    /// shows, never a chat's CLI.
+    pub fn drawn_shell(&self) -> Option<&TermRef> {
         match &self.content {
-            Content::Terminal(id) => *id,
+            Content::CliChat(_) => None,
+            _ => self.drawn_terminal(),
+        }
+    }
+
+    /// A terminal group's terminals, when the pane is one.
+    pub fn terminal_group(&self) -> Option<&TerminalGroup> {
+        match &self.content {
+            Content::TerminalGroup(group) => Some(group),
+            _ => None,
+        }
+    }
+
+    /// A terminal group's terminals, when the pane is one, to change.
+    pub fn terminal_group_mut(&mut self) -> Option<&mut TerminalGroup> {
+        match &mut self.content {
+            Content::TerminalGroup(group) => Some(group),
             _ => None,
         }
     }
@@ -96,9 +142,9 @@ impl Pane {
         matches!(self.content, Content::Chat(_))
     }
 
-    /// A chat in `chat`'s provider's own CLI, drawn by terminal `terminal`, titled after the
-    /// provider until its CLI titles it.
-    pub fn of_cli_chat(chat: CliChat, terminal: u64) -> Self {
+    /// A chat in `chat`'s provider's own CLI, drawn by `terminal` once it's open, titled after
+    /// the provider until its CLI titles it.
+    pub fn of_cli_chat(chat: CliChat, terminal: Option<TermRef>) -> Self {
         Pane {
             title: providers::display_name(&chat.provider).into(),
             ..Pane::of(Content::CliChat(CliChatPane { chat, terminal }))
@@ -217,6 +263,7 @@ impl Pane {
             Content::CliChat(pane) => Some(providers::favicon(&pane.chat.provider)),
             Content::Editor(_) => Some(crate::browser::editor::mark()),
             Content::Terminal(_)
+            | Content::TerminalGroup(_)
             | Content::Viewer(_)
             | Content::Desktop(_)
             | Content::Device(_)

@@ -57,13 +57,13 @@ impl ChatComposer {
 /// The composer closed, saying `says` beside its mark.
 pub(super) fn closed_card(says: &Line, p: Palette) -> Div {
     let card = div()
-        .relative()
         .w_full()
         .px_4()
         .py_3()
+        .rounded(px(RADIUS))
         .text_sm()
         .text_color(p.muted)
         .debug_selector(|| "chat-composer-closed".to_owned());
     let says = checklist::line(says, Scale::Text, p);
-    div().w_full().px_6().child(theme::frosted::card(card, px(RADIUS), p).child(says))
+    div().w_full().px_6().child(theme::card::floating(card, p).child(says))
 }

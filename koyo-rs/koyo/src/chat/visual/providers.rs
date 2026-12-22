@@ -51,7 +51,7 @@ impl Render for MenuStage {
                     .h(self.height + px(2. * PADDING))
                     .p(px(PADDING))
                     .rounded(px(12.))
-                    .bg(p.floating())
+                    .bg(p.card)
                     .text_color(p.text)
                     .child(self.rows.clone()),
             )

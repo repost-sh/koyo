@@ -1,4 +1,4 @@
-//! The window, what clients did and the accounts (`app.proto`), and the requests of every
+//! The window and what clients did (`app.proto`), and the requests of every
 //! operation that takes nothing.
 
 use koyo_proto::app::v1 as pb;
@@ -6,18 +6,11 @@ use koyo_rpc::call::{Invalid, required};
 use koyo_rpc::said_as;
 
 use crate::convert::{all, chosen, enumerated, enumeration, given, number, read_all};
-use crate::ops::accounts::{
-    AccountWindow, ClaudeAccount, ClaudeAccountsListOutput, GoogleAccountInfo,
-    GoogleAccountsListOutput,
-};
 use crate::ops::activity::{
     ActivityDecision, ActivityEntry, ActivityError, ActivityKind, ActivityListInput,
     ActivityListOutput, Caller,
 };
-use crate::ops::app::{
-    AppStatusOutput, LayoutSetInput, LayoutState, McpStatus, Route, Selected, SettingsOpenInput,
-    SettingsPage,
-};
+use crate::ops::app::{AppStatusOutput, McpStatus, Route, Selected, SettingsPage};
 use crate::ops::shared::NoInput;
 
 said_as!(
@@ -25,10 +18,7 @@ said_as!(
     FollowAppStatusRequest,
     FollowProjectsRequest,
     FollowSettingsRequest,
-    FocusAppRequest,
-    CloseSettingsRequest,
-    ListClaudeAccountsRequest,
-    ListGoogleAccountsRequest,
+    ListAccountsRequest,
     GetSettingsRequest,
     ListProjectsRequest,
     ListPagesRequest,
@@ -50,6 +40,7 @@ enumeration!(SettingsPage {
     RemoteAccess,
     About,
     Acknowledgements,
+    Terminal,
 });
 
 impl From<AppStatusOutput> for pb::AppStatus {
@@ -124,80 +115,8 @@ impl TryFrom<pb::AppStatus> for AppStatusOutput {
 
 said_as!(
     AppStatusOutput => status in GetAppStatusResponse,
-    FocusAppResponse,
-    OpenSettingsResponse,
-    CloseSettingsResponse,
     FollowAppStatusResponse,
 );
-
-impl TryFrom<LayoutSetInput> for pb::SetLayoutRequest {
-    type Error = Invalid;
-
-    fn try_from(value: LayoutSetInput) -> Result<Self, Invalid> {
-        Ok(pb::SetLayoutRequest {
-            sidebar: value.sidebar,
-            bottom_panel: value.bottom_panel,
-            environment_panel: value.environment_panel,
-        })
-    }
-}
-
-impl TryFrom<pb::SetLayoutRequest> for LayoutSetInput {
-    type Error = Invalid;
-
-    fn try_from(value: pb::SetLayoutRequest) -> Result<Self, Invalid> {
-        Ok(LayoutSetInput {
-            sidebar: value.sidebar,
-            environment_panel: value.environment_panel,
-            bottom_panel: value.bottom_panel,
-        })
-    }
-}
-
-impl From<LayoutState> for pb::SetLayoutResponse {
-    fn from(value: LayoutState) -> Self {
-        pb::SetLayoutResponse {
-            panels: Some(pb::Panels {
-                sidebar: value.sidebar_open,
-                bottom_panel: value.bottom_panel_open,
-                environment_panel: value.environment_panel_open,
-            }),
-        }
-    }
-}
-
-impl TryFrom<pb::SetLayoutResponse> for LayoutState {
-    type Error = Invalid;
-
-    fn try_from(value: pb::SetLayoutResponse) -> Result<Self, Invalid> {
-        let panels = required(value.panels, "the panels")?;
-        Ok(LayoutState {
-            sidebar_open: panels.sidebar,
-            bottom_panel_open: panels.bottom_panel,
-            environment_panel_open: panels.environment_panel,
-        })
-    }
-}
-
-impl TryFrom<SettingsOpenInput> for pb::OpenSettingsRequest {
-    type Error = Invalid;
-
-    fn try_from(value: SettingsOpenInput) -> Result<Self, Invalid> {
-        Ok(pb::OpenSettingsRequest {
-            page: number::<_, pb::SettingsPage>(value.page),
-        })
-    }
-}
-
-impl TryFrom<pb::OpenSettingsRequest> for SettingsOpenInput {
-    type Error = Invalid;
-
-    fn try_from(value: pb::OpenSettingsRequest) -> Result<Self, Invalid> {
-        Ok(SettingsOpenInput {
-            page: chosen::<pb::SettingsPage, _>(value.page, "a settings page")?,
-        })
-    }
-}
 
 impl TryFrom<ActivityListInput> for pb::ListActivityRequest {
     type Error = Invalid;
@@ -348,101 +267,5 @@ impl TryFrom<pb::ActivityEntry> for ActivityEntry {
             }
         }
         Ok(entry)
-    }
-}
-
-impl From<AccountWindow> for pb::UsageWindow {
-    fn from(value: AccountWindow) -> Self {
-        pb::UsageWindow {
-            name: value.name,
-            percent: value.percent,
-            resets_at_ms: value.resets_at.unwrap_or_default(),
-        }
-    }
-}
-
-impl From<pb::UsageWindow> for AccountWindow {
-    fn from(value: pb::UsageWindow) -> Self {
-        AccountWindow {
-            name: value.name,
-            percent: value.percent,
-            resets_at: given(value.resets_at_ms),
-        }
-    }
-}
-
-impl From<ClaudeAccountsListOutput> for pb::ListClaudeAccountsResponse {
-    fn from(value: ClaudeAccountsListOutput) -> Self {
-        pb::ListClaudeAccountsResponse {
-            accounts: (value.accounts.into_iter())
-                .map(|account| pb::ClaudeAccount {
-                    email: account.email,
-                    in_use: account.in_use,
-                    token_expires_at_ms: account.token_expires_at.unwrap_or_default(),
-                    windows: all(account.windows),
-                    read_at_ms: account.read_at.unwrap_or_default(),
-                })
-                .collect(),
-        }
-    }
-}
-
-impl TryFrom<pb::ListClaudeAccountsResponse> for ClaudeAccountsListOutput {
-    type Error = Invalid;
-
-    fn try_from(value: pb::ListClaudeAccountsResponse) -> Result<Self, Invalid> {
-        Ok(ClaudeAccountsListOutput {
-            accounts: (value.accounts.into_iter())
-                .map(|account| ClaudeAccount {
-                    email: account.email,
-                    in_use: account.in_use,
-                    token_expires_at: given(account.token_expires_at_ms),
-                    windows: all(account.windows),
-                    read_at: given(account.read_at_ms),
-                })
-                .collect(),
-        })
-    }
-}
-
-impl From<GoogleAccountsListOutput> for pb::ListGoogleAccountsResponse {
-    fn from(value: GoogleAccountsListOutput) -> Self {
-        pb::ListGoogleAccountsResponse {
-            tracking: value.tracking_enabled,
-            accounts: (value.accounts.into_iter())
-                .map(|account| pb::GoogleAccount {
-                    id: account.id,
-                    label: account.label,
-                    email: account.email.unwrap_or_default(),
-                    plan: account.plan.unwrap_or_default(),
-                    active: account.active,
-                    windows: all(account.windows),
-                    read_at_ms: account.read_at.unwrap_or_default(),
-                })
-                .collect(),
-            note: value.note.unwrap_or_default(),
-        }
-    }
-}
-
-impl TryFrom<pb::ListGoogleAccountsResponse> for GoogleAccountsListOutput {
-    type Error = Invalid;
-
-    fn try_from(value: pb::ListGoogleAccountsResponse) -> Result<Self, Invalid> {
-        Ok(GoogleAccountsListOutput {
-            tracking_enabled: value.tracking,
-            accounts: (value.accounts.into_iter())
-                .map(|account| GoogleAccountInfo {
-                    id: account.id,
-                    label: account.label,
-                    email: given(account.email),
-                    plan: given(account.plan),
-                    active: account.active,
-                    windows: all(account.windows),
-                    read_at: given(account.read_at_ms),
-                })
-                .collect(),
-            note: given(value.note),
-        })
     }
 }

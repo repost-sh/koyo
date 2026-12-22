@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use koyo_browser_ipc::mach;
 use koyo_desk_wire::link::{
-    Answer, Ask, DesktopState, FromHost, Lent, PROTOCOL, Refusal, ToHost, Window,
+    Answer, Ask, DesktopState, FromHost, Lent, PROTOCOL, Recording, Refusal, ToHost, Window,
 };
 use koyo_desk_wire::{read_frame, write_frame};
 
@@ -213,12 +213,12 @@ impl Driver {
                 ..
             } => {
                 self.host = pid;
-                self.grants = (accessibility, screen_recording);
+                self.grants = (accessibility, screen_recording == Recording::Given);
             }
             FromHost::Grants {
                 accessibility,
                 screen_recording,
-            } => self.grants = (accessibility, screen_recording),
+            } => self.grants = (accessibility, screen_recording == Recording::Given),
             FromHost::Desktop { state } => self.desktop = Some(state),
             FromHost::Windows { windows, backdrop } => {
                 (self.windows, self.backdrop) = (windows, backdrop);

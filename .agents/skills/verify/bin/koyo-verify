@@ -209,7 +209,7 @@ HTML
     --arg tabs "$tabs" --arg address_bar "$address_bar" --arg client "$CLIENT" '{
     downloads_dir: $dl, agent_desktop: false,
     on_quit: "End",
-    externalControl: { enabled: true, port: 0, showWhatAgentsOpen: false, pagesOpenAt: "fill",
+    externalControl: { enabled: true, port: 0, pagesOpenAt: "fill",
       clients: [{ name: $client, approvedAt: 0,
         scopes: ["read", "navigate", "manage", "browser", "settings", "destructive"] }] } }
     + ({ tabs: $tabs, address_bar: $address_bar } | with_entries(select(.value != "")))' \

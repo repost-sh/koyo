@@ -25,7 +25,7 @@ use koyo_rpc::call::{Invalid, caused_by, deadline, timed_out};
 
 use crate::convert::refused;
 use crate::event::Event;
-use crate::protocol::{Hello, ProtocolError, Welcome};
+use crate::protocol::{Hello, OLDEST_DAEMON, ProtocolError, Welcome};
 
 mod attach;
 mod calls;
@@ -36,7 +36,7 @@ pub use attach::{Attachment, Frame, Output, Reading, SnapshotChunk, Typist};
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The metadata every call of a session names it in.
 pub const SESSION_HEADER: &str = "koyo-session";
-/// The largest message either side takes: a screenshot's PNG, whole.
+/// The largest message either side takes.
 pub const MAX_MESSAGE: usize = 16 << 20;
 
 #[derive(Debug)]
@@ -205,6 +205,12 @@ impl Connection {
             Some(pb::watch_response::Kind::Welcome(welcome)) => welcome.try_into()?,
             _ => return Err(ClientError::Closed),
         };
+        if welcome.daemon_version < OLDEST_DAEMON {
+            return Err(ClientError::Behind(Behind {
+                side: Side::Host,
+                needs: release,
+            }));
+        }
         let session: AsciiMetadataValue = MetadataValue::try_from(welcome.session.as_str())
             .map_err(|error| Invalid(format!("a session named {:?}: {error}", welcome.session)))?;
         let closed = Arc::new(AtomicBool::new(false));
@@ -249,8 +255,22 @@ impl Connection {
     where
         F: Future<Output = Result<tonic::Response<T>, Status>>,
     {
+        self.call_within(message, REQUEST_TIMEOUT, call)
+    }
+
+    /// Runs one call of the session with `message`, which the daemon must answer within
+    /// `timeout`, and waits for its answer.
+    fn call_within<M, T, F>(
+        &self,
+        message: M,
+        timeout: Duration,
+        call: impl FnOnce(Rpc, Request<M>) -> F,
+    ) -> Result<T, ClientError>
+    where
+        F: Future<Output = Result<tonic::Response<T>, Status>>,
+    {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-        match runtime.block_on(call(self.rpc.clone(), timely(message))) {
+        match runtime.block_on(call(self.rpc.clone(), deadline(message, timeout))) {
             Ok(answer) => Ok(answer.into_inner()),
             Err(status) => Err(ClientError::of(&status, &self.release)),
         }

@@ -4,12 +4,14 @@
 //! without being told. Accessibility the host reads itself, a few times a second while it
 //! waits. Screen Recording a running process never learns of, so a process of the loader
 //! started afresh is asked every second, and once it says yes the host is started again by
-//! itself, which is how that grant takes hold.
+//! itself, which is how that grant takes hold. A grant macOS says is given and refuses the host
+//! all the same ([`Recording::Refused`]) reads as given to a fresh process too, so there the
+//! person switches it off and on again, and the host is started again once it was seen off.
 
 use std::time::{Duration, Instant};
 
 use gpui_kit::Context;
-use koyo_desk_wire::link::DesktopState;
+use koyo_desk_wire::link::{DesktopState, Recording};
 
 use super::{Desk, State, host};
 use crate::beat::is_frontmost;
@@ -67,7 +69,7 @@ impl Desk {
             (State::Running, Some(grants), _) if !grants.accessibility => {
                 Step::Needs(Grant::Accessibility)
             }
-            (State::Running, Some(grants), _) if !grants.screen_recording => {
+            (State::Running, Some(grants), _) if !grants.records() => {
                 Step::Needs(Grant::ScreenRecording)
             }
             (State::Running, Some(_), Some(DesktopState::Ready { .. })) => Step::Ready,
@@ -152,6 +154,7 @@ impl Desk {
             return;
         }
         self.probing = Some(cx.spawn(async move |this, cx| {
+            let mut seen_off = false;
             loop {
                 cx.background_executor().timer(PROBED_EVERY).await;
                 let waits = this.update(cx, |this, cx| {
@@ -175,8 +178,12 @@ impl Desk {
                 })
                 .await;
                 let given = matches!(probed, Ok((_, true)));
+                seen_off |= matches!(probed, Ok((_, false)));
                 let restarted = this.update(cx, |this, cx| {
-                    if given && this.step() == Step::Needs(Grant::ScreenRecording) {
+                    let stands = this.grants.map(|grants| grants.screen_recording);
+                    let anew = stands.is_some_and(|stands| given_anew(stands, given, seen_off));
+                    if anew && this.step() == Step::Needs(Grant::ScreenRecording) {
+                        seen_off = false;
                         log::info!(
                             "Screen Recording was given: starting the agent desktop's host again"
                         );
@@ -192,7 +199,36 @@ impl Desk {
     }
 }
 
+/// Whether Screen Recording, which stands as `stands` for the host that runs, holds for one
+/// started now: a fresh process says it's `given`, and where macOS refused it while saying so,
+/// one said it wasn't since (`seen_off`), so it was switched on anew.
+fn given_anew(stands: Recording, given: bool, seen_off: bool) -> bool {
+    match stands {
+        Recording::Given => false,
+        Recording::Missing => given,
+        Recording::Refused => given && seen_off,
+    }
+}
+
 /// Where the desk keeps what its host and link need.
 pub(super) fn desk_dir() -> Option<std::path::PathBuf> {
     settings::data_dir().map(|data| data.join("desk"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host macOS refuses is started again only once the grant was switched off and on: a
+    /// fresh process says it's given all along, and starting it for that would have it refused
+    /// again, with another alert, over and over.
+    #[test]
+    fn a_refused_grant_takes_hold_only_once_it_was_switched_off_and_on() {
+        assert!(given_anew(Recording::Missing, true, false));
+        assert!(!given_anew(Recording::Missing, false, true));
+        assert!(!given_anew(Recording::Refused, true, false), "macOS said so all along");
+        assert!(!given_anew(Recording::Refused, false, true), "still off");
+        assert!(given_anew(Recording::Refused, true, true));
+        assert!(!given_anew(Recording::Given, true, true), "nothing to wait for");
+    }
 }

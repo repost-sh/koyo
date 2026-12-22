@@ -8,7 +8,8 @@ use koyo_agent::ids::ThreadId;
 use koyo_term_control::CliChat;
 
 use super::page::Browser;
-use super::{NewPane, PaneKind};
+use super::terminal_group::TerminalGroup;
+use super::{NewPane, PaneKind, TermRef};
 use crate::agent_desktop::DeskView;
 use crate::devices::{Chosen, DeviceView};
 use crate::browser::EditorView;
@@ -38,11 +39,11 @@ impl ChatPane {
 }
 
 /// What a chat pane shows when the chat runs in its provider's own CLI: the chat, and the
-/// terminal that draws it, by the number `crate::terminals` knows it by.
+/// terminal that draws it once it's open, none before (`terminals/chat.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliChatPane {
     pub chat: CliChat,
-    pub terminal: u64,
+    pub terminal: Option<TermRef>,
 }
 
 /// What a pane shows.
@@ -52,8 +53,11 @@ pub enum Content {
     Chat(ChatPane),
     /// A chat in its provider's own CLI, which a terminal draws.
     CliChat(CliChatPane),
-    /// Its terminal, by the number `crate::terminals` knows it by.
-    Terminal(Option<u64>),
+    /// Its terminal: one the person took out of its checkout's terminal group into a tab of its
+    /// own.
+    Terminal(TermRef),
+    /// Its checkout's terminal group: the terminals opened on it, one shown at a time.
+    TerminalGroup(TerminalGroup),
     Browser(Browser),
     /// The checkout's Editor (`crate::editor`), its one at most: its view, none until its tab
     /// is shown or something is shown in it.
@@ -74,6 +78,7 @@ impl Content {
         match self {
             Content::Chat(_) | Content::CliChat(_) => PaneKind::Chat,
             Content::Terminal(_) => PaneKind::Terminal,
+            Content::TerminalGroup(_) => PaneKind::TerminalGroup,
             Content::Browser(_) => PaneKind::Browser,
             Content::Editor(_) => PaneKind::Editor,
             Content::Viewer(_) => PaneKind::Viewer,
@@ -83,25 +88,32 @@ impl Content {
         }
     }
 
-    /// What a new pane of `kind` shows: a chat with no thread, a terminal with none, the start
-    /// page, the desktop or the device picker with no view yet, or the launcher.
-    pub fn empty(kind: NewPane) -> Self {
-        match kind {
+    /// What a new pane of `kind` shows: a chat with no thread, the start page, the desktop or
+    /// the device picker with no view yet, or the launcher. None for a terminal: a terminal's
+    /// pane shows the terminal opened for it, which comes once its daemon says it's open
+    /// (`Shell::open_terminal`).
+    pub fn empty(kind: NewPane) -> Option<Self> {
+        Some(match kind {
             NewPane::Chat => Content::Chat(ChatPane::new(crate::providers::CLAUDE)),
-            NewPane::Terminal => Content::Terminal(None),
+            NewPane::Terminal => return None,
             NewPane::Browser => Content::Browser(Browser::start()),
             NewPane::Desktop => Content::Desktop(None),
             NewPane::Device => Content::Device(Device::Unmade(None)),
             NewPane::Launcher => Content::Launcher,
-        }
+        })
     }
 
     /// Lets go of its views, for a tab kept closed, keeping what makes them again once the tab
     /// is back and shown (`Shell::make_shown`): a page its address, its icon and whose it is, a
     /// viewer its file, a device the device it shows; the Editor and the desktop are made anew.
+    /// A chat's CLI ends with its tab (`terminals/chat.rs`): back, it opens its chat again.
     pub(super) fn let_go(&mut self, cx: &App) {
         match self {
-            Content::Chat(_) | Content::CliChat(_) | Content::Terminal(_) | Content::Launcher => {}
+            Content::CliChat(chat) => chat.terminal = None,
+            Content::Chat(_)
+            | Content::Terminal(_)
+            | Content::TerminalGroup(_)
+            | Content::Launcher => {}
             Content::Browser(browser) => browser.let_go(),
             Content::Editor(view) => *view = None,
             Content::Viewer(file) => *file = ViewerFile::Unopened(file.path(cx)),

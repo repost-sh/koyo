@@ -32,6 +32,22 @@ extension View {
             }
         }
     }
+
+    /// Asks `asked`'s question before closing what `item` holds while it holds something, with the
+    /// one answer Close, which `close` does.
+    func closeConfirmation<Item: Sendable>(
+        about item: Binding<Item?>,
+        asked: @escaping (Item) -> Confirmation?,
+        close: @escaping (Item) -> Void
+    ) -> some View {
+        confirmation(
+            about: item,
+            asked: asked,
+            answer: Words.close,
+            answerID: "confirm-close",
+            act: close
+        )
+    }
 }
 
 extension Binding where Value == Bool {

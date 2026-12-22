@@ -1,9 +1,9 @@
 //! Shell integration end to end: a real zsh with Ghostty's scripts, its marks read as status.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use koyo_term_control::{
-    Account, ClientKind, IfExists, Naming, OpenRequest, Place, Program, Selector, Size, Status,
+    Account, ClientKind, CloseAfterExit, OpenRequest, Place, Program, Selector, Size, Status,
     TermDir, TerminalRecord,
 };
 
@@ -25,14 +25,13 @@ fn an_integrated_zsh_reports_prompts_commands_and_exit_codes() {
             .unwrap()
             .record
     };
-    let at_prompt =
-        |record: &TerminalRecord| record.status == Status::Idle && record.status_reason == "prompt";
+    let at_prompt = |record: &TerminalRecord| record.status == Status::Prompt;
     wait_until("the prompt", || at_prompt(&record(&client)));
 
     shown.typist.input(b"sleep 1; false\r").unwrap();
     wait_until("the command to run", || {
         let record = record(&client);
-        record.status == Status::Running && record.status_reason == "command running"
+        record.status == Status::Running && record.status_reason.is_empty()
     });
     wait_until("the prompt after it", || {
         let record = record(&client);
@@ -54,7 +53,6 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
             selector: Selector::Current,
             cwd: Some(home),
         },
-        name: Naming::Exactly("zsh".into()),
         program: Some(Program::Argv {
             program: "/bin/zsh".into(),
             args: vec!["-i".into()],
@@ -65,11 +63,9 @@ pub(super) fn open_zsh(client: &Client, dir: &TermDir) -> TerminalRecord {
         ]),
         account: Account::InUse,
         size: Some(Size::cells(60, 12)),
-        labels: BTreeSet::new(),
-        if_exists: IfExists::Attach,
-        respawn: false,
+        close_after_exit: CloseAfterExit::Never,
     };
-    client.opened(&request).0
+    client.opened(&request)
 }
 
 /// Linux's bash is 5, which Koyo integrates as Ghostty does: a login shell that is bash runs
@@ -95,19 +91,18 @@ fn a_bash_login_shell_runs_in_posix_mode_and_reports_prompts_commands_and_exit_c
             ("SHELL".to_owned(), "/bin/bash".to_owned()),
         ]),
         size: Some(Size::cells(60, 12)),
-        ..OpenRequest::new(place, Naming::Exactly("bash".into()), Program::Shell)
+        ..OpenRequest::new(place, Program::Shell)
     };
-    let handle = client.opened(&request).0.handle;
+    let handle = client.opened(&request).handle;
     let shown = client.attach(&handle, None);
-    let at_prompt =
-        |record: &TerminalRecord| record.status == Status::Idle && record.status_reason == "prompt";
+    let at_prompt = |record: &TerminalRecord| record.status == Status::Prompt;
     wait_until("the prompt", || at_prompt(&client.record(&handle)));
 
     let typed = "sleep 1; tr '\\0' ' ' < /proc/$$/cmdline; echo; false\r";
     shown.typist.input(typed.as_bytes()).unwrap();
     wait_until("the command to run", || {
         let record = client.record(&handle);
-        record.status == Status::Running && record.status_reason == "command running"
+        record.status == Status::Running && record.status_reason.is_empty()
     });
     wait_until("the prompt after it", || {
         let record = client.record(&handle);

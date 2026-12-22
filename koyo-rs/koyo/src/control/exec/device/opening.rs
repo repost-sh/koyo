@@ -1,6 +1,6 @@
 //! Opening and closing devices: a simulator of Koyo's set started (or made) in a tab of its
-//! own, or a real device plugged in and lent to the agent, out of the person's sight unless they
-//! chose to see what agents open; and shut down or let go with its tab closed.
+//! own, or a real device plugged in and lent to the agent, out of the person's sight; and shut down
+//! or let go with its tab closed.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -82,7 +82,6 @@ fn choose(set: &Path, input: &DeviceOpenInput, last: Option<&str>, room: &Room) 
 /// Opens the tab of `chosen`, started, for `caller`, whose device it is (a real one lent to
 /// it); its pane.
 fn opened(caller: &Caller, chosen: Chosen, cx: &mut App) -> Result<u64, ControlError> {
-    let shows = crate::control::policy::shows(None, cx);
     let udid = chosen.udid.clone();
     let simulator = !chosen.phone;
     if simulator {
@@ -91,8 +90,8 @@ fn opened(caller: &Caller, chosen: Chosen, cx: &mut App) -> Result<u64, ControlE
             return Err(too_many(&names));
         }
     }
-    let pane = update_shell(cx, |shell, window, cx| {
-        beside::tab(shell, caller, shows, window, cx, |shared, by, place, cx| {
+    let pane = update_shell(cx, |shell, _, cx| {
+        beside::tab(shell, caller, cx, |shared, by, place, cx| {
             shared.device_pane_at(by, Some(chosen), place, cx)
         })
     })?

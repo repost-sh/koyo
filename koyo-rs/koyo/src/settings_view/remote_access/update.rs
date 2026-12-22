@@ -25,7 +25,7 @@ pub(super) fn ask(member: Member, held: &Held, window: &mut Window, cx: &mut App
 /// terminals running there: build, serve; and the chats at work there: Fix the login."
 pub(super) fn ending(name: &str, held: &Held) -> String {
     let terminals: Vec<&str> = (held.terminals.iter())
-        .map(|terminal| terminal.name.as_str())
+        .map(|terminal| terminal.title.as_str())
         .collect();
     let mut ends = Vec::new();
     if !terminals.is_empty() {

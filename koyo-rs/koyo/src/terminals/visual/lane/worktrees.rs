@@ -7,7 +7,6 @@ use super::{open_terminal, start_long};
 use crate::modal;
 use crate::new_worktree::NewWorktreeDialog;
 use crate::delete_worktree::DeleteWorktreeDialog;
-use crate::model::Pane;
 use crate::place::{Key, Seat, WorktreeId};
 use crate::projects::{DeleteWorktree, NewWorktreeIn};
 use crate::visual::Drawn;
@@ -109,7 +108,7 @@ pub fn deleted(lane: &mut Lane, step: &Step) -> Ran {
     })?;
     let words = lane.sidebar_words();
     lane.saw_all("sidebar", &words);
-    let tabs = lane.drawn.panes_in(&at, Pane::terminal);
+    let tabs = lane.drawn.terminals_in(&at);
     lane.expect(tabs.is_empty(), "no terminal tab left in it")?;
     Ok(format!("the question named {}; {name} and its terminal gone", named.join(", ")))
 }

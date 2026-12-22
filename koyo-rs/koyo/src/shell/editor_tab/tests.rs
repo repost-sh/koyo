@@ -1,7 +1,6 @@
 //! The checkout's one Editor: every file opened on a checkout goes to the same Editor pane,
-//! another checkout gets its own; ⌘⇧E and the buttons in a chat's header show it, Changes asking
-//! it for what changed; asked for in a chat it's beside that chat, anywhere else in a tab of
-//! its own.
+//! another checkout gets its own; ⌘⇧E shows it, View › Changes asking it for what changed; asked
+//! for in a chat it's beside that chat, anywhere else in a tab of its own.
 
 use std::path::Path;
 
@@ -12,7 +11,7 @@ use crate::editor::{Place, Show, WORKBENCH};
 use crate::model::{NewPane, PaneKind};
 use crate::shell::Shell;
 use crate::test_support::{
-    click, draw, editors_asked, keyboard_in, press, repo, select, shell_on_chat, shell_with, tabs,
+    draw, editors_asked, keyboard_in, press, repo, select, shell_on_chat, shell_with, tabs,
     with_shell,
 };
 
@@ -108,35 +107,6 @@ fn cmd_shift_e_shows_the_checkouts_one_editor_beside_the_chat_its_asked_in(
     assert!(keyboard_in(window, WORKBENCH, cx), "the Editor has the keyboard");
     assert_eq!(editors_asked(&shell, cx), [Vec::<Show>::new()], "the workbench told nothing");
     let _ = std::fs::remove_dir_all(root);
-}
-
-/// The Changes button in a chat's header asks the worktree's Editor to show what changed, in its
-/// Source Control; the Editor is beside the chat, and takes the keyboard.
-#[gpui_kit::test]
-fn the_changes_button_shows_the_changes_in_the_editor_beside_the_chat(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("editor-changes-button", cx);
-    click(window, "show-changes-0-0", cx);
-    draw(window, cx);
-    assert_eq!(tabs(&shell, cx), ["[New chat|Editor]"]);
-    assert_eq!(editors_asked(&shell, cx), [[Show::Changes]]);
-    assert!(keyboard_in(window, WORKBENCH, cx), "the Editor has the keyboard");
-}
-
-/// The Editor button in a chat's header shows the worktree's Editor as it is beside the chat,
-/// with the keyboard; pressed again from the chat, it's the same one where it is.
-#[gpui_kit::test]
-fn the_editor_button_shows_the_editor_beside_the_chat(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("editor-button", cx);
-    click(window, "show-editor-0-0", cx);
-    draw(window, cx);
-    assert_eq!(tabs(&shell, cx), ["[New chat|Editor]"]);
-    assert_eq!(editors_asked(&shell, cx), [Vec::<Show>::new()], "the workbench told nothing");
-    assert!(keyboard_in(window, WORKBENCH, cx), "the Editor has the keyboard");
-
-    click(window, "show-editor-0-0", cx);
-    draw(window, cx);
-    assert_eq!(tabs(&shell, cx), ["[New chat|Editor]"], "the one beside it already");
-    assert!(keyboard_in(window, WORKBENCH, cx));
 }
 
 /// A file opened from a chat, as a link in it does, is in the Editor beside that chat.

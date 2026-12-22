@@ -36,11 +36,39 @@ impl Session {
         reply.ok(u32::try_from(bytes.len()).unwrap_or(u32::MAX));
     }
 
+    /// Types the line the terminal was opened to type into its login shell, as whoever opened it,
+    /// then Enter, once the shell is at its prompt, or quiet, the most a shell without marks says.
+    pub(super) fn type_opened_line(&mut self) {
+        if !self.record.status.idle() {
+            return;
+        }
+        let Some(line) = self.typed.take() else {
+            return;
+        };
+        let send = SendRequest {
+            handle: self.record.handle.clone(),
+            text: Some(line),
+            paste: None,
+            keys: Vec::new(),
+            enter: true,
+        };
+        let bytes = match self.encode_send(&send) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                log::warn!("{}: couldn't type its line: {}", self.record.handle, error.message);
+                return;
+            }
+        };
+        let actor = self.record.created_by.clone();
+        let (command, action) = describe(&send);
+        self.status.input();
+        self.commands.last_writer = Some(actor.clone());
+        self.log(&actor, command, action, Ok(()));
+        self.write_pty(&bytes);
+    }
+
     fn encode_send(&mut self, send: &SendRequest) -> Result<Vec<u8>, ProtocolError> {
         let mut bytes = Vec::new();
-        if send.interrupt {
-            bytes.extend(self.encode_chord("ctrl+c")?);
-        }
         if let Some(text) = &send.text {
             bytes.extend(text.replace("\r\n", "\r").replace('\n', "\r").bytes());
         }
@@ -56,7 +84,7 @@ impl Session {
         if bytes.is_empty() {
             return Err(ProtocolError::new(
                 ErrorCode::InvalidArgument,
-                "nothing to send: give text, paste, keys, enter or interrupt",
+                "nothing to send: give text, paste, keys or enter",
             ));
         }
         Ok(bytes)
@@ -105,10 +133,6 @@ impl Session {
 fn describe(send: &SendRequest) -> (String, String) {
     let mut command = vec!["send".to_owned()];
     let mut action = Vec::new();
-    if send.interrupt {
-        command.push("--interrupt".into());
-        action.push("pressed ctrl+c".to_owned());
-    }
     if let Some(text) = &send.text {
         let text = quoted(text, 80);
         command.push(format!("--text {text}"));
@@ -141,8 +165,7 @@ pub(super) fn screen_read(
         .map(|row| frame.row_text(row, 0).trim_end().to_owned())
         .collect();
     Ok(ScreenRead {
-        name: record.name.clone(),
-        title: frame.title.clone(),
+        title: record.display_title().to_owned(),
         cols: frame.cols,
         rows,
         alt_screen: frame.alt_screen,
@@ -155,5 +178,7 @@ pub(super) fn screen_read(
         frame: frame.sequence,
         status: record.status,
         lines,
+        exit: record.exit,
+        closed_ms: None,
     })
 }

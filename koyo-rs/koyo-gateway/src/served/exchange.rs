@@ -8,7 +8,8 @@
 //! The caller says its `Opening` first: its whole pool, and whether it keeps the pool's records,
 //! as a gateway does and a phone doesn't. Then each side sends its whole pool, the host's first
 //! message being its own; then, where the caller keeps records, each side's whole set of them a
-//! page at a time; then each change as it's taken (`front::peers`). A side that keeps no records
+//! page at a time; then each change as it's taken (`front::peers`), and to a phone, each start of
+//! this host's app (`app_starts`). A side that keeps no records
 //! is sent none, and the records it sends are let go, so a phone is handed none of the secrets
 //! among them and is never asked for contents. A merge this gateway can't take, its pool full or
 //! the change not saved, ends the exchange it came on, as do records it can't save.
@@ -77,6 +78,7 @@ pub async fn serve(
             let kind = match said {
                 Said::Pool(pool) => pb::exchange_response::Kind::Pool(pool),
                 Said::Records(page) => pb::exchange_response::Kind::Records(page),
+                Said::AppStarted => pb::exchange_response::Kind::AppStarted(pb::AppStarted {}),
             };
             pb::ExchangeResponse { kind: Some(kind) }
         })
@@ -102,9 +104,9 @@ pub async fn call(gateway: &Arc<Gateway>, host: DeviceId, channel: Channel, ende
     let opening = std::iter::once(Kind::Opening(opening)).chain(
         Said::pages(&gateway.records(), true)
             .into_iter()
-            .map(request_kind),
+            .filter_map(request_kind),
     );
-    let changes = queued.map_while(Result::ok).map(request_kind);
+    let changes = queued.map_while(Result::ok).filter_map(request_kind);
     let requests = tokio_stream::iter(opening)
         .chain(changes)
         .map(|kind| pb::ExchangeRequest { kind: Some(kind) });
@@ -119,6 +121,7 @@ pub async fn call(gateway: &Arc<Gateway>, host: DeviceId, channel: Channel, ende
                 response.map(|response| match response.kind {
                     Some(pb::exchange_response::Kind::Pool(pool)) => Some(Said::Pool(pool)),
                     Some(pb::exchange_response::Kind::Records(page)) => Some(Said::Records(page)),
+                    Some(pb::exchange_response::Kind::AppStarted(_)) => Some(Said::AppStarted),
                     None => None,
                 })
             });
@@ -144,11 +147,12 @@ impl Drop for Enlisted {
     }
 }
 
-/// `said` as the caller says it.
-fn request_kind(said: Said) -> pb::exchange_request::Kind {
+/// `said` as the caller says it: nothing of its app, which a host alone says.
+fn request_kind(said: Said) -> Option<pb::exchange_request::Kind> {
     match said {
-        Said::Pool(pool) => pb::exchange_request::Kind::Pool(pool),
-        Said::Records(page) => pb::exchange_request::Kind::Records(page),
+        Said::Pool(pool) => Some(pb::exchange_request::Kind::Pool(pool)),
+        Said::Records(page) => Some(pb::exchange_request::Kind::Records(page)),
+        Said::AppStarted => None,
     }
 }
 
@@ -187,7 +191,7 @@ async fn listen(
 }
 
 /// Takes in `said`, which `peer` sent, where it may block, as a save does: its records only if
-/// it `keeps_records`.
+/// it `keeps_records`. That its app started is nothing to a gateway, which follows no app.
 async fn take(
     gateway: &Arc<Gateway>,
     peer: DeviceId,
@@ -229,5 +233,6 @@ async fn take(
             log::debug!("{peer} keeps no records and sent some; let them go");
             Ok(())
         }
+        Said::AppStarted => Ok(()),
     }
 }

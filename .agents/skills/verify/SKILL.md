@@ -179,7 +179,7 @@ opens there.
 
 `$B app` names no chat or terminal, so it has no worktree of its own, and `browser_upload`,
 which gives a page only the caller's worktree's files, is refused. Call as a terminal of the
-test project's: open one with `$B mcp terminal_open '{"name":"verify"}'`, then pass its handle
+test project's: open one with `$B mcp terminal_open '{}'`, then pass its handle
 in `VERIFY_TERMINAL`, which `app` and `mcp` hand on as `KOYO_TERMINAL`:
 
 ```sh
@@ -188,7 +188,7 @@ VERIFY_TERMINAL=term_01… $B app browser_upload '{"pane":3,"paths":["<fixture>/
 
 `<fixture>` is the fixture repo `$B paths` names.
 
-Changing operations take `select`. Left out, nothing is shown (`showWhatAgentsOpen` is off),
+Changing operations take `select`. Left out, nothing is shown,
 so pass `"select": true` when the journey needs the window to switch.
 
 ### The probe

@@ -28,8 +28,8 @@ impl Shell {
 
     /// Opens the worktree's tab or pane closed last again, as `reopen_closed_tab` does, or the
     /// one kept by `number`: what app control's `tab_reopen` brings back. The pane that came
-    /// back, a tab's first. A loose or a pinned page closed since is the person's, and stays
-    /// closed for them to bring back.
+    /// back, a tab's first, or the terminal group its terminals joined. A loose or a pinned page
+    /// closed since is the person's, and stays closed for them to bring back.
     pub(crate) fn reopen_closed_checkout(
         &mut self,
         number: Option<u64>,
@@ -42,11 +42,21 @@ impl Shell {
             None => shared.workspace.take_closed(checkout),
         })?;
         let pane = match &taken {
-            Back::Tab(closed, _) => closed.tab.first().id,
-            Back::Pane(closed, _) => closed.pane.id,
+            Back::Tab(closed, _) => closed.tab.first(),
+            Back::Pane(closed, _) => &closed.pane,
         };
+        let (pane, terminal) = (pane.id, pane.terminals().next().cloned());
         match self.put_closed_back(taken, window, cx)? {
-            Spot::Checkout(..) => Some(pane),
+            Spot::Checkout(..) => {
+                let workspace = &self.shared.read(cx).workspace;
+                let back = |found: &Pane| {
+                    found.id == pane
+                        || terminal
+                            .as_ref()
+                            .is_some_and(|held| found.holds_terminal(held))
+                };
+                workspace.find_pane(back).map(|(_, back)| back)
+            }
             Spot::Pinned | Spot::Loose(..) => None,
         }
     }

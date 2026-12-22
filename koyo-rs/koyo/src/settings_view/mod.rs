@@ -9,7 +9,6 @@ mod appearance;
 mod browser;
 mod chat;
 mod chat_agents;
-mod chat_backdrop;
 mod components;
 mod details;
 mod devices;
@@ -28,6 +27,7 @@ pub mod native_visual;
 mod page_list;
 pub mod remote_access;
 mod row;
+mod terminal;
 pub mod ticked_slider;
 #[cfg(debug_assertions)]
 mod transitions;
@@ -57,6 +57,7 @@ const PAGE_GROUPS: [(&str, &[SettingsPage]); 2] = [
             SettingsPage::Accounts,
             SettingsPage::Appearance,
             SettingsPage::Browser,
+            SettingsPage::Terminal,
             SettingsPage::KeyboardShortcuts,
             SettingsPage::McpServer,
             SettingsPage::AgentDesktop,
@@ -75,6 +76,7 @@ impl SettingsPage {
             SettingsPage::Accounts => "Accounts",
             SettingsPage::Appearance => "Appearance",
             SettingsPage::Browser => "Browser",
+            SettingsPage::Terminal => "Terminal",
             SettingsPage::KeyboardShortcuts => "Keyboard shortcuts",
             SettingsPage::McpServer => "MCP server",
             SettingsPage::AgentDesktop => "Agent desktop",
@@ -92,6 +94,7 @@ impl SettingsPage {
             SettingsPage::Accounts => IconName::Users,
             SettingsPage::Appearance => IconName::SunMoon,
             SettingsPage::Browser => IconName::Globe,
+            SettingsPage::Terminal => IconName::SquareTerminal,
             SettingsPage::KeyboardShortcuts => IconName::Keyboard,
             SettingsPage::McpServer => IconName::Plug,
             SettingsPage::AgentDesktop => IconName::Bot,
@@ -110,6 +113,7 @@ impl SettingsPage {
             SettingsPage::Accounts => accounts::sections(cx),
             SettingsPage::Appearance => appearance::sections(cx),
             SettingsPage::Browser => browser::sections(cx),
+            SettingsPage::Terminal => terminal::sections(cx),
             SettingsPage::KeyboardShortcuts => keyboard_shortcuts::sections(cx),
             SettingsPage::McpServer => mcp_server::sections(cx),
             SettingsPage::AgentDesktop => agent_desktop::sections(cx),
@@ -227,6 +231,7 @@ mod tests {
             SettingsPage::Chat,
             SettingsPage::Accounts,
             SettingsPage::Appearance,
+            SettingsPage::Terminal,
             SettingsPage::KeyboardShortcuts,
             SettingsPage::McpServer,
             SettingsPage::AgentDesktop,

@@ -4,7 +4,13 @@
 
 use std::collections::VecDeque;
 
+use koyo_term_control::{ErrorCode, ProtocolError, StreamRead};
+
 use crate::plain::{complete_len, plain};
+
+/// A stream read's bytes when the caller doesn't say, and the most.
+const STREAM_READ: usize = 64 * 1024;
+const MAX_STREAM_READ: usize = 1 << 20;
 
 /// Output read as text (`ReadStream`).
 #[derive(Debug, PartialEq, Eq)]
@@ -110,6 +116,66 @@ impl Ring {
         })
     }
 
+    /// The output from `since` as `ReadStream` answers it, `max_bytes` of it at most, else
+    /// the read's default; refused past the end.
+    pub fn stream(
+        &self,
+        since: Option<u64>,
+        max_bytes: Option<u32>,
+    ) -> Result<StreamRead, ProtocolError> {
+        let max = max_bytes.map_or(STREAM_READ, |max| max as usize);
+        match self.read_text(since, max.clamp(1, MAX_STREAM_READ)) {
+            Some(read) => Ok(StreamRead {
+                text: read.text,
+                next: read.next,
+                oldest: self.start,
+                truncated: read.truncated,
+            }),
+            None => Err(ProtocolError::new(
+                ErrorCode::InvalidArgument,
+                format!("the output ends at {}", self.end()),
+            )),
+        }
+    }
+
+    /// Its newest whole lines, `lines` of them and `bytes` at most, whichever is fewer, at
+    /// the offsets they have here: a line counts with its newline, and output that doesn't end
+    /// in one ends in a line still. A ring that no longer starts at the output's start may
+    /// start inside a line, which isn't kept. When the newest line alone is longer than
+    /// `bytes`, its last `bytes`.
+    pub fn tail(&self, lines: usize, bytes: usize) -> Ring {
+        let len = self.bytes.len();
+        let floor = len.saturating_sub(bytes);
+        let unended = usize::from(self.bytes.back().is_some_and(|&byte| byte != b'\n'));
+        let mut from = None;
+        let mut newlines = 0;
+        let mut whole = true;
+        for at in (floor..len).rev() {
+            if self.bytes[at] != b'\n' {
+                continue;
+            }
+            if at + 1 < len {
+                if newlines + unended > lines {
+                    whole = false;
+                    break;
+                }
+                from = Some(at + 1);
+            }
+            newlines += 1;
+        }
+        let starts_line = match floor {
+            0 => self.start == 0,
+            _ => self.bytes[floor - 1] == b'\n',
+        };
+        if whole && starts_line && newlines + unended <= lines {
+            from = Some(floor);
+        }
+        let from = from.unwrap_or(floor);
+        let mut tail = Ring::from(len - from, self.start + from as u64);
+        tail.bytes.extend(self.bytes.range(from..));
+        tail
+    }
+
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.bytes.len()
@@ -163,6 +229,37 @@ mod tests {
         );
         ring.append(b"\n\x1b[3");
         assert_eq!(text(&ring, Some(21), 100), ("\n".into(), 22, false));
+    }
+
+    fn tail(ring: &Ring, lines: usize, bytes: usize) -> (u64, String) {
+        let tail = ring.tail(lines, bytes);
+        let kept = tail.read(tail.start(), usize::MAX).unwrap();
+        (tail.start(), String::from_utf8(kept).unwrap())
+    }
+
+    #[test]
+    fn a_tail_keeps_the_newest_lines_at_their_offsets() {
+        let mut ring = Ring::new(64);
+        ring.append(b"zero\none\ntwo\nthree\n");
+        assert_eq!(tail(&ring, 2, 64), (9, "two\nthree\n".into()));
+        assert_eq!(tail(&ring, 9, 64), (0, "zero\none\ntwo\nthree\n".into()));
+        ring.append(b"four");
+        let unended = tail(&ring, 2, 64);
+        assert_eq!(unended, (13, "three\nfour".into()), "a line still being written counts");
+        assert_eq!(tail(&ring, 1, 64), (19, "four".into()));
+    }
+
+    #[test]
+    fn a_tail_keeps_whole_lines_within_its_bytes() {
+        let mut ring = Ring::new(64);
+        ring.append(b"aaaa\nbbbb\ncccc\n");
+        assert_eq!(tail(&ring, 9, 10), (5, "bbbb\ncccc\n".into()), "exactly two lines fit");
+        assert_eq!(tail(&ring, 9, 9), (10, "cccc\n".into()));
+        assert_eq!(tail(&ring, 9, 3), (12, "cc\n".into()), "a line longer than all is cut");
+        let mut cut = Ring::new(8);
+        cut.append(b"xx\nyyyyyyyy\nzz\n");
+        let kept = (cut.start(), tail(&cut, 9, 64));
+        assert_eq!(kept, (7, (12, "zz\n".into())), "the ring's first line may be cut");
     }
 
     #[test]

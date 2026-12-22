@@ -11,17 +11,18 @@ struct SessionTab: Hashable, Sendable {
     let mac: MacTab?
     /// What's shown of it is kept by.
     let key: ShownPanes.Key
-    let layout: PaneLayout<UInt64>
-    let panes: [PaneInfo]
+    let layout: PaneLayout<TabPane>
+    /// What each of its panes holds.
+    let infos: [TabPane: PaneInfo]
     /// The pane it was found by.
-    let opened: UInt64
+    let opened: TabPane
 
     init(_ tab: MacTab) {
         host = tab.key.host
         mac = tab
         key = .mac(tab.key)
         layout = tab.layout
-        panes = tab.panes
+        infos = tab.infos
         opened = tab.opened
     }
 
@@ -37,32 +38,41 @@ struct SessionTab: Hashable, Sendable {
         key = .own(own.first)
         layout =
             held.count == 1
-            ? .pane(held[0].id)
-            : .split(.horizontal, held.map { .init(share: 1, layout: .pane($0.id)) })
-        panes = held.map { PaneInfo(pane: $0.id, showing: $0.session) }
-        opened = held.first { $0.session == session }?.id ?? held[0].id
+            ? .pane(.pane(held[0].id))
+            : .split(.horizontal, held.map { .init(share: 1, layout: .pane(.pane($0.id))) })
+        infos = Dictionary(
+            uniqueKeysWithValues: held.map {
+                (TabPane.pane($0.id), PaneInfo(pane: $0.id, showing: $0.session))
+            }
+        )
+        opened = .pane(held.first { $0.session == session }?.id ?? held[0].id)
     }
 
-    /// The pane `pane` names, with what it holds; nil when the tab has none of that id.
-    func info(_ pane: UInt64) -> PaneInfo? {
-        panes.first { $0.pane == pane }
+    /// Its panes in the order a swipe moves through them.
+    var panes: [TabPane] {
+        layout.panes
     }
 
-    /// The pane `page` is; nil for the info.
+    /// What the pane `pane` holds; nil when the tab has no such pane.
+    func info(_ pane: TabPane) -> PaneInfo? {
+        infos[pane]
+    }
+
+    /// What the pane that `page` is holds; nil for the info.
     func info(_ page: TabPage) -> PaneInfo? {
-        if case .pane(let pane) = page { info(pane) } else { nil }
+        page.pane.flatMap { info($0) }
     }
 
     /// The session in the pane `pane`; nil for a pane of none.
-    func session(_ pane: UInt64) -> SessionID? {
+    func session(_ pane: TabPane) -> SessionID? {
         info(pane)?.session(on: host)
     }
 
     /// The chat its info is about, as the Mac's details sidebar picks one: of the chats in it, the
     /// one shown last of `latest`, the panes shown, the latest first; else the first. A chat in its
     /// provider's own CLI is its terminal's, so it has none.
-    func detailed(latest: [UInt64]) -> ChatKey? {
-        let chats = (latest + panes.map(\.pane)).lazy.compactMap { pane -> ChatKey? in
+    func detailed(latest: [TabPane]) -> ChatKey? {
+        let chats = (latest + panes).lazy.compactMap { pane -> ChatKey? in
             if case .chat(let key) = session(pane) { key } else { nil }
         }
         return chats.first
@@ -85,22 +95,5 @@ extension PaneInfo {
     func session(on host: DeviceKey) -> SessionID? {
         if let terminal { return .terminal(TerminalKey(host: host, terminal: terminal)) }
         return chat.map { .chat(ChatKey(host: host, thread: $0)) }
-    }
-}
-
-extension Session {
-    /// The session `id` names while it's open on its host, as `phone` lists it.
-    @MainActor
-    static func open(_ id: SessionID, on phone: Phone) -> Session? {
-        switch id {
-        case .terminal(let key):
-            phone.terminalLists[key.host]?
-                .first { $0.record.handle == key.terminal }
-                .map { .terminal(host: key.host, $0) }
-        case .chat(let key):
-            phone.threads[key.host]?
-                .first { $0.id == key.thread && $0.tabOpen }
-                .map { .chat(host: key.host, $0) }
-        }
     }
 }

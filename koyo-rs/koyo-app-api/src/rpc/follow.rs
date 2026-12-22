@@ -1,6 +1,7 @@
 //! What a client follows: a read whose answer the app sends as the follow starts, then again
 //! each time it differs from the last it sent (`app_status`, `project_list`, `tab_list` and
-//! `settings_get`), or how terminals look in the theme ([`FollowLook`]): each a [`Follow`]. A
+//! `settings_get`), how terminals look in the theme ([`FollowLook`]), or the accounts
+//! the person picks among ([`FollowAccounts`]): each a [`Follow`]. A
 //! [`Following`] keeps the latest state the app sent, and tells its caller each time another
 //! came, until the caller lets go of it, or the app or the connection ends its stream, which it
 //! says too.
@@ -16,6 +17,7 @@ use tokio::task::AbortHandle;
 use tonic::{Request, Response, Status, Streaming};
 
 use super::{CALL_TIMEOUT, Client, Clients, runtime};
+use crate::accounts::PickableAccounts;
 use crate::convert::refused;
 use crate::ops::app::AppStatus;
 use crate::ops::project::ProjectList;
@@ -28,7 +30,8 @@ use crate::{CallError, ControlError, Operation};
 /// What a client may follow: its follow's request carries what's asked, and each message of its
 /// stream a state.
 pub trait Follow: 'static {
-    /// What's followed, as a stand-in and a test name it: the read's tool name, or `look`.
+    /// What's followed, as a stand-in and a test name it: the read's tool name, `look` or
+    /// `accounts`.
     const FOLLOWS: &'static str;
     /// What a follow asks.
     type Asked: Serialize + DeserializeOwned + Send + 'static;
@@ -133,6 +136,41 @@ impl Follow for FollowLook {
         request: Request<pb::FollowLookRequest>,
     ) -> Result<Response<Streaming<pb::FollowLookResponse>>, Status> {
         clients.settings.follow_look(request).await
+    }
+}
+
+/// The accounts as the person picks among them: no read's, so followed only.
+#[derive(Debug)]
+pub struct FollowAccounts;
+
+impl Follow for FollowAccounts {
+    const FOLLOWS: &'static str = "accounts";
+    type Asked = NoInput;
+    type State = PickableAccounts;
+    type FollowRequest = pb::FollowAccountsRequest;
+    type FollowResponse = pb::FollowAccountsResponse;
+
+    fn follow_request(NoInput {}: NoInput) -> Result<pb::FollowAccountsRequest, Invalid> {
+        Ok(pb::FollowAccountsRequest {})
+    }
+
+    fn follow_input(pb::FollowAccountsRequest {}: pb::FollowAccountsRequest) -> Result<NoInput, Invalid> {
+        Ok(NoInput {})
+    }
+
+    fn follow_response(state: PickableAccounts) -> pb::FollowAccountsResponse {
+        state.into()
+    }
+
+    fn follow_output(response: pb::FollowAccountsResponse) -> Result<PickableAccounts, Invalid> {
+        response.try_into()
+    }
+
+    async fn open(
+        mut clients: Clients,
+        request: Request<pb::FollowAccountsRequest>,
+    ) -> Result<Response<Streaming<pb::FollowAccountsResponse>>, Status> {
+        clients.app.follow_accounts(request).await
     }
 }
 

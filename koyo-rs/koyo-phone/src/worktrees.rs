@@ -26,7 +26,8 @@ use koyo_workspace_api::{self as workspace, Facts, Key, Prefix, Reason, Ref, Sta
 use serde::{Deserialize, Serialize};
 
 use crate::error::PhoneError;
-use crate::lists;
+use crate::follows::{self, Followed};
+use crate::home::Part;
 use crate::projects::Worktree;
 use crate::shared::Shared;
 
@@ -237,7 +238,10 @@ pub fn create(shared: &Arc<Shared>, new: NewWorktree) -> Result<Worktree, PhoneE
     let there = shared.workspace(server)?;
     let made = there.create_worktree_from(&new.key, &new.name, new.start, new.host, files);
     let created = shared.answer(server, made)?;
-    lists::follow(shared, server)?;
+    let projects = Followed::Part(server, Part::Projects);
+    if !shared.follows.follows(&projects) {
+        follows::answered(shared, &follows::ask(shared, &projects)?)?;
+    }
     Ok(Worktree::of(server, created.worktree, &created.project.name))
 }
 

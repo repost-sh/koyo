@@ -3,9 +3,27 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::terminal::Handle;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// A terminal's identity, `term_` and a ULID; issued by the daemon and never reused.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[schemars(inline)]
+pub struct Handle(pub String);
+
+impl Handle {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Handle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
 
 /// Milliseconds since the epoch, the clock every record is stamped with.
 pub fn now_ms() -> u64 {

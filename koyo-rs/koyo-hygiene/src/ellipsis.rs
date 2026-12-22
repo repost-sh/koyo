@@ -50,12 +50,14 @@ impl Spot {
 /// string of each workspace crate's build, its tests left out, of the agent host and of the
 /// phone app, and every word of the scripts a build carries, is text a person may read: the
 /// same words reach the window, a chat (where an agent's tool answers show too) and a terminal.
-/// Only a log line and another program's argument go where no person reads them.
+/// Only a log line and another program's argument go where no person reads them. A crate root
+/// git lists that's gone from the checkout, deleted and not yet committed, is no crate the build
+/// compiles.
 pub fn check(root: &Path, sources: &[Source]) -> Result<Vec<FileReport>, Failure> {
     let crate_roots: Vec<&str> = (sources.iter())
         .filter(|source| source.language == Language::Rust)
+        .filter(|source| is_crate_root(&source.display) && source.path.is_file())
         .map(|source| source.display.as_str())
-        .filter(|path| is_crate_root(path))
         .collect();
     let mut found = BTreeMap::new();
     let mut scripts = BTreeSet::new();

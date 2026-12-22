@@ -57,9 +57,6 @@ pub struct CliStatus {
     /// setup.
     pub setup: Option<Setup>,
     pub instructions: Option<String>,
-    /// Whether the CLI leads the title it gives its terminal with a mark of what it's doing,
-    /// which a chat's tab leaves out: Koyo marks the tab.
-    pub marks_title: bool,
     /// Whether it starts with the model, effort and permission mode Koyo's settings choose for
     /// it; one that takes none at launch has the person pick them in it.
     pub takes_choices: bool,

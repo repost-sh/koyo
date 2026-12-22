@@ -31,7 +31,7 @@ pub(super) struct Menu {
 impl Render for Menu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
-        let fill = p.floating();
+        let fill = p.card;
         let Some(tip) = self.tip else {
             return div()
                 .size_full()

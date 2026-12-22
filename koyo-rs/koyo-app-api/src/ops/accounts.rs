@@ -1,6 +1,6 @@
-//! Claude accounts (`docs/claude-accounts.md` 6, `docs/app-control.md` 5): the pool's Claude
-//! accounts as Koyo shows them, the account in use among them, and how much of each one's
-//! windows is used. Listing them is a read; switching stays with the person.
+//! The accounts (`docs/claude-accounts.md` 6, `docs/app-control.md` 5) as Koyo shows them,
+//! Claude's and Google Antigravity's: which of each is in use, and how much of its windows is
+//! used. Listing them is a read; switching stays with the person.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,107 +23,70 @@ pub struct AccountWindow {
     pub resets_at: Option<u64>,
 }
 
+/// Whose an account is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountProvider {
+    Claude,
+    /// Google Antigravity, which Gemini models run on.
+    Antigravity,
+}
+
 /// One account Koyo shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ClaudeAccount {
-    pub email: String,
-    /// Whether it's the account in use, which every device's chats and terminals run as.
+pub struct Account {
+    pub provider: AccountProvider,
+    /// Its email, or its profile's label when that's not known.
+    pub name: String,
+    /// Whether it's the one its provider's chats run as.
     pub in_use: bool,
+    /// Its subscription, where its provider says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     /// An estimate of when its token runs out, in milliseconds since the Unix epoch: a year after
     /// it was added, as Koyo can't read a token's real expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_expires_at: Option<u64>,
-    /// The 7 days first, then the 5 hours when reported, then each limit of some models alone, as
-    /// last read.
+    /// Its usage as last read: the 7 days first, then the 5 hours, then each limit of some models
+    /// alone; none until it's read.
     pub windows: Vec<AccountWindow>,
     /// When its usage was last read, in milliseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_at: Option<u64>,
 }
 
-/// The accounts `claude_accounts_list` found.
+/// The accounts `accounts_list` found.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ClaudeAccountsListOutput {
-    pub accounts: Vec<ClaudeAccount>,
+pub struct AccountsListOutput {
+    /// The accounts, Claude's first.
+    pub accounts: Vec<Account>,
 }
 
-/// `claude_accounts_list`: the pool's Claude accounts and their usage.
+/// `accounts_list`: the accounts and their usage.
 #[derive(Debug)]
-pub struct ClaudeAccountsList;
+pub struct AccountsList;
 
-impl Operation for ClaudeAccountsList {
-    const NAME: &'static str = "claude_accounts_list";
-    const TITLE: &'static str = "List Claude accounts";
+impl Operation for AccountsList {
+    const NAME: &'static str = "accounts_list";
+    const TITLE: &'static str = "List accounts";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Claude accounts Koyo shows in the sidebar (Settings → Accounts) — Claude accounts only; use `google_accounts_list` for Google Antigravity accounts. Each account includes its email, whether it's the account in use (`inUse`), which every device's chats and terminals run as, an estimate of when its token runs out (`tokenExpiresAt`, a year after it was added: Koyo can't read a token's real expiry), and its usage as a chat last reported it: the 7-day window, the 5-hour window when reported, and each limit that only some models' use counts toward, named by the models known to count toward it (\"Model limit\" while none is), in percent, with when each resets and when it was read. A window past its reset reads 0% with no reset time, as it starts again only at the next message. No tool changes the accounts: switching, adding and removing are the person's.";
+    const DESCRIPTION: &'static str = "The Claude and Google Antigravity (Gemini) accounts Koyo runs chats as: which is in use, and how much of each one's usage windows is used, in percent, with when each resets. Switching accounts is the person's.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
-    type Output = ClaudeAccountsListOutput;
+    type Output = AccountsListOutput;
 
-    fn summary(output: &ClaudeAccountsListOutput) -> String {
-        let listed = count(output.accounts.len(), "Claude account", "Claude accounts");
-        match output.accounts.iter().find(|account| account.in_use) {
-            Some(in_use) => format!("{listed}, {} in use", in_use.email),
-            None => listed,
-        }
-    }
-}
-
-/// One Google Antigravity account profile Koyo shows.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GoogleAccountInfo {
-    /// Profile identifier (`"system"` for `~/.gemini`, or an isolated profile id).
-    pub id: String,
-    /// Email if known, otherwise the profile's display label (e.g. `"Default (~/.gemini)"`).
-    pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
-    /// Subscription tier reported by `agy` (e.g. `"Google AI Ultra"`, `"Google AI Pro"`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan: Option<String>,
-    /// Whether this profile is active for Antigravity chats.
-    pub active: bool,
-    /// Passively observed quota windows (`"7 days"`, `"5 hours"`, etc.) as last read.
-    pub windows: Vec<AccountWindow>,
-    /// When passive quota was last read, in milliseconds since the Unix epoch.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub read_at: Option<u64>,
-}
-
-/// The Google Antigravity accounts and passive quota readings `google_accounts_list` found.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct GoogleAccountsListOutput {
-    /// Whether Koyo's passive `agy` `statusLine` quota tracking is enabled.
-    pub tracking_enabled: bool,
-    pub accounts: Vec<GoogleAccountInfo>,
-    /// Explains why quota windows may be empty (e.g. `agy acp` does not yet emit quota over ACP;
-    /// passive readings arrive from interactive `agy` CLI `statusLine` hooks).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-}
-
-/// `google_accounts_list`: the Google Antigravity accounts Koyo keeps and their passive quota.
-#[derive(Debug)]
-pub struct GoogleAccountsList;
-
-impl Operation for GoogleAccountsList {
-    const NAME: &'static str = "google_accounts_list";
-    const TITLE: &'static str = "List Google Antigravity accounts";
-    const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Google Antigravity accounts Koyo shows in the sidebar (Settings → Accounts): each profile's label, email, subscription tier (`plan`), whether it is active, and its quota windows (`7 days`, `5 hours`, etc.) read via `agy --print /usage`, `agy`'s `statusLine` hook, or ACP metadata. Use this tool (not `claude_accounts_list`) when asked about Google, Gemini, or Antigravity usage. Switching and adding Google accounts stays manual with the person.";
-    const HINTS: Hints = Hints::READ;
-    type Input = NoInput;
-    type Output = GoogleAccountsListOutput;
-
-    fn summary(output: &GoogleAccountsListOutput) -> String {
-        let listed = count(output.accounts.len(), "Google account", "Google accounts");
-        match output.accounts.iter().find(|account| account.active) {
-            Some(active) => format!("{listed}, {} active", active.label),
-            None => listed,
+    fn summary(output: &AccountsListOutput) -> String {
+        let listed = count(output.accounts.len(), "account", "accounts");
+        let in_use: Vec<&str> = (output.accounts.iter())
+            .filter(|account| account.in_use)
+            .map(|account| account.name.as_str())
+            .collect();
+        if in_use.is_empty() {
+            listed
+        } else {
+            format!("{listed}, in use: {}", in_use.join(", "))
         }
     }
 }
@@ -136,10 +99,12 @@ mod tests {
 
     #[test]
     fn an_account_carries_only_what_it_knows() {
-        let output = ClaudeAccountsListOutput {
-            accounts: vec![ClaudeAccount {
-                email: "ana@example.com".into(),
+        let output = AccountsListOutput {
+            accounts: vec![Account {
+                provider: AccountProvider::Claude,
+                name: "ana@example.com".into(),
                 in_use: true,
+                plan: None,
                 token_expires_at: Some(1_830_000_000_000),
                 windows: vec![AccountWindow {
                     name: "7 days".into(),
@@ -153,15 +118,15 @@ mod tests {
             serde_json::to_value(&output).unwrap(),
             json!({
                 "accounts": [{
-                    "email": "ana@example.com", "inUse": true,
+                    "provider": "claude", "name": "ana@example.com", "inUse": true,
                     "tokenExpiresAt": 1_830_000_000_000_u64,
                     "windows": [{ "name": "7 days", "percent": null, "resetsAt": 1_800_000_000_000_u64 }],
                 }]
             })
         );
         assert_eq!(
-            ClaudeAccountsList::summary(&output),
-            "1 Claude account, ana@example.com in use"
+            AccountsList::summary(&output),
+            "1 account, in use: ana@example.com"
         );
     }
 }

@@ -1,53 +1,28 @@
 //! What the phone follows of the pool's Macs, each through its gateway's `app` (`koyo.app.v1`): a
-//! worktree's layout, its tabs as the app of the Mac that holds them lays them out; a Mac's
-//! settings, what new branches go under there; and its look, the colours its terminals are drawn
-//! in. Each is kept followed (`follows`), and is none while it can't be: the app can't be reached,
-//! or no Mac holds a worktree's project, when the worktree's sessions stand alone. What the phone
-//! shows is its own: nothing here tells a Mac which pane the phone shows, or takes the Mac's
-//! focus.
-//!
-//! A worktree's layout is the app's of the Mac where its project lives: the worktree's own host
-//! when that's a Mac, else, for a worktree on a server, the first Mac, in the order of their
-//! keys, whose projects the pool's list holds the worktree's project among.
+//! Mac's settings, what new branches go under there; and its look, the colours its terminals are
+//! drawn in; its accounts, one of which the person on the phone makes the one in use; and
+//! through the same follows, every worktree's tabs (`layouts`). Each is kept followed
+//! (`follows`); while the app can't be reached, its settings are none, and its look and its
+//! accounts stay as it said them last. What the phone shows is its own: nothing here tells a Mac
+//! which pane the phone shows, or takes the Mac's focus.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, bounded, select};
 use koyo_app_api::Look;
+use koyo_app_api::accounts::{AccountPick, PickableAccounts};
 use koyo_app_api::ops::settings::{BranchPrefix, SettingsGet};
 use koyo_app_api::ops::shared::NoInput;
-use koyo_app_api::ops::tab::{TabInfo, TabList, TabListInput, TabListOutput};
-use koyo_app_api::rpc::{Follow, FollowLook, Following};
+use koyo_app_api::rpc::{Follow, FollowAccounts, FollowLook, Following};
 use koyo_pool_api::DeviceId;
-use koyo_workspace_api::{Prefix, WorktreeId};
-use serde::{Deserialize, Serialize};
+use koyo_workspace_api::Prefix;
 
 use crate::error::PhoneError;
-use crate::follows::{self, Followed, Watching};
-use crate::lists;
+use crate::follows::{self, Followed, Handed, Over, Watching};
 use crate::shared::Shared;
 use crate::update::{PickedThemes, Themed, Update};
-
-/// A worktree's tabs as a Mac's app lays them out.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Layout {
-    /// The Mac whose app holds them, which the pane operations are asked of.
-    pub mac: DeviceId,
-    /// The worktree's tabs, in order: each with its pane tree, the share each side of a split
-    /// takes, and what each pane holds.
-    pub tabs: Vec<TabInfo>,
-}
-
-/// Follows the layout of the worktree `worktree`, current on `host`, until it's let go.
-pub fn layout(shared: &Arc<Shared>, host: DeviceId, worktree: WorktreeId) -> Result<(), PhoneError> {
-    follows::follow(shared, &Followed::Layout { host, worktree })
-}
-
-/// Lets go of the layout of the worktree `worktree`, current on `host`: nothing more of it is
-/// handed on.
-pub fn leave_layout(shared: &Shared, host: DeviceId, worktree: WorktreeId) {
-    follows::leave(shared, &Followed::Layout { host, worktree });
-}
+use crate::{layouts, lists};
 
 /// Follows what new branches go under on the Mac `host`, for as long as the phone runs.
 pub fn settings(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
@@ -59,27 +34,31 @@ pub fn look(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     follows::follow(shared, &Followed::Look(host))
 }
 
-/// Follows the layout of the worktree `worktree`, current on `host`, on the app of the Mac that
-/// holds it.
-pub fn watch_layout(
+/// Follows the accounts of the Mac `host`, for as long as the phone runs.
+pub fn accounts(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
+    follows::follow(shared, &Followed::Accounts(host))
+}
+
+/// Makes the account `pick` names the one in use on the Mac `host`.
+pub fn pick_account(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    pick: AccountPick,
+) -> Result<(), PhoneError> {
+    let client = shared.app(host)?;
+    shared.on_app(host, client.pick_account(pick))
+}
+
+/// Follows the accounts of the Mac `host`'s app.
+pub fn watch_accounts(
     phone: &Arc<Shared>,
     host: DeviceId,
-    worktree: WorktreeId,
 ) -> Result<Box<dyn Watching>, PhoneError> {
-    let mac = mac_of(phone, host, &worktree).ok_or(PhoneError::NoMac(host))?;
-    let asked = TabListInput {
-        worktree: Some(worktree.0.clone()),
-        all: None,
-    };
-    watch::<TabList>(phone, mac, asked, move |listed: TabListOutput| {
-        let tabs = (listed.worktrees.into_iter().next())
-            .map(|listed| listed.tabs)
-            .unwrap_or_default();
-        Update::Layout {
+    watch::<FollowAccounts>(phone, host, NoInput {}, move |listed: PickableAccounts| {
+        Handed::Update(Update::Accounts {
             host,
-            worktree: worktree.clone(),
-            layout: Some(Layout { mac, tabs }),
-        }
+            accounts: listed.accounts,
+        })
     })
 }
 
@@ -88,13 +67,15 @@ pub fn watch_settings(
     phone: &Arc<Shared>,
     host: DeviceId,
 ) -> Result<Box<dyn Watching>, PhoneError> {
-    watch::<SettingsGet>(phone, host, NoInput {}, move |set| Update::Settings {
-        host,
-        branch_prefix: Some(prefix(set.branch_prefix)),
-        themes: Some(PickedThemes {
-            dark: set.dark_theme,
-            light: set.light_theme,
-        }),
+    watch::<SettingsGet>(phone, host, NoInput {}, move |set| {
+        Handed::Update(Update::Settings {
+            host,
+            branch_prefix: Some(prefix(set.branch_prefix)),
+            themes: Some(PickedThemes {
+                dark: set.dark_theme,
+                light: set.light_theme,
+            }),
+        })
     })
 }
 
@@ -106,47 +87,60 @@ pub fn watch_look(phone: &Arc<Shared>, host: DeviceId) -> Result<Box<dyn Watchin
         if let Some(phone) = held.upgrade() {
             phone.terminals_open.take_look(host, Some(look));
         }
-        Update::Look {
+        Handed::Update(Update::Look {
             host,
-            look: Some(Box::new(Themed::from(look))),
-        }
+            look: Box::new(Themed::from(look)),
+        })
     })
 }
 
-/// A follow of `F` under way, what's told of each state after the first and of its stream's end,
-/// and the update each of its states makes. An update is handed on only when it says something
-/// other than the one before, as the app's follows send a state only when it changed: a follow
-/// that reads less of a state than the app sends, as the spaces of the projects, hands on nothing
-/// while what it reads stays the same. Woken, it hands on what it is now again.
+/// A follow of `F` under way, in the session with the app numbered `app`, what's told of each
+/// state after the first and of its stream's end, and what each of its states hands on. It's
+/// handed on only when it says something other than the one before, as the app's follows send a
+/// state only when it changed: a follow that reads less of a state than the app sends, as the
+/// spaces of the projects, hands on nothing while what it reads stays the same. Woken, it hands
+/// on what it is now again, or ends to be followed again where its host's connection is another, or
+/// the app started since.
 struct Watch<F: Follow, S> {
     following: Following<F>,
+    app: u64,
     nudged: Receiver<()>,
     said: S,
 }
 
-impl<F: Follow, S: Fn(F::State) -> Update + Send> Watching for Watch<F, S> {
-    fn hand_on(&self, phone: &Shared, followed: &Followed, woken: &Receiver<()>) -> bool {
-        let mut last: Option<Update> = None;
+impl<F: Follow, S: Fn(F::State) -> Handed + Send> Watching for Watch<F, S> {
+    fn hand_on(
+        &self,
+        phone: &Shared,
+        followed: &Followed,
+        woken: &Receiver<()>,
+        on: Option<u64>,
+    ) -> Over {
+        let mut last: Option<Handed> = None;
         loop {
             match self.following.latest() {
                 Some(state) => {
                     let said = (self.said)(state);
                     if last.as_ref() != Some(&said) {
-                        phone.feed.update(said.clone());
+                        said.clone().hand(phone, on, self.app);
                         last = Some(said);
                     }
                 }
-                None => return true,
+                None => return Over::Ended,
             }
             select! {
                 recv(self.nudged) -> _ => {}
                 recv(woken) -> _ => {
                     if !phone.follows.follows(followed) {
-                        return false;
+                        return Over::Stopped;
+                    }
+                    let host = followed.host();
+                    if phone.connections.number_up(&host) != on || phone.app_over(host, self.app) {
+                        return Over::Again;
                     }
                     last = None;
                 }
-                recv(phone.stop) -> _ => return false,
+                recv(phone.stop) -> _ => return Over::Stopped,
             }
         }
     }
@@ -157,9 +151,9 @@ pub(crate) fn watch<F: Follow>(
     phone: &Arc<Shared>,
     mac: DeviceId,
     asked: F::Asked,
-    said: impl Fn(F::State) -> Update + Send + 'static,
+    said: impl Fn(F::State) -> Handed + Send + 'static,
 ) -> Result<Box<dyn Watching>, PhoneError> {
-    let client = phone.app(mac)?;
+    let (client, app) = phone.app_numbered(mac)?;
     let (nudge, nudged) = bounded(1);
     let changed: Sender<()> = nudge.clone();
     let followed = client.follow::<F>(asked, move || {
@@ -174,32 +168,17 @@ pub(crate) fn watch<F: Follow>(
     });
     Ok(Box::new(Watch {
         following,
+        app,
         nudged,
         said,
     }))
 }
 
-/// The Mac whose app holds the layout of the worktree `worktree`, current on `host`: `host`
-/// itself on a Mac; else the first Mac, in the order of their keys, that holds the worktree's
-/// project, as the pool's list has it.
-fn mac_of(shared: &Shared, host: DeviceId, worktree: &WorktreeId) -> Option<DeviceId> {
-    if shared.is_mac(host) {
-        return Some(host);
-    }
-    (lists::holders(shared, worktree).into_iter()).find(|holder| shared.is_mac(*holder))
-}
-
-/// The Mac whose app holds the worktree at `path` on `host`, if one is known.
-pub(crate) fn mac_of_path(
-    shared: &Shared,
-    host: DeviceId,
-    path: &std::path::Path,
-) -> Option<DeviceId> {
-    if shared.is_mac(host) {
-        return Some(host);
-    }
+/// The Mac whose app lays out the worktree at `path` on `host`, as its layout was last handed on
+/// (`layouts::mac_of`), if one does.
+pub(crate) fn mac_of_path(shared: &Shared, host: DeviceId, path: &Path) -> Option<DeviceId> {
     let id = lists::worktree_id(shared, host, path)?;
-    mac_of(shared, host, &id)
+    layouts::mac_of(shared, host, &id)
 }
 
 /// What new branches go under, as the Mac's settings say it, as New Worktree asks a host's

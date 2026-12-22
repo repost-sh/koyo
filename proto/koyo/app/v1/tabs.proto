@@ -5,7 +5,7 @@ package koyo.app.v1;
 import "koyo/app/v1/records.proto";
 
 // A worktree's tabs and their panes: listing and following them, opening, selecting, moving and
-// closing tabs, splitting, focusing, resizing and closing panes, and bringing closed ones back.
+// closing tabs, splitting and closing panes, and bringing closed ones back.
 // A worktree is named by its checkout path, its id (which it keeps on whatever host it's on, as a
 // device of the pool names a worktree), its branch name, or `current` for the caller's own;
 // empty, it's the caller's, else the selected one. A pane is named by its id, which `ListTabs`
@@ -17,31 +17,27 @@ service TabsService {
   // The tabs now, as `ListTabs` answers them, then again each time they change, until the client
   // lets go or its session ends.
   rpc FollowTabs(FollowTabsRequest) returns (stream FollowTabsResponse);
-  // Opens a new tab in a worktree.
+  // Opens a new tab in a worktree, or a new pane beside another.
   rpc OpenTab(OpenTabRequest) returns (OpenTabResponse);
-  // Shows a tab in its worktree.
+  // Shows a pane's tab and gives the pane the keyboard.
   rpc SelectTab(SelectTabRequest) returns (SelectTabResponse);
   // Moves a tab to another place among its worktree's tabs.
   rpc MoveTab(MoveTabRequest) returns (MoveTabResponse);
   // Closes a tab and its panes. A tab whose chat is at work is refused unless `discard` says to
-  // stop it, which the person confirms.
+  // stop it, which the person confirms. Its terminals run on while `Reopen` can bring it back, but
+  // the person closing it on a device of the pool ends them, as closing it in the window does.
   rpc CloseTab(CloseTabRequest) returns (CloseTabResponse);
   // Brings a closed tab or pane back where it was, its terminals as they ran on.
   rpc Reopen(ReopenRequest) returns (ReopenResponse);
-  // Puts a pane beside another: a new one, or one moved from its tab.
+  // Moves a pane from its tab to beside another.
   rpc SplitPane(SplitPaneRequest) returns (SplitPaneResponse);
-  // Gives a pane the keyboard and shows its tab.
-  rpc FocusPane(FocusPaneRequest) returns (FocusPaneResponse);
-  // Sets the share of its split a pane takes.
-  rpc ResizePane(ResizePaneRequest) returns (ResizePaneResponse);
-  // Moves a pane out of its split into a tab of its own.
+  // Moves a pane out of its split into a tab of its own, or a terminal out of its terminal group.
   rpc DetachPane(DetachPaneRequest) returns (DetachPaneResponse);
-  // Takes one pane out of its tab; its terminal runs on, so `Reopen` can bring it back. A pane
-  // whose chat is at work is refused unless `discard` says to stop it, which the person confirms.
+  // Puts a terminal of its own back in its worktree's terminal group.
+  rpc AttachPane(AttachPaneRequest) returns (AttachPaneResponse);
+  // Takes one pane out of its tab; its terminal runs on or ends as with `CloseTab`. A pane whose
+  // chat is at work is refused unless `discard` says to stop it, which the person confirms.
   rpc ClosePane(ClosePaneRequest) returns (ClosePaneResponse);
-  // Opens a file in its worktree's Editor, at a line; a picture, a drawing or a PDF in a tab of
-  // its own.
-  rpc OpenFile(OpenFileRequest) returns (OpenFileResponse);
   // Shows what a worktree changed, in its Editor's Source Control.
   rpc OpenChanges(OpenChangesRequest) returns (OpenChangesResponse);
 }
@@ -52,6 +48,8 @@ message ListTabsRequest {
   string worktree = 1;
   // Every worktree's tabs, and the person's own pages, instead of one worktree's.
   bool all = 2;
+  // With `all`, whether the person's own pages are listed too; left out, they are.
+  optional bool persons = 3;
 }
 
 // The tabs.
@@ -66,6 +64,8 @@ message FollowTabsRequest {
   string worktree = 1;
   // Every worktree's tabs, and the person's own pages, instead of one worktree's.
   bool all = 2;
+  // With `all`, whether the person's own pages are listed too; left out, they are.
+  optional bool persons = 3;
 }
 
 // The tabs, now or as they changed.
@@ -89,6 +89,9 @@ message WorktreeTabs {
   string path = 1;
   // Its tabs, in order.
   repeated Tab tabs = 2;
+  // The worktree, by its id, whatever host it's on: what tells two hosts' checkouts at one path
+  // apart.
+  string worktree = 3;
 }
 
 // The person's own pages, each a tab of a page, with its DevTools beside it while they're
@@ -162,13 +165,23 @@ message Pane {
   string url = 4;
   // A viewer's file; empty for the others.
   string file = 5;
-  // The handle of the terminal a terminal pane shows, or a chat's pane when the chat runs in its
-  // provider's own CLI; empty for the others.
+  // The handle of the terminal a terminal pane shows, the one a terminal group shows, or a chat's
+  // pane's when the chat runs in its provider's own CLI; empty for the others.
   string terminal = 6;
   // A chat's pane's chat, by its id, once it has one; empty for the others.
   string chat = 7;
   // Whether it's the pane the person is in: it has the keyboard, or had it last.
   bool focused = 8;
+  // A terminal group's terminals, in its order, those the daemon runs; empty for the others.
+  repeated GroupedTerminal terminals = 9;
+}
+
+// A terminal of a terminal group.
+message GroupedTerminal {
+  // Its handle, for the terminal tools.
+  string terminal = 1;
+  // Its title, as the group lists it: the one its program set, else what it runs.
+  string title = 2;
 }
 
 // Open a tab.
@@ -179,9 +192,18 @@ message OpenTabRequest {
   NewPane pane = 2;
   // Where it goes among the worktree's tabs.
   Placing placing = 3;
-  // Whether to show it, switching the window to its worktree; when not said, the person's choice
-  // in Settings → MCP server decides.
+  // Whether to show it, switching the window to its worktree; when not said, it isn't.
   optional bool select = 4;
+  // The pane to put it beside, in that pane's tab, instead of a tab of its own.
+  Beside split = 5;
+}
+
+// A side of a pane a new one goes on.
+message Beside {
+  // The pane.
+  uint64 pane = 1;
+  // The side of it.
+  Edge edge = 2;
 }
 
 // Where a new tab goes among its worktree's tabs.
@@ -218,12 +240,11 @@ message NewPane {
 
 // A terminal in a new pane.
 message TerminalPane {
-  // An existing terminal to show, by its handle; empty starts a new one.
+  reserved 2, 3;
+  reserved "name", "command";
+
+  // The terminal, by the handle its daemon gave it.
   string handle = 1;
-  // A new terminal's name; empty for one made from what it runs.
-  string name = 2;
-  // A new terminal's command line; empty for the login shell.
-  string command = 3;
 }
 
 // A page in a new pane.
@@ -268,28 +289,21 @@ message OpenTabResponse {
   PanePlace place = 1;
 }
 
-// Show a tab.
+// Show a pane.
 message SelectTabRequest {
+  reserved 2;
+  reserved "at";
+
   // Which.
   oneof tab {
-    // The tab holding this pane.
+    // This pane, in its tab.
     uint64 pane = 1;
-    // The tab at a place in a worktree.
-    TabAt at = 2;
   }
-}
-
-// A tab by its place.
-message TabAt {
-  // The worktree.
-  string worktree = 1;
-  // The tab's place among the worktree's tabs, from 0.
-  uint32 index = 2;
 }
 
 // The tab shown.
 message SelectTabResponse {
-  // Its pane the person is in.
+  // The pane.
   PanePlace place = 1;
 }
 
@@ -361,6 +375,9 @@ message ReopenResponse {
 
 // Split a pane.
 message SplitPaneRequest {
+  reserved 4;
+  reserved "new";
+
   // The pane to split.
   uint64 pane = 1;
   // The side of it the other pane goes on.
@@ -369,11 +386,9 @@ message SplitPaneRequest {
   oneof with {
     // A pane moved there from its tab, by its id.
     uint64 move = 3;
-    // A new pane.
-    NewPane new = 4;
   }
   // Whether to show the tab with the split, switching the window to its worktree; when not said,
-  // the person's choice in Settings → MCP server decides.
+  // it isn't.
   optional bool select = 5;
 }
 
@@ -397,36 +412,13 @@ message SplitPaneResponse {
   PanePlace place = 1;
 }
 
-// Focus a pane.
-message FocusPaneRequest {
-  // The pane.
-  uint64 pane = 1;
-}
-
-// The pane focused.
-message FocusPaneResponse {
-  // Where it is.
-  PanePlace place = 1;
-}
-
-// Resize a pane.
-message ResizePaneRequest {
-  // The pane.
-  uint64 pane = 1;
-  // The share of its split it takes, between 0 and 1; kept within the split's limits.
-  double ratio = 2;
-}
-
-// The pane resized.
-message ResizePaneResponse {
-  // The share it takes now, within the split's limits.
-  double ratio = 1;
-}
-
 // Detach a pane.
 message DetachPaneRequest {
   // The pane.
   uint64 pane = 1;
+  // One of the terminals of the pane, a terminal group, to take out into a tab of its own, by its
+  // handle; empty for the pane itself.
+  string terminal = 2;
 }
 
 // The pane in its own tab.
@@ -435,24 +427,15 @@ message DetachPaneResponse {
   PanePlace place = 1;
 }
 
-// Open a file.
-message OpenFileRequest {
-  // The file, absolute or relative to the worktree.
-  string path = 1;
-  // The line to show, from 1; 0 for the file's start.
-  uint32 line = 2;
-  // The column on that line, from 1; 0 for the line's start.
-  uint32 column = 3;
-  // The worktree.
-  string worktree = 4;
-  // Whether to show its tab and give it the keyboard, switching the window to its worktree; when
-  // not said, the person's choice in Settings → MCP server decides.
-  optional bool select = 5;
+// Put a terminal of its own back in its worktree's terminal group.
+message AttachPaneRequest {
+  // The terminal's pane.
+  uint64 pane = 1;
 }
 
-// The file opened.
-message OpenFileResponse {
-  // The pane that shows it.
+// The terminal back in its group.
+message AttachPaneResponse {
+  // Where the group is.
   PanePlace place = 1;
 }
 
@@ -460,8 +443,8 @@ message OpenFileResponse {
 message OpenChangesRequest {
   // The worktree.
   string worktree = 1;
-  // Whether to show the Editor's tab, switching the window to its worktree; when not said, the
-  // person's choice in Settings → MCP server decides.
+  // Whether to show the Editor's tab, switching the window to its worktree; when not said, it
+  // isn't.
   optional bool select = 2;
 }
 

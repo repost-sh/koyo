@@ -218,13 +218,6 @@ fn frame(
     draw(&image, see_through, delay)
 }
 
-/// Image `index` of the picture at `path`, decoded as the viewer decodes it: its longest side
-/// at most `longest`, upright, its colours in sRGB.
-pub fn decoded(path: &Path, index: usize, longest: u32) -> Result<CFRetained<CGImage>, String> {
-    let source = source(path)?;
-    thumbnail(&source, index, longest)
-}
-
 /// Image `index` of `source`, its longest side at most `longest`.
 fn thumbnail(
     source: &CGImageSource,

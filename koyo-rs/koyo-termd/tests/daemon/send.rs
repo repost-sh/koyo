@@ -14,7 +14,6 @@ fn send(handle: &Handle) -> SendRequest {
         paste: None,
         keys: Vec::new(),
         enter: false,
-        interrupt: false,
     }
 }
 
@@ -53,7 +52,7 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         Some(ErrorCode::ControlRequired),
         "an agent claims first"
     );
-    agent.connection.claim(&handle, false, None).unwrap();
+    agent.connection.claim(&handle).unwrap();
     let typed = SendRequest {
         text: Some("echo sent-by-agent".into()),
         enter: true,
@@ -86,7 +85,7 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
         screen.status == Status::Running && screen.lines.iter().any(|line| line == "asleep")
     });
     let interrupt = SendRequest {
-        interrupt: true,
+        keys: vec!["ctrl+c".into()],
         ..send(&handle)
     };
     agent.connection.send(&interrupt).unwrap();
@@ -95,10 +94,10 @@ fn an_agent_sends_text_and_keys_and_reads_the_screen_without_attaching() {
             .find(|summary| summary.record.handle == handle)
             .unwrap()
             .record;
-        record.status == Status::Idle && record.last_exit == Some(130)
+        record.status == Status::Prompt && record.last_exit == Some(130)
     });
 
-    person.claim(&handle, false).unwrap();
+    person.claim(&handle).unwrap();
     let again = SendRequest {
         keys: vec!["up".into()],
         ..send(&handle)

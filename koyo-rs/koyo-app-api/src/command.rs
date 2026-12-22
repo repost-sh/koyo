@@ -221,13 +221,8 @@ macro_rules! with_operations {
             $($($given)+)?
             app app_service_server::{AppService, AppServiceServer} {
                 AppStatus => $crate::ops::app::AppStatus, get_app_status(GetAppStatusRequest, GetAppStatusResponse),
-                AppFocus => $crate::ops::app::AppFocus, focus_app(FocusAppRequest, FocusAppResponse),
-                LayoutSet => $crate::ops::app::LayoutSet, set_layout(SetLayoutRequest, SetLayoutResponse),
-                SettingsOpen => $crate::ops::app::SettingsOpen, open_settings(OpenSettingsRequest, OpenSettingsResponse),
-                SettingsClose => $crate::ops::app::SettingsClose, close_settings(CloseSettingsRequest, CloseSettingsResponse),
                 ActivityList => $crate::ops::activity::ActivityList, list_activity(ListActivityRequest, ListActivityResponse),
-                ClaudeAccountsList => $crate::ops::accounts::ClaudeAccountsList, list_claude_accounts(ListClaudeAccountsRequest, ListClaudeAccountsResponse),
-                GoogleAccountsList => $crate::ops::accounts::GoogleAccountsList, list_google_accounts(ListGoogleAccountsRequest, ListGoogleAccountsResponse),
+                AccountsList => $crate::ops::accounts::AccountsList, list_accounts(ListAccountsRequest, ListAccountsResponse),
             }
             projects projects_service_server::{ProjectsService, ProjectsServiceServer} {
                 ProjectList => $crate::ops::project::ProjectList, list_projects(ListProjectsRequest, ListProjectsResponse),
@@ -248,11 +243,9 @@ macro_rules! with_operations {
                 TabClose => $crate::ops::tab::TabClose, close_tab(CloseTabRequest, CloseTabResponse),
                 TabReopen => $crate::ops::tab::TabReopen, reopen(ReopenRequest, ReopenResponse),
                 PaneSplit => $crate::ops::pane::PaneSplit, split_pane(SplitPaneRequest, SplitPaneResponse),
-                PaneFocus => $crate::ops::pane::PaneFocus, focus_pane(FocusPaneRequest, FocusPaneResponse),
-                PaneResize => $crate::ops::pane::PaneResize, resize_pane(ResizePaneRequest, ResizePaneResponse),
                 PaneDetach => $crate::ops::pane::PaneDetach, detach_pane(DetachPaneRequest, DetachPaneResponse),
+                PaneAttach => $crate::ops::pane::PaneAttach, attach_pane(AttachPaneRequest, AttachPaneResponse),
                 PaneClose => $crate::ops::pane::PaneClose, close_pane(ClosePaneRequest, ClosePaneResponse),
-                FileOpen => $crate::ops::file::FileOpen, open_file(OpenFileRequest, OpenFileResponse),
                 ChangesOpen => $crate::ops::file::ChangesOpen, open_changes(OpenChangesRequest, OpenChangesResponse),
             }
             browser browser_service_server::{BrowserService, BrowserServiceServer} {

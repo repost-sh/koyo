@@ -3,18 +3,16 @@ import Foundation
 /// What the phone answers a request with (`koyo_phone::Answer`).
 package enum Answer: Decodable, Hashable, Sendable {
     case done
-    case threads([ThreadSummary])
     case thread(ChatThread)
     /// What a chat's agent offers it.
     case catalog(ChatCatalog)
-    case terminals([TerminalSummary])
     case terminal(TerminalRecord)
     case branches(Bases)
     case servers([CloudServer])
     /// What a worktree is made as, or nil while its name names nothing for a new branch.
     case preview(WorktreePreview?)
     case offeredFiles([OfferedFile])
-    /// The worktree made, as the projects list has it.
+    /// The worktree made, as the home has it.
     case created(Worktree)
     case inspected(Deleting)
     /// The worktree is gone; its branch stayed, for this reason, when it was to go and couldn't.
@@ -44,10 +42,8 @@ package enum Answer: Decodable, Hashable, Sendable {
         let tagged = try Tagged(from: decoder)
         switch tagged.name {
         case "done": self = .done
-        case "threads": self = .threads(try tagged.value())
         case "thread": self = .thread(try tagged.value())
         case "catalog": self = .catalog(try tagged.value())
-        case "terminals": self = .terminals(try tagged.value())
         case "terminal": self = .terminal(try tagged.value())
         case "branches": self = .branches(try tagged.value())
         case "servers": self = .servers(try tagged.value())

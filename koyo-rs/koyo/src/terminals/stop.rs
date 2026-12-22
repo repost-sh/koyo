@@ -7,34 +7,34 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use koyo_term::{Source, TermClient};
+use koyo_term::TermClient;
 
 use gpui_kit::{AppContext as _, Context, Focusable as _, Window};
-use koyo_term_control::{Handle, Naming, Status};
+use koyo_term_control::{Handle, Status, TerminalRecord};
 
-use super::states::State;
-use super::{Shown, new_shell};
-use crate::place::{HostId, Seat, WorktreeId};
+use crate::model::TermRef;
+use crate::place::{HostId, WorktreeId};
 use crate::shell::{Shared, Shell, confirm};
 
 impl Shell {
-    /// Stops the terminal of pane `id`, asking first when its program is busy.
-    pub fn stop_terminal(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
+    /// Stops `terminal`, asking first when its program is busy.
+    pub fn stop_terminal(
+        &mut self,
+        terminal: &TermRef,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let shared = self.shared.read(cx);
-        let Some((host, handle)) =
-            (shared.terminals.terminal_of(id)).map(|(host, handle)| (host, handle.clone()))
-        else {
+        let Some(state) = shared.terminals.state(&terminal.host, &terminal.handle) else {
             return;
         };
-        let Some(state) = shared.terminals.state(&host, &handle) else {
-            return;
-        };
+        let (host, handle) = (terminal.host, terminal.handle.clone());
         if !busy(state) {
             return (self.shared).update(cx, |shared, cx| {
                 shared.close_terminals(host, vec![handle], cx);
             });
         }
-        let question = format!("Stop {}?", state.name);
+        let question = format!("Stop {}?", state.display_title());
         let detail = format!("Its program is {}; it ends.", doing(state));
         self.ask_to_stop(&question, &detail, (host, vec![handle]), window, cx);
     }
@@ -44,33 +44,36 @@ impl Shell {
     pub fn stop_shown_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let focused = (self.shared.read(cx).terminals.views.iter())
             .find(|(_, made)| made.view.focus_handle(cx).contains_focused(window, cx))
-            .map(|(id, _)| *id);
-        if let Some(id) = focused.or_else(|| Some(self.shared.read(cx).shown(self.win)?.0)) {
-            self.stop_terminal(id, window, cx);
+            .map(|(terminal, _)| terminal.clone());
+        if let Some(terminal) = focused.or_else(|| Some(self.shared.read(cx).shown(self.win)?.0)) {
+            self.stop_terminal(&terminal, window, cx);
         }
     }
 
-    /// Does `then` once the person has agreed to end what's running in the terminals of panes
-    /// `ids`, which closing their tab or pane does, or at once when nothing is.
+    /// Does `then` once the person has agreed to end `terminals`, which closing their tab or pane
+    /// does, or at once when there's nothing to agree to: a terminal group's terminals are asked
+    /// about until their programs ended, as closing the group closes them all at once; one of its
+    /// own only while its program is busy. One that ended for good, whose pane is to show a new
+    /// shell, is asked about by no one.
     pub(crate) fn ask_to_end_terminals(
         &mut self,
-        ids: &[u64],
+        terminals: &[TermRef],
         then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let shared = self.shared.read(cx);
-        let busy: Vec<(&str, String)> = (ids.iter())
-            .filter_map(|id| {
-                let shown = shared.terminals.sources.get(id)?;
-                match &shown.source {
-                    Source::Existing { handle, name, .. } => {
-                        match shared.terminals.state(&shown.host, handle) {
-                            Some(state) => busy(state).then(|| (state.name.as_str(), doing(state))),
-                            None => Some((name.as_str(), "not known yet".to_owned())),
-                        }
-                    }
-                    Source::Open(_) => None,
+        let busy: Vec<(&str, String)> = (terminals.iter())
+            .filter(|terminal| !shared.terminals.renews(terminal))
+            .filter_map(|terminal| {
+                let asks = if shared.workspace.is_grouped(terminal) {
+                    running
+                } else {
+                    busy
+                };
+                match shared.terminals.state(&terminal.host, &terminal.handle) {
+                    Some(state) => asks(state).then(|| (state.display_title(), doing(state))),
+                    None => Some((terminal.handle.as_str(), "not known yet".to_owned())),
                 }
             })
             .collect();
@@ -106,14 +109,14 @@ impl Shell {
             return;
         }
         let listed: Vec<String> = (terminals.iter())
-            .map(|(_, state)| format!("{}: {}", state.name, doing(state)))
+            .map(|state| format!("{}: {}", state.display_title(), doing(state)))
             .collect();
         let question = match terminals.len() {
             1 => "Stop the checkout's terminal?".to_owned(),
             count => format!("Stop the checkout's {count} terminals?"),
         };
         let detail = format!("{}. Their programs end.", listed.join(" · "));
-        let handles = terminals.into_iter().map(|(handle, _)| handle).collect();
+        let handles = terminals.into_iter().map(|state| state.handle.clone()).collect();
         self.ask_to_stop(&question, &detail, (worktree.host, handles), window, cx);
     }
 
@@ -134,42 +137,6 @@ impl Shell {
 }
 
 impl Shared {
-    /// Closes the terminals of panes `ids` in the daemon as their tab or pane closes, so they
-    /// don't come back. The tab, should ⌘⇧T open it again, starts a new shell of the name.
-    pub(crate) fn end_terminals(&mut self, ids: &[u64], cx: &mut Context<Self>) {
-        let panes: Vec<(Seat, u64)> = (self.workspace.terminal_tabs())
-            .filter(|(_, id)| ids.contains(id))
-            .map(|(unit, id)| (unit.seat(), id))
-            .collect();
-        let mut handles = Vec::new();
-        for (worktree, id) in panes {
-            let Some(Shown { host, source }) = self.terminals.sources.get(&id).cloned() else {
-                continue;
-            };
-            match source {
-                Source::Existing {
-                    handle,
-                    name,
-                    name_from,
-                } => {
-                    handles.push((host, handle));
-                    let shell = new_shell(&worktree.path, name, name_from);
-                    let shell = Source::Open(Box::new(shell));
-                    (self.terminals.sources).insert(id, Shown { host, source: shell });
-                }
-                Source::Open(request) => handles.extend(
-                    (self.terminals.states(&host).into_iter())
-                        .flat_map(|states| states.of_worktree(&worktree.path))
-                        .find(|(_, state)| {
-                            matches!(&request.name, Naming::Exactly(name) if *name == state.name)
-                        })
-                        .map(|(handle, _)| (host, handle)),
-                ),
-            }
-        }
-        self.close_on_hosts(handles, cx);
-    }
-
     /// Closes `host`'s terminals `handles` in its daemon; their tabs go when it says they
     /// closed.
     pub(super) fn close_terminals(
@@ -188,14 +155,10 @@ impl Shared {
             .detach();
     }
 
-    /// Closes each of `terminals`, by its host, in that host's daemon.
-    pub(super) fn close_on_hosts(
-        &mut self,
-        terminals: Vec<(HostId, Handle)>,
-        cx: &mut Context<Self>,
-    ) {
+    /// Closes each of `terminals` in its host's daemon.
+    pub(crate) fn close_on_hosts(&mut self, terminals: Vec<TermRef>, cx: &mut Context<Self>) {
         let mut by_host: BTreeMap<HostId, Vec<Handle>> = BTreeMap::new();
-        for (host, handle) in terminals {
+        for TermRef { host, handle } in terminals {
             by_host.entry(host).or_default().push(handle);
         }
         for (host, handles) in by_host {
@@ -218,22 +181,26 @@ pub(crate) fn close_all(client: &Arc<TermClient>, handles: Vec<Handle>) {
 
 /// Whether ending the terminal's program may cut something short: anything but a program
 /// that ended or a shell at its prompt. Only a shell's marks say it's at its prompt; without
-/// them, as for bash or a program run directly, idle only means quiet.
-fn busy(state: &State) -> bool {
+/// them, as for bash or a program run directly, it's only quiet.
+fn busy(state: &TerminalRecord) -> bool {
     match state.status {
-        Status::Exited => false,
-        Status::Idle => state.reason != "prompt",
-        Status::Running | Status::NeedsInput | Status::Unknown => true,
+        Status::Exited | Status::Prompt => false,
+        Status::Quiet | Status::Running | Status::NeedsInput | Status::Unknown => true,
     }
 }
 
+/// Whether the terminal's program hasn't ended.
+fn running(state: &TerminalRecord) -> bool {
+    state.status != Status::Exited
+}
+
 /// What the program is doing, as the question says it.
-fn doing(state: &State) -> String {
+fn doing(state: &TerminalRecord) -> String {
     let status = super::header::words(state.status);
-    if state.reason.is_empty() {
+    if state.status_reason.is_empty() {
         status.to_string()
     } else {
-        format!("{status}, {}", state.reason)
+        format!("{status}, {}", state.status_reason)
     }
 }
 

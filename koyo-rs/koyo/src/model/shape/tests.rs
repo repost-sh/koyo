@@ -55,12 +55,13 @@ fn a_pane_given_a_terminal_or_a_chat_thread_changes_the_tabs() {
     });
     assert_ne!(workspace.tabs_shape(), before);
 
-    workspace.new_tab(Win::Main, NewPane::Terminal);
-    let without_terminal = workspace.tabs_shape();
+    let terminal = Tab::Single(crate::test_support::terminal_pane("term_1"));
+    workspace.push_tab(Win::Main, terminal);
+    let before_renewed = workspace.tabs_shape();
     give_the_first_pane(&mut workspace, |pane| {
-        pane.content = Content::Terminal(Some(7));
+        pane.content = Content::Terminal(crate::test_support::term("term_2"));
     });
-    assert_ne!(workspace.tabs_shape(), without_terminal);
+    assert_ne!(workspace.tabs_shape(), before_renewed);
 }
 
 #[gpui_kit::test]
@@ -81,7 +82,7 @@ fn a_closed_tab_is_still_among_the_tabs(cx: &mut gpui_kit::TestAppContext) {
 #[test]
 fn a_checkout_with_tabs_moving_to_another_host_changes_the_tabs() {
     let mut workspace = workspace(&[]);
-    workspace.new_tab(Win::Main, NewPane::Terminal);
+    workspace.push_tab(Win::Main, Tab::Single(crate::test_support::terminal_pane("term_1")));
     let before = workspace.tabs_shape();
     let to = koyo_gateway_control::DeviceId::from_bytes([2; 32]);
     let unit = workspace.unit_mut(0, 0).unwrap();

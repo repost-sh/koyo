@@ -29,6 +29,7 @@ use crate::test_support::{
 mod address;
 mod address_bar;
 mod branches;
+mod foot;
 mod hosts;
 mod mark_drag;
 mod one_theme;

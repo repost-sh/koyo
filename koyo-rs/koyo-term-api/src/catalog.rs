@@ -13,11 +13,11 @@ use serde_json::Value;
 pub enum Scope {
     /// List, read, wait, logs.
     Read,
-    /// Open, send, claim, release, rename.
+    /// Open, send, resize.
     Write,
-    /// Signal, close exited terminals.
+    /// Close a terminal, its own as it runs, any other's once its program ended.
     Manage,
-    /// Close a terminal whose program still runs.
+    /// Close a terminal someone else opened while its program runs.
     Destructive,
 }
 
@@ -89,8 +89,8 @@ pub const CATALOG: &[Operation] = &[
     Operation {
         name: "terminal_list",
         title: "List terminals",
-        description: "The terminals of a worktree (yours unless told otherwise): each one's \
-                      handle, name, status, who controls it and its last screen line.",
+        description: "The terminals open in a worktree, yours unless told otherwise: each \
+                      one's handle, title, status, who holds it and its last screen line.",
         scope: Scope::Read,
         hints: READS,
         schema: schema::<args::ListArgs>,
@@ -98,129 +98,73 @@ pub const CATALOG: &[Operation] = &[
     Operation {
         name: "terminal_open",
         title: "Open a terminal",
-        description: "Opens a terminal named `name` in a worktree, or returns the one that \
-                      has the name already, and takes control of it when it's free. It \
-                      appears as a tab in Koyo. `size` pins it at that size for every \
-                      viewer while you're connected (`pinned`, or `pinned: null` and \
-                      `pinRefused` when that was refused); with `claim: false` it's only the \
-                      size it starts at.",
+        description: "Opens a terminal running a command, or the login shell, in Koyo's window. \
+                      Answers its handle, `terminal.terminal`, which every other terminal tool \
+                      takes. It stays until you close it.",
         scope: Scope::Write,
         hints: WRITES,
         schema: schema::<args::OpenArgs>,
     },
     Operation {
-        name: "terminal_read",
-        title: "Read a terminal",
-        description: "The screen as text with its size, cursor and status (mode `screen`, the \
-                      default), or the output written since a cursor (mode `stream`). Prefer \
-                      the screen when the answer depends on how output looks.",
-        scope: Scope::Read,
-        hints: READS,
-        schema: schema::<args::ReadArgs>,
-    },
-    Operation {
         name: "terminal_send",
         title: "Send input to a terminal",
-        description: "Types text, presses named keys, pastes, presses Enter or Ctrl-C, then \
-                      optionally waits and reads in the same call. Claims a free terminal \
-                      first. `person_has_control` means the person took this terminal: don't \
-                      retry or wait for it; work in another terminal.",
+        description: "Types text, pastes, presses keys, then Enter; `then` waits and reads in \
+                      the same call. To run a command in a shell: `text`, `enter: true` and \
+                      `then: { wait: { for: \"prompt\" }, read: {} }`. To stop what runs: \
+                      `keys: [\"ctrl+c\"]`.",
         scope: Scope::Write,
         hints: WRITES,
         schema: schema::<args::SendArgs>,
     },
     Operation {
+        name: "terminal_read",
+        title: "Read a terminal",
+        description: "The screen as text with its size, cursor and status, or, with \
+                      `mode: \"stream\"`, the output written since a cursor. Reads on for 2 \
+                      minutes after the terminal closed.",
+        scope: Scope::Read,
+        hints: READS,
+        schema: schema::<args::ReadArgs>,
+    },
+    Operation {
         name: "terminal_wait",
         title: "Wait for a terminal",
-        description: "Waits until a condition holds: idle, running, prompt, exit, needs_input, \
-                      text or gone (a regex on the screen), stable, control, status_change. \
-                      Running out of time answers `met: false`. Prefer this to fixed sleeps.",
+        description: "Waits until the terminal is as `for` says, instead of sleeping or \
+                      polling. Running out of time answers `met: false`. `exit` says how its \
+                      program ended, once it has, also for 2 minutes after the terminal \
+                      closed; `lastExit` is the shell's last command's exit code.",
         scope: Scope::Read,
         hints: READS,
         schema: schema::<args::WaitArgs>,
     },
     Operation {
-        name: "terminal_claim",
-        title: "Take control of a terminal",
-        description: "Takes control so you may write. `takeover` displaces another agent, \
-                      never a person: `person_has_control` means leave this terminal alone.",
-        scope: Scope::Write,
-        hints: SETS,
-        schema: schema::<args::ClaimArgs>,
-    },
-    Operation {
-        name: "terminal_release",
-        title: "Give up control of a terminal",
-        description: "Gives control up, so the terminal is free for others.",
-        scope: Scope::Write,
-        hints: SETS,
-        schema: schema::<args::TerminalArgs>,
-    },
-    Operation {
-        name: "terminal_control",
-        title: "Who controls a terminal",
-        description: "Who holds the terminal and until when, who watches, and its last few \
-                      activity entries.",
-        scope: Scope::Read,
-        hints: READS,
-        schema: schema::<args::TerminalArgs>,
-    },
-    Operation {
-        name: "terminal_resize",
-        title: "Resize a terminal",
-        description: "Pins the terminal at `cols` × `rows` (2 to 1000 each) for every viewer, \
-                      or with `fill: true` lets it fill the person's pane again, then waits \
-                      for the screen to settle and reads it: a program redraws after the \
-                      resize. `then: {}` skips the wait and the read. The size lasts while \
-                      you are connected; the person sees it and may change it.",
-        scope: Scope::Write,
-        hints: SETS,
-        schema: schema::<args::ResizeArgs>,
-    },
-    Operation {
-        name: "terminal_rename",
-        title: "Rename a terminal",
-        description: "Changes a terminal's name, title or labels.",
-        scope: Scope::Write,
-        hints: SETS,
-        schema: schema::<args::RenameArgs>,
-    },
-    Operation {
-        name: "terminal_signal",
-        title: "Signal a terminal's program",
-        description: "Sends a signal (int, term, hup, kill, tstp, cont) to the program's \
-                      process group.",
-        scope: Scope::Manage,
-        hints: WRITES,
-        schema: schema::<args::SignalArgs>,
-    },
-    Operation {
-        name: "terminal_close",
-        title: "Close a terminal",
-        description: "Closes a terminal and forgets it. One whose program still runs needs \
-                      the person's confirmation in Koyo: stop the program first.",
-        scope: Scope::Manage,
-        hints: ENDS,
-        schema: schema::<args::CloseArgs>,
-    },
-    Operation {
         name: "terminal_log",
         title: "Read a terminal's logs",
-        description: "What people and agents did in a terminal (`activity`), the commands its \
-                      shell ran with exit codes (`commands`), or its screenshots, read on \
-                      from a cursor.",
+        description: "The commands its shell ran with their exit codes (`commands`), or what \
+                      people and agents did in it (`activity`), read on from a cursor.",
         scope: Scope::Read,
         hints: READS,
         schema: schema::<args::LogArgs>,
     },
     Operation {
-        name: "worktree_list",
-        title: "List worktrees",
-        description: "The worktrees that have terminals, with how many each has and how many \
-                      wait for the person.",
-        scope: Scope::Read,
-        hints: READS,
-        schema: schema::<args::WorktreeListArgs>,
+        name: "terminal_resize",
+        title: "Resize a terminal",
+        description: "Pins the terminal at `cols` × `rows` for everyone who sees it, waits for \
+                      its program to redraw and answers the new screen: how a full-screen \
+                      program lays out at a size. `fill: true` gives it back to the person's \
+                      pane, as your disconnecting does.",
+        scope: Scope::Write,
+        hints: SETS,
+        schema: schema::<args::ResizeArgs>,
+    },
+    Operation {
+        name: "terminal_close",
+        title: "Close a terminal",
+        description: "Closes a terminal, ending its program. One you didn't open closes only \
+                      once its program ended.",
+        scope: Scope::Manage,
+        hints: ENDS,
+        schema: schema::<args::CloseArgs>,
     },
 ];
 
@@ -246,32 +190,34 @@ mod tests {
         assert!(send["properties"]["keys"].is_object());
         assert!(send["properties"]["requestId"].is_object());
         let wait = operation("terminal_wait").unwrap().input_schema();
-        assert_eq!(wait["required"], serde_json::json!(["for"]));
+        assert_eq!(wait["required"], serde_json::json!(["terminal", "for"]));
     }
 
+    /// An agent calls back with the handle it was given: every tool but the two that give one
+    /// takes it, and says so.
     #[test]
-    fn resize_takes_a_size_or_fill_a_then_and_a_request_id() {
-        let resize = operation("terminal_resize").unwrap();
-        assert_eq!(resize.scope, Scope::Write);
-        assert!(!resize.hints.read_only && resize.hints.idempotent);
-        let schema = resize.input_schema();
-        for field in ["terminal", "cols", "rows", "fill", "then", "requestId"] {
-            assert!(schema["properties"][field].is_object(), "{field}: {schema}");
+    fn every_tool_on_a_terminal_requires_its_handle() {
+        for operation in CATALOG {
+            let schema = operation.input_schema();
+            let required = schema["required"].as_array().cloned().unwrap_or_default();
+            let gives = ["terminal_list", "terminal_open"].contains(&operation.name);
+            assert_eq!(required.contains(&"terminal".into()), !gives, "{}", operation.name);
         }
-        assert!(schema.get("required").is_none(), "{schema}");
-        let parse = |args: Value| serde_json::from_value::<args::ResizeArgs>(args);
-        let sized = parse(serde_json::json!({ "cols": 120, "rows": 40 })).unwrap();
-        assert_eq!(
-            (sized.cols, sized.rows, sized.fill),
-            (Some(120), Some(40), None)
-        );
-        let quick = parse(serde_json::json!({ "fill": true, "then": {} })).unwrap();
-        assert!(
-            quick
-                .then
-                .is_some_and(|then| then.wait.is_none() && then.read.is_none())
-        );
-        assert!(parse(serde_json::json!({ "cols": 80, "rows": 24, "size": 1 })).is_err());
-        assert!(parse(serde_json::json!({ "cols": 70000, "rows": 24 })).is_err());
+    }
+
+    /// What a wait on a terminal's status takes is what a list and a read say it is.
+    #[test]
+    fn a_wait_on_a_status_is_named_as_the_status() {
+        use crate::Status;
+        for status in [
+            Status::Prompt,
+            Status::Quiet,
+            Status::Running,
+            Status::NeedsInput,
+            Status::Exited,
+        ] {
+            let word = serde_json::to_value(status).unwrap();
+            assert!(serde_json::from_value::<args::WaitFor>(word.clone()).is_ok(), "{word}");
+        }
     }
 }

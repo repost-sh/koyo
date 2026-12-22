@@ -43,7 +43,7 @@ use crate::net::{self, Place};
 use crate::served::local::Local;
 use crate::settings::Settings;
 use crate::updating::Updater;
-use crate::{feed, following, harnesses, readings, record_files};
+use crate::{app_starts, feed, following, harnesses, readings, record_files};
 
 /// Runs the daemon until it stops, updating this host with `updater` when a member asks, and
 /// says how it ended.
@@ -113,6 +113,7 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
     let given = Given::new(&gateway.config.dir);
     given.follow(&gateway)?;
     readings::start(&gateway)?;
+    app_starts::start(&gateway)?;
     spawn("gateway-login", {
         let gateway = Arc::clone(&gateway);
         move || in_login(&gateway)
@@ -146,8 +147,6 @@ pub fn run(config: Config, updater: Option<Box<dyn Updater>>) -> io::Result<Ende
         libc::signal(libc::SIGTERM, libc::SIG_DFL);
         libc::signal(libc::SIGINT, libc::SIG_DFL);
     }
-    let _ = std::fs::remove_file(gateway.config.dir.socket());
-    let _ = std::fs::remove_file(gateway.config.dir.hosts());
     drop(claimed);
     log::info!("stopped");
     Ok(ended)

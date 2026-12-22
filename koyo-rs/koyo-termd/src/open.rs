@@ -1,142 +1,79 @@
-//! `Open`: find the terminal called by a name in a worktree, or make it, or run it again; or
-//! make one named after something, the next free name, which the daemon picks under the
-//! registry's lock so two opens at once get two names. An open of a chat's program finds the
-//! terminal of that name that runs that chat, so one another client named as the chat's is never
-//! taken for it: it holds the name, which the chat's then can't take. What it runs the daemon builds from
-//! what is the host's own (`host.rs`). Its place, what it runs and what runs again are each
-//! resolved against the client's reach (`resolve`), and a terminal a held client starts counts
-//! against its worktree's bound (`contained`).
+//! `Open`: make a terminal, or find a chat's or a process's: the one of its worktree that runs
+//! that chat or that process, run again when its program ended. `Respawn`: run a terminal again,
+//! by its handle, once its program ended. What it runs the daemon builds from what is the host's
+//! own (`host.rs`). Its place, what it runs and what runs again are each resolved against the
+//! client's reach (`resolve`), and a terminal a held client starts counts against its worktree's
+//! bound (`contained`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use koyo_term_control::{
-    Control, ErrorCode, ErrorDetails, EventKind, Handle, IfExists, Naming, OpenRequest, Program,
-    ProtocolError, Status, TerminalRecord, WorktreeRef, now_ms,
+    CloseAfterExit, Control, Handle, OpenRequest, Program, ProtocolError, Status, TerminalRecord,
+    WorktreeRef, now_ms,
 };
 
 use crate::connection::Client;
-use crate::request::{Opened, Reply};
+use crate::request::Reply;
 use crate::server::Daemon;
 use crate::session::{self, Cmd};
 use crate::{host, resolve};
 
-/// Finds, makes or runs again the terminal `open` asks for, and answers `reply` with it, or has
-/// its session answer once it ran it again; what's refused at once is returned.
+/// Makes the terminal `open` asks for, or finds the chat's or the process's it asks for and runs
+/// it again when its program ended, and answers `reply` with it, or has its session answer once
+/// it ran it again; what's refused at once is returned.
 pub fn open(
     daemon: &Arc<Daemon>,
     open: OpenRequest,
-    reply: Reply<Opened>,
+    reply: Reply<TerminalRecord>,
 ) -> Result<(), ProtocolError> {
     let client = &Arc::clone(&reply.client);
-    if let Naming::Exactly(name) | Naming::After(name) = &open.name {
-        valid_name(name)?;
-    }
     if let Some(size) = open.size {
         session::sized(size)?;
     }
+    let program = open.program.clone().unwrap_or(Program::Shell);
+    resolve::program(client, &program)?;
     let (worktree, cwd) = resolve::place(daemon, client, &open.place)?;
-    let worktree_path = worktree.as_ref().map(|worktree| worktree.path.clone());
-    let base = match &open.name {
-        Naming::Exactly(name) => {
-            let (found, holder) = {
-                let registry = daemon.registry.lock();
-                let at = worktree_path.as_deref();
-                let found = match &open.program {
-                    Some(Program::Chat(chat)) => registry.of_chat(at, name, chat),
-                    _ => registry.by_name(at, name),
-                };
-                (found.cloned(), registry.by_name(at, name).cloned())
-            };
-            if let Some(holder) = &holder {
-                resolve::named(client, holder)?;
-            }
-            let Some(existing) = found else {
-                if let Some(holder) = holder {
-                    return Err(taken(holder));
-                }
-                let terminal = start(daemon, client, (worktree, cwd), name.clone(), open)?;
-                reply.ok(Opened {
-                    terminal,
-                    existed: false,
-                });
-                return Ok(());
-            };
-            if open.if_exists == IfExists::Error {
-                return Err(taken(existing));
-            }
-            return reopen(daemon, existing, (open.respawn, open.program), reply);
-        }
-        Naming::After(base) => base.clone(),
-        Naming::Shell => {
-            let runs_in = host::runs_in(worktree.as_ref(), &cwd);
-            (daemon.host).shell_name(&daemon.host.place(&runs_in, &cwd).0)
+    let found = {
+        let registry = daemon.registry.lock();
+        let at = worktree.as_ref().map(|worktree| worktree.path.as_path());
+        match &program {
+            Program::Chat(chat) => registry.of_chat(at, chat).cloned(),
+            Program::Process { process, .. } => registry.of_process(at, process).cloned(),
+            Program::Shell | Program::Line(_) | Program::Typed(_) | Program::Argv { .. } => None,
         }
     };
-    let held = Held::free(daemon, worktree_path, &base);
-    valid_name(&held.name)?;
-    let name = held.name.clone();
-    let started = start(daemon, client, (worktree, cwd), name, open);
-    drop(held);
-    reply.ok(Opened {
-        terminal: started?,
-        existed: false,
-    });
+    if let Some(existing) = found {
+        let again = (Some(program), open.close_after_exit);
+        return respawn(daemon, (client, existing), again, reply);
+    }
+    reply.ok(start(daemon, client, (worktree, cwd), (program, open))?);
     Ok(())
 }
 
-/// A name held in the registry for a terminal starting, let go once it's the terminal's or
-/// the terminal didn't start.
-struct Held<'a> {
-    daemon: &'a Daemon,
-    worktree: Option<PathBuf>,
-    name: String,
-}
-
-impl Held<'_> {
-    fn free<'a>(daemon: &'a Daemon, worktree: Option<PathBuf>, base: &str) -> Held<'a> {
-        let name = (daemon.registry.lock()).hold_free_name(worktree.as_deref(), base);
-        Held {
-            daemon,
-            worktree,
-            name,
-        }
-    }
-}
-
-impl Drop for Held<'_> {
-    fn drop(&mut self) {
-        (self.daemon.registry.lock()).let_go(self.worktree.as_deref(), &self.name);
-    }
-}
-
-/// Makes a terminal called `name` of `worktree`, started in `cwd` where it runs (`Host::place`),
-/// running what `open` asks, which the host builds, in the theme of the client that opened it.
+/// Makes a terminal of `worktree`, started in `cwd` where it runs (`Host::place`), running
+/// `program`, which the host builds, as `open` asks, in the theme of the client that opened it;
+/// its session tells every client it opened.
 fn start(
     daemon: &Arc<Daemon>,
     client: &Arc<Client>,
     (worktree, cwd): (Option<WorktreeRef>, PathBuf),
-    name: String,
-    open: OpenRequest,
+    (program, open): (Program, OpenRequest),
 ) -> Result<TerminalRecord, ProtocolError> {
-    let program = open.program.unwrap_or(Program::Shell);
-    resolve::program(client, &program)?;
     let runs_in = host::runs_in(worktree.as_ref(), &cwd);
     let (at, cwd) = daemon.host.place(&runs_in, &cwd);
-    let (command, chat) = daemon.host.command(program, &at, &cwd);
-    let name_from = open.name.name_from();
-    let record = TerminalRecord {
+    let built = daemon.host.build(program, &at, &cwd);
+    let typed = built.typed.clone();
+    let record = built.onto(TerminalRecord {
         handle: Handle::generate(),
         worktree,
-        name,
         title: None,
         cwd,
         runs_in,
-        command,
+        command: Vec::new(),
         env: open.env,
         account: open.account,
         size: open.size.unwrap_or_default(),
-        labels: open.labels,
         created_ms: now_ms(),
         created_by: client.actor.clone(),
         incarnation: 1,
@@ -150,138 +87,98 @@ fn start(
         attached_clients: 0,
         last_output_ms: 0,
         pinned: None,
-        chat,
-        name_from,
-        lead: None,
-    };
+        chat: None,
+        runs: String::new(),
+        process: None,
+        close_after_exit: open.close_after_exit,
+        version: 0,
+    });
     let handle = record.handle.clone();
-    let record = run(daemon, client, record)?;
-    daemon.broadcast(
-        &record,
-        &EventKind::Opened {
-            terminal: Box::new(record.clone()),
-        },
-    );
-    log::info!("{handle} opened: {} in {}", record.name, place(&record));
+    let record = run(daemon, client, record, typed)?;
+    log::info!("{handle} opened: {} in {}", record.runs, place(&record));
     Ok(record)
 }
 
-/// A terminal that exists: as it is, or, when asked to `respawn` and it has exited, run again,
-/// running `program` where one is asked. One run again that ended with the daemon before is
-/// said opened to every client, as it was first.
-fn reopen(
+/// Runs `existing`, a terminal `client` reaches, again once its program ended, running `program`
+/// from then on where one is asked, closed `close_after_exit` once it ends again, as whoever runs
+/// it again chooses, and answers `reply` with it; one whose program runs is answered as it is.
+/// One run again that ended with the daemon before is said opened to every client by its new
+/// session, as it was first.
+pub fn respawn(
     daemon: &Arc<Daemon>,
-    existing: TerminalRecord,
-    (respawn, program): (bool, Option<Program>),
-    reply: Reply<Opened>,
+    (client, existing): (&Arc<Client>, TerminalRecord),
+    (program, close_after_exit): (Option<Program>, CloseAfterExit),
+    reply: Reply<TerminalRecord>,
 ) -> Result<(), ProtocolError> {
-    let client = &Arc::clone(&reply.client);
     let handle = existing.handle.clone();
     if let Some(session) = daemon.session(&handle) {
         let live = session.live.record.lock().clone().unwrap_or(existing);
-        if respawn && live.pid.is_none() {
-            resolve::again(client, program.as_ref(), &live)?;
-            let live = asked(daemon, live, program);
-            let theme = *session.live.theme.lock();
-            let launch = session::launch(daemon, &live, theme)?;
-            session
-                .tx
-                .send(Cmd::Respawn {
-                    launch,
-                    runs: (live.command, live.chat),
-                    reply,
-                })
-                .map_err(|_gone| {
-                    ProtocolError::new(ErrorCode::Internal, "the terminal's thread is gone")
-                })?;
+        if live.pid.is_some() {
+            reply.ok(live);
             return Ok(());
         }
-        reply.ok(Opened {
-            terminal: live,
-            existed: true,
-        });
-        return Ok(());
-    }
-    if !respawn {
-        reply.ok(Opened {
-            terminal: existing,
-            existed: true,
-        });
+        resolve::again(client, program.as_ref(), &live)?;
+        let built = built(daemon, &live, program);
+        let theme = *session.live.theme.lock();
+        let launch = session::launch(daemon, &built.clone().onto(live), theme)?;
+        let respawn = Cmd::Respawn {
+            launch,
+            built,
+            close_after_exit,
+            reply,
+        };
+        if let Some(unsent) = daemon.send_to(&handle, respawn) {
+            daemon.without_session(&handle, unsent);
+        }
         return Ok(());
     }
     resolve::again(client, program.as_ref(), &existing)?;
+    let built = built(daemon, &existing, program);
+    let typed = built.typed.clone();
     let record = TerminalRecord {
         incarnation: existing.incarnation + 1,
         exit: None,
-        ..asked(daemon, existing, program)
+        close_after_exit,
+        ..built.onto(existing)
     };
-    let record = run(daemon, client, record)?;
-    daemon.broadcast(
-        &record,
-        &EventKind::Opened {
-            terminal: Box::new(record.clone()),
-        },
-    );
-    reply.ok(Opened {
-        terminal: record,
-        existed: true,
-    });
+    let record = run(daemon, client, record, typed)?;
+    reply.ok(record);
     Ok(())
 }
 
-/// `record`, running `program` where it runs, which the host builds, where one is asked; as it
-/// is where none is.
-fn asked(daemon: &Daemon, record: TerminalRecord, program: Option<Program>) -> TerminalRecord {
-    let Some(program) = program else {
-        return record;
-    };
-    let (at, cwd) = daemon.host.place(&record.runs_in, &record.cwd);
-    let (command, chat) = daemon.host.command(program, &at, &cwd);
-    TerminalRecord {
-        command,
-        chat,
-        ..record
+/// What `record` runs from now on: `program`, which the host builds where it runs, where one is
+/// asked; what it ran where none is, as a person reads it (`Host::ran`), typing nothing.
+fn built(daemon: &Daemon, record: &TerminalRecord, program: Option<Program>) -> host::Built {
+    match program {
+        Some(program) => {
+            let (at, cwd) = daemon.host.place(&record.runs_in, &record.cwd);
+            daemon.host.build(program, &at, &cwd)
+        }
+        None => host::Built {
+            command: record.command.clone(),
+            chat: record.chat.clone(),
+            process: record.process.clone(),
+            runs: daemon.host.ran(record),
+            typed: None,
+        },
     }
 }
 
 /// Starts `record`'s program in the theme of `client`, who opened it or asked for it again, and
-/// keeps its session: what starts it is built first, then started with the daemon's leave, which
-/// its stop takes away. What the session keeps of the terminal is returned.
+/// keeps its session, which types `typed` into it once it's at its prompt: what starts it is
+/// built first, then started with the daemon's leave, which its stop takes away. What the session
+/// keeps of the terminal is returned.
 fn run(
     daemon: &Arc<Daemon>,
     client: &Client,
     record: TerminalRecord,
+    typed: Option<String>,
 ) -> Result<TerminalRecord, ProtocolError> {
     let theme = client.theme();
     let launch = session::launch(daemon, &record, theme)?;
-    let record = session::start(daemon.starting()?, launch, record, theme)?;
+    let record = session::start(daemon.starting()?, launch, (record, typed), theme)?;
     daemon.persist();
     Ok(record)
-}
-
-/// That `existing`'s worktree has a terminal called its name already: it.
-fn taken(existing: TerminalRecord) -> ProtocolError {
-    ProtocolError::new(
-        ErrorCode::NameTaken,
-        format!("{} already has a terminal called {}", place(&existing), existing.name),
-    )
-    .with_details(ErrorDetails::Existing {
-        handle: existing.handle,
-    })
-}
-
-/// `[a-z0-9][a-z0-9-]{0,31}`.
-pub fn valid_name(name: &str) -> Result<(), ProtocolError> {
-    if koyo_term_control::terminal::is_terminal_name(name) {
-        Ok(())
-    } else {
-        Err(ProtocolError::new(
-            ErrorCode::InvalidArgument,
-            format!(
-                "{name:?} isn't a terminal name: lowercase letters, digits and dashes, up to 32, starting with a letter or digit"
-            ),
-        ))
-    }
 }
 
 fn place(record: &TerminalRecord) -> String {
@@ -289,21 +186,4 @@ fn place(record: &TerminalRecord) -> String {
         || record.cwd.display().to_string(),
         WorktreeRef::display_name,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_follow_the_rule() {
-        assert!(valid_name("tests").is_ok());
-        assert!(valid_name("dev-server-2").is_ok());
-        assert!(valid_name("1").is_ok());
-        assert!(valid_name("").is_err());
-        assert!(valid_name("-x").is_err());
-        assert!(valid_name("Tests").is_err());
-        assert!(valid_name("a b").is_err());
-        assert!(valid_name(&"a".repeat(33)).is_err());
-    }
 }

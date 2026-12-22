@@ -78,7 +78,7 @@ fn in_terminal(handle: &str) -> Introduction {
 fn a_session_is_opened_and_its_calls_are_answered(cx: &mut TestAppContext) {
     let root = repo("control-served", &[("README.md", "hi\n")]);
     let mut rig = controlled("control-served", &[&root], cx);
-    let record = terminal_record("term_1", &root.to_string_lossy(), Status::Idle, "");
+    let record = terminal_record("term_1", &root.to_string_lossy(), Status::Prompt, "");
     cx.update(|cx| Control::get_mut(cx).test_terminals.push(record));
     let server = server(cx);
     let pipe = server.connect(Reached::Socket).unwrap();

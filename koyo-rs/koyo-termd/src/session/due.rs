@@ -3,8 +3,10 @@
 //! Each duty its tick does has a time it falls due, or none while there's nothing to do: an
 //! agent's lease running out, a pause ending a line of typing, the grace a closing program gets,
 //! the screen kept 30 s after it changed, the status the output's flow or a bell says once quiet
-//! follows, the preview read again a moment after new output, and a lagging client looked at
-//! until it has drained. A woken session does them all, as the tick did, each when it's due.
+//! follows, the preview read again a moment after new output, a lagging client looked at until
+//! it has drained, a wait's screen looked at or its time running out, and the terminal closed
+//! once its program ended as long ago as whoever opened it chose. A woken session does them all,
+//! as the tick did, each when it's due.
 //!
 //! Until 2026-12-04 the tick ran four times a second whatever there was: 100 idle terminals woke
 //! the daemon 463 times a second.
@@ -14,6 +16,7 @@ use std::time::{Duration, Instant};
 use koyo_term_control::{Controller, now_ms};
 
 use super::Session;
+use crate::holder::manager::CLOSE_GRACE;
 
 /// How long after a lagging client is first looked at it's looked at again, and how long the
 /// preview waits after new output: the tick's period, which the person saw them by.
@@ -33,6 +36,8 @@ impl Session {
                 .values()
                 .any(|attached| attached.lagging)
                 .then(|| now + SOON),
+            self.waits.due(),
+            self.outlives,
         ]
         .into_iter()
         .flatten()
@@ -51,7 +56,7 @@ impl Session {
     /// When a closing program that hasn't ended is killed: its grace's end, which the tick
     /// kills it at.
     pub(super) fn grace_ends(&self) -> Option<Instant> {
-        Some(self.pty.as_ref().and(self.closing)? + super::CLOSE_GRACE)
+        Some(self.pty.as_ref().and(self.closing)? + CLOSE_GRACE)
     }
 
     /// When the tick is next due for a closing program: its grace's end, and again each

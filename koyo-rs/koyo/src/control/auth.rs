@@ -92,7 +92,7 @@ fn cloud_hello(
                 let shared = shell.read(cx).shared.read(cx);
                 let (unit, pane) = (shared.workspace.cli_chats())
                     .find(|(unit, pane)| unit.host == caller.host && pane.chat.id == *id)?;
-                let handle = shared.terminals.handle(pane.terminal)?.clone();
+                let handle = pane.terminal.as_ref()?.handle.clone();
                 Some((handle, unit.worktree.path.clone()))
             });
             let Some((handle, worktree)) = pane else {
@@ -162,7 +162,7 @@ fn terminal_hello(caller: Caller, handle: String, reply: Answer<Welcome>, cx: &m
     };
     let unknown = move || {
         ControlError::new(
-            ErrorCode::TerminalNotFound,
+            ErrorCode::NotFound,
             format!(
                 "Koyo runs no terminal {handle}. Unset KOYO_TERMINAL to call as an external client."
             ),
@@ -217,7 +217,7 @@ fn daemon_terminals(cx: &mut App) -> Option<Task<Result<Option<Vec<TerminalRecor
         let Some(session) = own.connection_if_running()? else {
             return Ok(None);
         };
-        let terminals = session.list_terminals(None, &[])?;
+        let terminals = session.list_terminals(None)?;
         Ok(Some(terminals.into_iter().map(|summary| summary.record).collect()))
     }))
 }

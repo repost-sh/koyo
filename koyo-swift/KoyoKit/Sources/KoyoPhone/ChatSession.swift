@@ -211,9 +211,9 @@ package final class ChatSession {
         await ask(.updateThread(host: key.host, params: change))
     }
 
-    /// Whether it has something new, as its host's list says.
+    /// Whether it has something new, as the home lists it.
     package var isUnread: Bool {
-        phone.threads[key.host]?.first { $0.id == key.thread }?.unread == true
+        phone.listedThread(key)?.unread == true
     }
 
     /// The person has seen it, so what it has new isn't, on every device. A host that isn't told

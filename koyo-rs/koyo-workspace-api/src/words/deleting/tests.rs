@@ -72,26 +72,26 @@ fn what_deleting_loses_is_said_and_the_branch_goes_along_only_when_nothing_goes_
     let names = "Ignored files go too: out0/, out1/, out2/ and 2 more";
     assert_eq!(ignored(&dirty).as_deref(), Some(names));
     assert!(!deletes_branch(&dirty), "its commits on no other branch");
-    let running = |name: &str, status| Terminal {
-        name: name.into(),
+    let running = |title: &str, status| Terminal {
+        title: title.into(),
         status,
         reason: String::new(),
         chat: None,
     };
     let stopping = [
-        running("server", koyo_term_api::Status::Running),
-        running("tests", koyo_term_api::Status::Idle),
+        running("pnpm dev", koyo_term_api::Status::Running),
+        running("zsh", koyo_term_api::Status::Prompt),
     ];
     assert_eq!(
         terminals(&stopping).as_deref(),
-        Some("Its 2 terminals stop: server (running), tests (idle)")
+        Some("Its 2 terminals stop: pnpm dev (running), zsh (at the prompt)")
     );
 }
 
 #[test]
 fn a_chats_terminal_is_named_by_its_harness() {
     let terminal = |chat: Option<Harness>| Terminal {
-        name: "claude".into(),
+        title: "claude".into(),
         status: koyo_term_api::Status::Running,
         reason: String::new(),
         chat,

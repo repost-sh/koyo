@@ -154,7 +154,7 @@ pub struct Input {
     role: RoleOverride,
     accessibility_id: Option<SharedString>,
     aria_label: Option<SharedString>,
-    /// Koyo: the colours of the text, its caret and the placeholder, in place of the theme's.
+    /// Koyo: the colours of the text and the placeholder, in place of the theme's.
     ink: Option<(Hsla, Hsla)>,
 
     /// An optional context menu builder to allow a custom context menu on the input.
@@ -326,8 +326,8 @@ impl Input {
         self
     }
 
-    /// Koyo: draws the caret and the text's own colour in `text`, and the placeholder in
-    /// `placeholder`, rather than the theme's: for an input on a surface of another tone than the
+    /// Koyo: draws the text's own colour in `text`, and the placeholder in `placeholder`, rather
+    /// than the theme's: for an input on a surface of another tone than the
     /// theme. The text itself is drawn in the colour it inherits, which `text` should be.
     pub fn ink(mut self, text: Hsla, placeholder: Hsla) -> Self {
         self.ink = Some((text, placeholder));
@@ -585,7 +585,7 @@ impl RenderOnce for Input {
 
         state.ensure_highlighter_factory(crate::highlighter::input_highlighter_factory(), cx);
         let (foreground, muted_foreground, caret) = match self.ink {
-            Some((text, placeholder)) => (text, placeholder, text),
+            Some((text, placeholder)) => (text, placeholder, cx.theme().caret),
             None => (
                 cx.theme().foreground,
                 cx.theme().muted_foreground,

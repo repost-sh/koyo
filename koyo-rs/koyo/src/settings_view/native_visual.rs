@@ -56,7 +56,7 @@ pub fn run() -> ExitCode {
                     size(px(1100.), px(620.)),
                 ))),
                 focus: true,
-                window_background: WindowBackgroundAppearance::Blurred,
+                window_background: WindowBackgroundAppearance::Opaque,
                 app_owns_titlebar_drag: true,
                 titlebar: Some(TitlebarOptions {
                     title: Some("Koyo native controls check".into()),

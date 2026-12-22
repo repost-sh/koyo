@@ -311,14 +311,14 @@ fn try_again_on_a_servers_row_asks_it_to_prepare_for_cloud_again(cx: &mut TestAp
 #[test]
 fn an_update_that_would_end_terminals_or_chats_asks_naming_them() {
     let build = Terminal {
-        name: "build".to_owned(),
+        title: "build".to_owned(),
         folder: "/home/ana/app".to_owned(),
     };
     let both = Held {
         terminals: vec![
             build.clone(),
             Terminal {
-                name: "serve".to_owned(),
+                title: "serve".to_owned(),
                 ..build
             },
         ],

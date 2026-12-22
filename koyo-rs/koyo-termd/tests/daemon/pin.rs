@@ -67,7 +67,7 @@ fn a_pin_sizes_the_terminal_over_its_clients_and_unpinning_gives_it_back() {
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
-    let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
+    let terminal = person.open(&cwd, &SIZER);
     let handle = terminal.handle;
     let shown = person.attach_ready(&handle);
     assert_eq!(stty(&shown), "12 60");
@@ -92,7 +92,7 @@ fn a_pin_sizes_the_terminal_over_its_clients_and_unpinning_gives_it_back() {
     let screen = person.screen(&handle);
     assert_eq!((screen.cols, screen.rows), (100, 30));
 
-    let other = connect(&dir, ClientKind::Cli);
+    let other = connect(&dir, ClientKind::App);
     let _watching = other.attach(&handle, None);
     let record = person.record(&handle);
     assert_eq!(cells(record.size), (100, 30));
@@ -110,13 +110,13 @@ fn a_pin_goes_with_the_connection_that_set_it_and_a_later_one_replaces_it() {
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
-    let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
+    let terminal = person.open(&cwd, &SIZER);
     let handle = terminal.handle;
     let _shown = person.attach_ready(&handle);
     person.pin(&handle, Some((80, 24))).unwrap();
 
     let agent = connect(&dir, ClientKind::Relay);
-    agent.connection.claim(&handle, false, None).unwrap();
+    agent.connection.claim(&handle).unwrap();
     let (size, pinned) = agent.pin(&handle, Some((120, 40))).unwrap();
     assert_eq!(cells(size), (120, 40));
     assert_eq!(pinned.unwrap().by.kind, ActorKind::Agent);
@@ -136,14 +136,14 @@ fn an_agents_pin_needs_its_lease_and_is_logged_and_a_persons_takes_nothing_from_
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
     let agent = connect(&dir, ClientKind::Relay);
-    let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
+    let terminal = person.open(&cwd, &SIZER);
     let handle = terminal.handle;
     let _shown = person.attach_ready(&handle);
 
     let refused = agent.pin(&handle, Some((120, 40))).unwrap_err();
     assert_eq!(refused.code, ErrorCode::ControlRequired);
     assert_eq!(person.record(&handle).pinned, None);
-    agent.connection.claim(&handle, false, None).unwrap();
+    agent.connection.claim(&handle).unwrap();
     agent.pin(&handle, Some((120, 40))).unwrap();
 
     let (_, pinned) = person.pin(&handle, Some((80, 24))).unwrap();
@@ -177,7 +177,7 @@ fn pins_outside_the_limits_or_on_a_program_that_ended_are_refused() {
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
-    let (terminal, _) = person.open("sizer", &cwd, &SIZER, false);
+    let terminal = person.open(&cwd, &SIZER);
     let handle = terminal.handle;
     let _shown = person.attach_ready(&handle);
     for (cols, rows) in [(1, 24), (80, 1), (1001, 24), (80, 1001), (0, 0)] {
@@ -189,7 +189,7 @@ fn pins_outside_the_limits_or_on_a_program_that_ended_are_refused() {
         assert_eq!(cells(size), (cols, rows));
     }
 
-    let (ended, _) = person.open("ended", &cwd, &["/bin/sh", "-c", "exit 3"], false);
+    let ended = person.open(&cwd, &["/bin/sh", "-c", "exit 3"]);
     wait_until("the program to end", || {
         person.record(&ended.handle).status == Status::Exited
     });
@@ -210,7 +210,6 @@ fn an_agent_sizes_a_terminal_by_opening_it_and_resizing_it_and_reads_the_redraw(
     let opened = call(
         "terminal_open",
         json!({
-            "name": "tui",
             "command": ["/bin/sh", "-c", REDRAWS],
             "cwd": cwd,
             "size": { "cols": 50, "rows": 8 },
@@ -221,7 +220,7 @@ fn an_agent_sizes_a_terminal_by_opening_it_and_resizing_it_and_reads_the_redraw(
     let handle = Handle(opened["terminal"]["terminal"].as_str().unwrap().to_owned());
     let waited = call(
         "terminal_wait",
-        json!({ "for": "text", "pattern": "Size: 50x8" }),
+        json!({ "terminal": handle, "for": "text", "pattern": "Size: 50x8" }),
     );
     assert_eq!(waited["met"], true, "{waited}");
 
@@ -232,7 +231,7 @@ fn an_agent_sizes_a_terminal_by_opening_it_and_resizing_it_and_reads_the_redraw(
     let listed = call("terminal_list", json!({}));
     assert_eq!(listed["terminals"][0]["pinned"]["rows"], 8, "{listed}");
 
-    let resized = call("terminal_resize", json!({ "cols": 60, "rows": 10 }));
+    let resized = call("terminal_resize", json!({ "terminal": handle, "cols": 60, "rows": 10 }));
     assert_eq!(resized["size"], json!({ "cols": 60, "rows": 10 }));
     assert_eq!(resized["pinned"]["cols"], 60);
     assert_eq!(resized["wait"]["met"], true, "{resized}");
@@ -240,105 +239,15 @@ fn an_agent_sizes_a_terminal_by_opening_it_and_resizing_it_and_reads_the_redraw(
     assert_eq!(resized["read"]["lines"][0], "Size: 60x10", "{resized}");
     assert_eq!(resized["read"]["header"]["cols"], 60, "{resized}");
 
-    let quick = call(
+    let filled = call(
         "terminal_resize",
-        json!({ "cols": 70, "rows": 9, "then": {} }),
+        json!({ "terminal": handle, "fill": true }),
     );
-    assert_eq!(quick["size"], json!({ "cols": 70, "rows": 9 }));
-    assert!(
-        quick.get("wait").is_none() && quick.get("read").is_none(),
-        "{quick}"
-    );
-
-    let filled = call("terminal_resize", json!({ "fill": true }));
     assert_eq!(filled["pinned"], Value::Null, "{filled}");
     assert_eq!(filled["size"], json!({ "cols": 60, "rows": 12 }));
     assert_eq!(filled["read"]["lines"][0], "Size: 60x12", "{filled}");
     let refused = agent
-        .call("terminal_resize", json!({ "cols": 1, "rows": 24 }))
+        .call("terminal_resize", json!({ "terminal": handle, "cols": 1, "rows": 24 }))
         .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidArgument);
-}
-
-#[test]
-fn an_open_pins_its_size_only_with_the_hold_and_says_so_when_refused() {
-    let dir = test_dir("pin-open");
-    let _stop = StopOnDrop(dir.clone());
-    let checkout = std::fs::canonicalize(env!("KOYO_CHECKOUT")).unwrap();
-    let agent = |relay: &Client| {
-        Executor::new(
-            relay.connection.clone(),
-            relay.welcome.actor.clone(),
-            &Scope::AGENT,
-        )
-    };
-    let relays = [
-        connect_from(&dir, ClientKind::Relay, Some(checkout.clone())),
-        connect_from(&dir, ClientKind::Relay, Some(checkout)),
-    ];
-    let (first, second) = (agent(&relays[0]), agent(&relays[1]));
-    let cwd = dir.root().parent().unwrap().to_path_buf();
-    let open = |agent: &Executor, name: &str, extra: Value| {
-        let mut args = json!({
-            "name": name,
-            "command": SIZER,
-            "cwd": cwd,
-            "size": { "cols": 50, "rows": 8 },
-        });
-        args.as_object_mut()
-            .unwrap()
-            .extend(extra.as_object().unwrap().clone());
-        agent.call("terminal_open", args).unwrap()
-    };
-
-    let unclaimed = open(&first, "unclaimed", json!({ "claim": false }));
-    let structured = &unclaimed.structured;
-    assert!(
-        !unclaimed.summary.contains("not pinned"),
-        "{}",
-        unclaimed.summary
-    );
-    assert!(
-        structured.get("pinned").is_none() && structured.get("pinRefused").is_none(),
-        "{structured}"
-    );
-    assert_eq!(structured["terminal"]["pinned"], Value::Null);
-    let handle = Handle(
-        structured["terminal"]["terminal"]
-            .as_str()
-            .unwrap()
-            .to_owned(),
-    );
-    let record = relays[0].record(&handle);
-    assert_eq!((cells(record.size), record.pinned), ((50, 8), None));
-
-    let held = open(&first, "held", json!({}));
-    assert_eq!(held.structured["pinned"]["cols"], 50, "{}", held.structured);
-    assert_eq!(held.structured["pinned"]["by"]["kind"], "agent");
-
-    let refused = open(
-        &second,
-        "held",
-        json!({ "size": { "cols": 70, "rows": 9 } }),
-    );
-    let structured = &refused.structured;
-    assert_eq!(structured["existed"], true);
-    assert_eq!(structured["pinned"], Value::Null, "{structured}");
-    assert_eq!(
-        structured["pinRefused"]["code"], "control_required",
-        "{structured}"
-    );
-    assert!(
-        (structured["pinRefused"]["message"].as_str()).is_some_and(|message| !message.is_empty()),
-        "{structured}"
-    );
-    assert!(
-        refused.summary.contains("not pinned"),
-        "{}",
-        refused.summary
-    );
-    assert_eq!(
-        structured["terminal"]["pinned"]["cols"], 50,
-        "the first pin stands"
-    );
 }

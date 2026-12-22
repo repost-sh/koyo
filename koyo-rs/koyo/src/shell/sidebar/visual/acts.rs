@@ -11,9 +11,9 @@ use image::imageops::{self, FilterType};
 use koyo_agent::ids::{ThreadId, Time};
 use koyo_agent::model::{Beside, Status, ThreadSummary};
 
-use super::{OUT, titled, web_page};
+use super::{OUT, new_chat, titled, web_page};
 use crate::modal;
-use crate::model::{Edge, NewPane, Pane, PaneKind, Tab, Win};
+use crate::model::{Edge, Pane, PaneKind, Tab, Win};
 use crate::settings;
 use crate::theme::{self, UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout};
@@ -295,7 +295,7 @@ pub fn address(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
         shell.update(cx, |shell, cx| {
             let by = shell.win;
             shell.shared.update(cx, |shared, cx| {
-                let chat = titled(NewPane::Chat, "Plan the release");
+                let chat = titled(new_chat(), "Plan the release");
                 let page = web_page("https://www.example.com/docs?page=2", "Example Domain");
                 shared.workspace.push_tab(by, Tab::beside(chat, page));
                 cx.notify();

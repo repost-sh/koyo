@@ -23,6 +23,12 @@ impl Daemon {
         self.next_lane.fetch_add(1, Ordering::AcqRel)
     }
 
+    /// The version the next event takes: one past every event said before, so a client that has
+    /// a terminal's record as of a version applies only the events after it.
+    pub fn next_version(&self) -> u64 {
+        self.version.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
     /// The session `id`, while it lasts.
     pub fn client(&self, id: u32) -> Option<Arc<Client>> {
         self.clients.lock().get(&id).cloned()
@@ -50,12 +56,14 @@ impl Daemon {
         self.clients.lock().values().cloned().collect()
     }
 
-    /// Tells every client that sees `terminal` what happened to it, the event made once for all
-    /// of them: a client of the daemon's socket hears of every terminal, a held client of those
-    /// of its worktree's it sees (`resolve::sees`).
+    /// Tells every client that sees `terminal` what happened to it, as of the version its
+    /// record took for it, the event made once for all of them: a client of the daemon's socket
+    /// hears of every terminal, a held client of those of its worktree's it sees
+    /// (`resolve::sees`).
     pub fn broadcast(&self, terminal: &TerminalRecord, kind: &EventKind) {
         let event = pb::WatchResponse::from(&Event {
             handle: terminal.handle.clone(),
+            version: terminal.version,
             kind: kind.clone(),
         });
         for client in self.clients() {

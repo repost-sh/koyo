@@ -146,11 +146,11 @@ fn every_message_from_the_host_round_trips() {
             protocol: PROTOCOL,
             pid: 4242,
             accessibility: true,
-            screen_recording: false,
+            screen_recording: Recording::Missing,
         },
         FromHost::Grants {
             accessibility: true,
-            screen_recording: true,
+            screen_recording: Recording::Given,
         },
         FromHost::Desktop {
             state: DesktopState::Ready {

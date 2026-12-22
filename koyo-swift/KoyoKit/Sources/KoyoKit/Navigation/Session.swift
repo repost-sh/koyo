@@ -16,38 +16,11 @@ enum SessionKind: Hashable, Sendable {
     }
 }
 
-/// Which session: a chat or a terminal on its host.
-package enum SessionID: Hashable, Sendable {
-    case chat(ChatKey)
-    case terminal(TerminalKey)
-
-    /// The host it's open on.
-    var host: DeviceKey {
-        switch self {
-        case .chat(let key): key.host
-        case .terminal(let key): key.host
-        }
-    }
-}
-
-/// A chat or a terminal open on a host, as its host's list says it: what every device shares
-/// (D13), and what the home lists and a session's screen heads.
-package enum Session: Hashable, Identifiable, Sendable {
-    case chat(host: DeviceKey, ThreadSummary)
-    case terminal(host: DeviceKey, TerminalSummary)
-
-    package var id: SessionID {
-        switch self {
-        case .chat(let host, let thread): .chat(ChatKey(host: host, thread: thread.id))
-        case .terminal(let host, let terminal):
-            .terminal(TerminalKey(host: host, terminal: terminal.record.handle))
-        }
-    }
-
-    package var host: DeviceKey {
-        switch self {
-        case .chat(let host, _), .terminal(let host, _): host
-        }
+extension Session {
+    /// The session `id` names while it's open on its host, as the home `phone` holds lists it.
+    @MainActor
+    static func open(_ id: SessionID, on phone: Phone) -> Session? {
+        phone.sessions[id]
     }
 
     /// The chat key if this session is a chat; nil for a terminal.
@@ -72,12 +45,12 @@ package enum Session: Hashable, Identifiable, Sendable {
         }
     }
 
-    /// What it's called, as Rex calls it: a chat's title; a terminal's name, its program unless
-    /// a person named it, not the title its program gives itself.
+    /// What it's called: a chat's title; a terminal's, the title its program set, else what it
+    /// runs, as the Mac calls it.
     var title: String {
         switch self {
         case .chat(_, let thread): Words.chatTitle(thread.title)
-        case .terminal(_, let terminal): terminal.record.name
+        case .terminal(_, let terminal): terminal.title
         }
     }
 
@@ -124,7 +97,7 @@ extension Session {
             thread.activity.atWork ? Words.closeWorkingChat(title) : nil
         case .terminal(_, let terminal):
             terminal.record.busy
-                ? Words.closeBusyTerminal(terminal.record) : nil
+                ? Words.closeBusyTerminal(terminal) : nil
         }
     }
 }
@@ -151,11 +124,28 @@ extension Session {
 }
 
 extension Session {
-    /// What closing it is called in a menu.
+    /// What closing it is called in its screen's menu.
     var closing: String {
         switch self {
         case .chat: Words.closeChat
         case .terminal: Words.closeTab
         }
+    }
+
+    /// What closing it is called in its row's menu on the home: Close Chat, or Close Terminal.
+    var closingItsRow: String {
+        switch self {
+        case .chat: Words.closeChat
+        case .terminal: Words.closeTerminal
+        }
+    }
+}
+
+extension Session {
+    /// Has `phone` load it first, a chat, as its row comes into view; nothing for a terminal.
+    @MainActor
+    func preload(on phone: Phone) {
+        guard case .chat(let host, let thread) = self else { return }
+        phone.prioritizePreload(ChatKey(host: host, thread: thread.id), updatedAt: thread.updatedAt)
     }
 }

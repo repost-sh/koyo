@@ -48,7 +48,7 @@ fn removing_a_device_ends_its_connections_and_its_daemon_streams_and_refuses_it(
         match exchange.next() {
             Heard::Pool(change) if change.is_removed(&phone.device()) => break true,
             Heard::Ended(_) => break false,
-            Heard::Pool(_) | Heard::Records { .. } => {}
+            Heard::Pool(_) | Heard::Records { .. } | Heard::AppStarted => {}
         }
     };
     assert!(

@@ -4,112 +4,51 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 mod hello;
 mod open;
 mod read;
+mod wait;
 
-pub use hello::{ClientKind, DAEMON_VERSION, Hello, Welcome};
-pub use open::{Account, IfExists, Naming, OpenRequest, Place, Program};
-pub use read::{Diagnostics, LogFrom};
+pub use hello::{ClientKind, DAEMON_VERSION, Hello, OLDEST_DAEMON, Welcome};
+pub use open::{Account, OpenRequest, Place, Program};
+pub use read::LogFrom;
+pub use wait::{ScreenMatch, WaitRequest, Waited};
 
-use crate::terminal::{Controller, Handle, Size, Status, WorktreeRef};
+use crate::terminal::{Controller, Exit, Size, Status, TerminalSummary};
+use crate::ulid::Handle;
 
-/// How a client attaches: able to write (and to size the terminal) or only to watch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AttachMode {
-    Control,
-    Observe,
-}
-
-/// How a view attaches to a terminal: its size, whether it may type or only watch, where its
-/// engine already is, and whether attaching claims the size and theme lead immediately.
+/// How a view attaches to a terminal, in control as every view is, typing and sizing it as who
+/// it's of may: its size, where its engine already is, and whether attaching claims the size and
+/// theme lead immediately.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AttachOptions {
     pub size: Option<Size>,
-    pub mode: AttachMode,
     pub since: Option<u64>,
     pub lead: bool,
 }
 
 impl AttachOptions {
-    /// Attaches in control without claiming lead (unless no view has ever led the terminal).
+    /// Attaches without claiming lead (unless no view has ever led the terminal).
     #[must_use]
-    pub const fn control(size: Option<Size>, since: Option<u64>) -> Self {
+    pub const fn new(size: Option<Size>, since: Option<u64>) -> Self {
         Self {
             size,
-            mode: AttachMode::Control,
             since,
             lead: false,
         }
     }
 
-    /// Attaches in control and claims the terminal's size and theme lead immediately, as a
-    /// focused view does.
-    #[must_use]
-    pub const fn leading(size: Option<Size>, since: Option<u64>) -> Self {
-        Self::control(size, since).with_lead(true)
-    }
-
-    /// Sets whether this control attach claims the terminal's size and theme lead immediately;
-    /// observers never lead.
+    /// Sets whether attaching claims the terminal's size and theme lead immediately.
     #[must_use]
     pub const fn with_lead(mut self, lead: bool) -> Self {
-        self.lead = lead && matches!(self.mode, AttachMode::Control);
+        self.lead = lead;
         self
     }
-
-    /// Attaches as an observer: never types and never sizes the terminal.
-    #[must_use]
-    pub const fn observe(since: Option<u64>) -> Self {
-        Self {
-            size: None,
-            mode: AttachMode::Observe,
-            since,
-            lead: false,
-        }
-    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum Signal {
-    Int,
-    Term,
-    Hup,
-    Kill,
-    Tstp,
-    Cont,
-}
-
-impl Signal {
-    /// Its number on the system this is built for, where the daemon sends it: systems number
-    /// some apart, as Linux's `SIGTSTP` and `SIGCONT`, 20 and 18, are macOS's 18 and 19.
-    pub fn number(self) -> i32 {
-        match self {
-            Signal::Int => libc::SIGINT,
-            Signal::Term => libc::SIGTERM,
-            Signal::Hup => libc::SIGHUP,
-            Signal::Kill => libc::SIGKILL,
-            Signal::Tstp => libc::SIGTSTP,
-            Signal::Cont => libc::SIGCONT,
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Signal::Int => "SIGINT",
-            Signal::Term => "SIGTERM",
-            Signal::Hup => "SIGHUP",
-            Signal::Kill => "SIGKILL",
-            Signal::Tstp => "SIGTSTP",
-            Signal::Cont => "SIGCONT",
-        }
-    }
-}
-
-/// `Send`: what to write, in this order: Ctrl-C when `interrupt`, the text, the paste, the
-/// keys, then Enter when `enter`.
+/// `Send`: what to write, in this order: the text, the paste, the keys, then Enter when `enter`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SendRequest {
     pub handle: Handle,
@@ -120,13 +59,12 @@ pub struct SendRequest {
     /// Keys by name, with modifiers: `enter`, `ctrl+c`, `shift+tab`, `up`, `f5`.
     pub keys: Vec<String>,
     pub enter: bool,
-    pub interrupt: bool,
 }
 
 /// The screen as `ReadScreen` answers it: a line a row, trailing blanks trimmed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenRead {
-    pub name: String,
+    /// What the terminal is called (`TerminalRecord::display_title`).
     pub title: String,
     pub cols: u16,
     pub rows: u16,
@@ -137,6 +75,20 @@ pub struct ScreenRead {
     pub frame: u64,
     pub status: Status,
     pub lines: Vec<String>,
+    /// How the terminal's program ended, once it has.
+    pub exit: Option<Exit>,
+    /// When the terminal was closed, in milliseconds since the epoch, for one closed a moment
+    /// ago whose last screen this is.
+    pub closed_ms: Option<u64>,
+}
+
+/// One terminal as `GetTerminal` answers it: as a list shows it, and when it was closed, for
+/// one closed a moment ago that no list shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoundTerminal {
+    pub summary: TerminalSummary,
+    /// When it was closed, in milliseconds since the epoch; none while it's open.
+    pub closed_ms: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,15 +109,7 @@ pub struct StreamRead {
     pub truncated: bool,
 }
 
-/// A worktree as `ListWorktrees` shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorktreeSummary {
-    pub worktree: WorktreeRef,
-    pub terminals: u32,
-    pub needs_input: u32,
-}
-
-/// Why a request failed, in the words the MCP tools use too.
+/// Why a request failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -173,16 +117,14 @@ pub enum ErrorCode {
     WorktreeNotFound,
     AmbiguousWorktree,
     TerminalNotFound,
-    AmbiguousTerminal,
-    NameTaken,
     PersonHasControl,
-    ControlTakenBy,
     ControlRequired,
     Exited,
     Timeout,
     InvalidArgument,
     ScopeDenied,
-    ConfirmationRequired,
+    /// A request id came before with other arguments.
+    RequestConflict,
     AppNotRunning,
     /// The daemon doesn't do this yet.
     Unsupported,
@@ -190,21 +132,39 @@ pub enum ErrorCode {
     Internal,
 }
 
+impl ErrorCode {
+    /// The word a tool's result says it by: the app's tools' (`koyo_app_api::ErrorCode`), which
+    /// an agent hears from the same server, so what a name didn't find reads alike whatever it
+    /// named. `exited` alone is a terminal's own.
+    pub fn word(self) -> &'static str {
+        match self {
+            ErrorCode::WorktreeRequired | ErrorCode::InvalidArgument => "invalid_input",
+            ErrorCode::WorktreeNotFound | ErrorCode::TerminalNotFound => "not_found",
+            ErrorCode::AmbiguousWorktree => "ambiguous",
+            ErrorCode::PersonHasControl => "person_has_control",
+            ErrorCode::ControlRequired => "control_required",
+            ErrorCode::Exited => "exited",
+            ErrorCode::Timeout => "timeout",
+            ErrorCode::ScopeDenied => "scope_denied",
+            ErrorCode::RequestConflict => "request_conflict",
+            ErrorCode::AppNotRunning => "app_not_running",
+            ErrorCode::Unsupported => "unsupported",
+            ErrorCode::Internal => "internal",
+        }
+    }
+}
+
 /// What an error names, when a code alone doesn't tell the caller what to do.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorDetails {
-    /// Who holds control (`person_has_control`, `control_taken_by`, `control_required`).
+    /// Who holds control (`person_has_control`, `control_required`).
     Holder { holder: Controller },
-    /// The terminal that already has the name (`name_taken`).
-    Existing { handle: Handle },
-    /// The terminals a default could have meant (`ambiguous_terminal`).
-    Terminals { handles: Vec<Handle> },
-    /// The worktrees a selector matched (`ambiguous_worktree`).
+    /// The worktrees a selector matched (`ambiguous`).
     Worktrees { paths: Vec<PathBuf> },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProtocolError {
     pub code: ErrorCode,
     pub message: String,
@@ -234,6 +194,20 @@ impl ProtocolError {
     pub fn with_details(mut self, details: ErrorDetails) -> ProtocolError {
         self.details = Some(Box::new(details));
         self
+    }
+
+    /// It as a tool's result carries it, `{ code, message, retryable, details? }`, as the app's
+    /// refusals are.
+    pub fn value(&self) -> Value {
+        let mut value = json!({
+            "code": self.code.word(),
+            "message": self.message,
+            "retryable": self.retryable,
+        });
+        if let Some(details) = &self.details {
+            value["details"] = json!(details);
+        }
+        value
     }
 }
 

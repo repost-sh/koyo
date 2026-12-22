@@ -10,7 +10,7 @@ use koyo_agent::ids::ThreadId;
 use koyo_app_api::{ErrorCode, Scope};
 use serde_json::json;
 
-use super::shown::{show_what_agents_open, shown};
+use super::shown::shown;
 use super::{Caller, Rig, allow, call, chat, controlled, external, read_shell, terminal};
 use crate::model::PaneKind;
 use crate::model::Win;
@@ -177,34 +177,4 @@ fn a_caller_with_no_tab_gets_it_on_its_worktree_and_one_outside_every_checkout_o
     desktop_open(&untabbed, cx);
     assert_eq!(tabs(&rig, &theirs, cx), ["[desktop]"]);
     person_untouched(&rig, &mine, cx);
-}
-
-#[gpui_kit::test]
-fn switch_to_what_agents_open_takes_the_window_to_the_desktops_tab_wherever_it_is(
-    cx: &mut TestAppContext,
-) {
-    let (rig, mine, theirs) = rig("control-beside-shown", cx);
-    for id in ["asker", "last"] {
-        chat_tab(&rig, &theirs, id, cx);
-    }
-    show_what_agents_open(true, cx);
-    desktop_open(&chat("asker"), cx);
-    let shown_beside_asker = ["asker", "[desktop]", "last"];
-    assert_eq!(shown(&rig, cx).0, theirs, "the person asked to see it");
-    assert_eq!(tabs(&rig, &theirs, cx), shown_beside_asker);
-    assert_eq!(tabs(&rig, &mine, cx), ["[reading]"]);
-
-    rig.shell.update(cx, |shell, cx| {
-        let by = shell.win;
-        shell.shared.update(cx, |shared, cx| {
-            shared.workspace.select_tab(by, 1, 0, 0);
-            shared.workspace.select_tab(by, 0, 0, 0);
-            cx.notify();
-        });
-    });
-    assert_eq!(tabs(&rig, &theirs, cx), ["[asker]", "desktop", "last"]);
-    assert_eq!(shown(&rig, cx).0, mine);
-    desktop_open(&chat("reading"), cx);
-    assert_eq!(shown(&rig, cx).0, theirs);
-    assert_eq!(tabs(&rig, &theirs, cx), shown_beside_asker);
 }

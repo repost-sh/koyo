@@ -19,26 +19,28 @@ service TerminalService {
   // however many of a session's show the terminal. Ending it lets the terminal go from that
   // view; the terminal keeps running.
   rpc Attach(stream AttachRequest) returns (stream AttachResponse);
-  // The worktrees that have terminals, with their counts.
-  rpc ListWorktrees(ListWorktreesRequest) returns (ListWorktreesResponse);
   // The terminals of one worktree, or of all of them.
   rpc ListTerminals(ListTerminalsRequest) returns (ListTerminalsResponse);
-  // Finds or makes a terminal, by what it should run and where.
+  // One terminal, by its handle: open, its program running or ended, or closed a moment ago,
+  // which no list shows but whose last screen and output are still read for a while.
+  rpc GetTerminal(GetTerminalRequest) returns (GetTerminalResponse);
+  // Makes a terminal, by what it should run and where; or finds the one of a chat or a process
+  // it asks for, run again when its program ended.
   rpc Open(OpenRequest) returns (OpenResponse);
+  // Runs a terminal whose program ended again; one whose program runs is answered as it is.
+  rpc Respawn(RespawnRequest) returns (RespawnResponse);
   // Pins a terminal's size for every viewer while the session lasts, or lets it go.
   rpc Pin(PinRequest) returns (PinResponse);
-  // Renames a terminal, retitles it or relabels it.
-  rpc Rename(RenameRequest) returns (RenameResponse);
-  // Sends a signal to a terminal's program.
-  rpc Signal(SignalRequest) returns (SignalResponse);
+  // Waits until a terminal is as asked, or the time given runs out: its own thread looks as its
+  // status, its control and its screen change. A terminal closed while it's waited on, or a
+  // moment before, is answered from what it left, its program ended.
+  rpc Wait(WaitRequest) returns (WaitResponse);
   // Ends a terminal's program and forgets the terminal.
   rpc Close(CloseRequest) returns (CloseResponse);
   // Takes control of a terminal.
   rpc Claim(ClaimRequest) returns (ClaimResponse);
   // Gives control of a terminal up.
   rpc Release(ReleaseRequest) returns (ReleaseResponse);
-  // Extends the session's lease of control without acting.
-  rpc Renew(RenewRequest) returns (RenewResponse);
   // Writes to a terminal as typing does, without attaching.
   rpc Send(SendRequest) returns (SendResponse);
   // The screen as text.
@@ -49,16 +51,15 @@ service TerminalService {
   rpc SetTheme(SetThemeRequest) returns (SetThemeResponse);
   // Lines of one of a terminal's logs.
   rpc ReadLog(ReadLogRequest) returns (ReadLogResponse);
-  // A screenshot of a terminal, as its screenshots log names it.
-  rpc ReadScreenshot(ReadScreenshotRequest) returns (ReadScreenshotResponse);
-  // What the daemon is and how it fares.
-  rpc GetDiagnostics(GetDiagnosticsRequest) returns (GetDiagnosticsResponse);
   // Stops the daemon.
   rpc Shutdown(ShutdownRequest) returns (ShutdownResponse);
 }
 
 // Who the client is, as it opens its session.
 message WatchRequest {
+  reserved 5, 7;
+  reserved "agent_session", "answers_queries";
+
   // What kind of client it is, which decides who acts through it.
   ClientKind kind = 1;
   // `koyo`, `claude-code`: an agent's name, before its session's number.
@@ -67,12 +68,8 @@ message WatchRequest {
   string release = 3;
   // The client's process.
   uint32 pid = 4;
-  // The agent's own session id when the app started it, for the activity log.
-  optional string agent_session = 5;
   // Where the client runs, which a `CURRENT` selector reads.
   optional string cwd = 6;
-  // Whether the client's engine answers a terminal's queries itself.
-  bool answers_queries = 7;
   // The engine whose snapshots the client restores, `ghostty <commit>`: a daemon of another
   // engine sends the output it holds of a terminal, which every engine reads, rather than a
   // snapshot. None from a client that shows no terminal.
@@ -81,6 +78,9 @@ message WatchRequest {
 
 // The kinds of client, each acting as someone.
 enum ClientKind {
+  reserved 4;
+  reserved "CLIENT_KIND_CLI";
+
   // Not said: refused.
   CLIENT_KIND_UNSPECIFIED = 0;
   // The app: its user is the person.
@@ -89,8 +89,6 @@ enum ClientKind {
   CLIENT_KIND_RELAY = 2;
   // The phone: its user is the person.
   CLIENT_KIND_MOBILE = 3;
-  // `koyo-term`, the command line: the person.
-  CLIENT_KIND_CLI = 4;
   // A service of Koyo's own: Koyo.
   CLIENT_KIND_KOYO = 5;
 }
@@ -120,14 +118,19 @@ message Welcome {
 
 // What the daemon says of a terminal as it happens.
 message Event {
+  reserved 3, 12, 13;
+  reserved "renamed", "notification", "bell";
+
   // The terminal it is of.
   string handle = 1;
+  // Where it is in the daemon's changes, after every event it said before: the terminal's
+  // record says the version of the last event it takes in, and a client that has the record
+  // applies only the events after.
+  uint64 version = 15;
   // What happened.
   oneof kind {
-    // The terminal was made.
+    // The terminal was made, as it is then: the first event said of it.
     Terminal opened = 2;
-    // The terminal was renamed, retitled or relabelled.
-    Renamed renamed = 3;
     // The terminal was closed and forgotten.
     Closed closed = 4;
     // Its program's process started, again when `incarnation` is above 1.
@@ -144,23 +147,9 @@ message Event {
     ControlChanged control = 10;
     // Its size changed, or the pin it comes from.
     Resized resized = 11;
-    // Its program asked for attention.
-    Notification notification = 12;
-    // Its program rang the bell.
-    Bell bell = 13;
     // A line went into one of its logs.
     Logged logged = 14;
   }
-}
-
-// A terminal's new name, title and labels.
-message Renamed {
-  // Its name.
-  string name = 1;
-  // Its title, when it has one.
-  optional string title = 2;
-  // Its labels.
-  repeated string labels = 3;
 }
 
 // A terminal closed.
@@ -202,24 +191,14 @@ message ControlChanged {
 
 // A terminal's size and its pin.
 message Resized {
+  reserved 3;
+  reserved "lead";
+
   // The terminal's one size.
   Size size = 1;
   // The pin it comes from, when it is pinned.
   Pinned pinned = 2;
-  // Who leads the terminal's size and theme, when a view does.
-  Actor lead = 3;
 }
-
-// A program asking for attention.
-message Notification {
-  // Its title.
-  string title = 1;
-  // Its text.
-  string body = 2;
-}
-
-// A terminal's bell.
-message Bell {}
 
 // A log grew.
 message Logged {
@@ -231,14 +210,15 @@ message Logged {
 
 // What happened to control.
 message ControlChange {
+  reserved 3;
+  reserved "taken";
+
   // What it was.
   oneof kind {
     // An agent took it.
     Actor claimed = 1;
     // An agent gave it up.
     Actor released = 2;
-    // An agent took it from another.
-    Taken taken = 3;
     // A person took it.
     Actor human_took = 4;
     // A person gave it back.
@@ -246,16 +226,6 @@ message ControlChange {
     // An agent's lease lapsed or its session ended.
     Actor expired = 6;
   }
-}
-
-// An agent taking control from another.
-message Taken {
-  // Who took it.
-  Actor by = 1;
-  // Who had it.
-  Actor from = 2;
-  // Why, as the agent said.
-  optional string reason = 3;
 }
 
 // A message of a client showing a terminal.
@@ -297,12 +267,13 @@ message AttachStart {
 
 // How a client shows a terminal.
 enum AttachMode {
+  reserved 2;
+  reserved "ATTACH_MODE_OBSERVE";
+
   // Not said: refused.
   ATTACH_MODE_UNSPECIFIED = 0;
   // It may type and size the terminal.
   ATTACH_MODE_CONTROL = 1;
-  // It only watches.
-  ATTACH_MODE_OBSERVE = 2;
 }
 
 // A message to a client showing a terminal.
@@ -361,37 +332,34 @@ message Refused {
   Failure failure = 2;
 }
 
-// List the worktrees with terminals.
-message ListWorktreesRequest {}
-
-// The worktrees with terminals.
-message ListWorktreesResponse {
-  // The worktrees.
-  repeated WorktreeSummary worktrees = 1;
-}
-
-// A worktree and its terminals' counts.
-message WorktreeSummary {
-  // The worktree.
-  WorktreeRef worktree = 1;
-  // How many terminals it has.
-  uint32 terminals = 2;
-  // How many of them need input.
-  uint32 needs_input = 3;
-}
-
 // Which terminals to list.
 message ListTerminalsRequest {
+  reserved 2;
+  reserved "status";
+
   // The worktree, or every terminal when none is named.
   Selector worktree = 1;
-  // Only terminals of these statuses, when any are named.
-  repeated Status status = 2;
 }
 
 // Terminals.
 message ListTerminalsResponse {
   // The terminals.
   repeated TerminalSummary terminals = 1;
+}
+
+// Find one terminal.
+message GetTerminalRequest {
+  // The terminal.
+  string handle = 1;
+}
+
+// One terminal.
+message GetTerminalResponse {
+  // The terminal, as a list would show it.
+  TerminalSummary terminal = 1;
+  // When it was closed, in milliseconds since the epoch, for one closed a moment ago that no
+  // list shows; none for one that's open.
+  optional uint64 closed_ms = 2;
 }
 
 // A terminal as a list shows it.
@@ -402,14 +370,15 @@ message TerminalSummary {
   string preview = 2;
 }
 
-// Find or make a terminal.
+// Make a terminal, or find a chat's or a process's: the one of its worktree that runs it, run
+// again when its program ended.
 message OpenRequest {
+  reserved 2, 7, 8, 9;
+  reserved "name", "labels", "if_exists", "respawn";
+
   // Where it is.
   Place place = 1;
-  // What it is called.
-  Naming name = 2;
-  // What it runs, a new terminal and one run again alike: when none, a new one runs the login
-  // shell, and one run again what it ran.
+  // What it runs: when none, the login shell.
   Program program = 3;
   // Its program's environment, besides the host's.
   map<string, string> env = 4;
@@ -417,12 +386,8 @@ message OpenRequest {
   Account account = 5;
   // Its size, else the daemon's.
   Size size = 6;
-  // Its labels.
-  repeated string labels = 7;
-  // What a name given exactly does when the worktree has a terminal by it.
-  IfExists if_exists = 8;
-  // Start the program again when the terminal named exactly exists and its program ended.
-  bool respawn = 9;
+  // When the daemon closes it once its program ended: none, never.
+  CloseAfterExit close_after_exit = 10;
 }
 
 // Which worktree a new terminal is of, and where it starts.
@@ -444,19 +409,6 @@ message WorktreePlace {
   optional string cwd = 2;
 }
 
-// What a terminal is called.
-message Naming {
-  // How.
-  oneof kind {
-    // This name: a terminal by it is the one opened.
-    string exactly = 1;
-    // This, or this and the next free number after it: always a new terminal.
-    string after = 2;
-    // After the host's shell, as `after` names.
-    Shell shell = 3;
-  }
-}
-
 // The host's login shell.
 message Shell {}
 
@@ -472,7 +424,20 @@ message Program {
     Argv argv = 3;
     // A chat in a provider's own CLI.
     CliChat chat = 4;
+    // A process of the worktree's `.koyo/koyo.yml`.
+    Process process = 5;
+    // The host's login shell, this command line typed into it once it's at its prompt, as a
+    // person types one: it goes into the shell's history, and the shell stays when it's done.
+    string typed = 6;
   }
+}
+
+// A process of a worktree's `.koyo/koyo.yml`.
+message Process {
+  // The process, as the file names it.
+  string process = 1;
+  // Its command line, run by the host's shell.
+  string line = 2;
 }
 
 // A program and its arguments.
@@ -483,22 +448,30 @@ message Argv {
   repeated string args = 2;
 }
 
-// What an open does with a name taken.
-enum IfExists {
-  // Not said: attach.
-  IF_EXISTS_UNSPECIFIED = 0;
-  // The terminal by the name is the one opened.
-  IF_EXISTS_ATTACH = 1;
-  // Refused with `NAME_TAKEN`.
-  IF_EXISTS_ERROR = 2;
-}
-
 // The terminal found or made.
 message OpenResponse {
+  reserved 2;
+  reserved "existed";
+
   // The terminal.
   Terminal terminal = 1;
-  // Whether it was there already.
-  bool existed = 2;
+}
+
+// Run a terminal again.
+message RespawnRequest {
+  // The terminal.
+  string handle = 1;
+  // What it runs from now on: when none, what it ran.
+  Program program = 2;
+  // When the daemon closes it once its program ended, from now on, as for one opened: none,
+  // never.
+  CloseAfterExit close_after_exit = 3;
+}
+
+// The terminal run again, or running as it was.
+message RespawnResponse {
+  // The terminal.
+  Terminal terminal = 1;
 }
 
 // Pin a terminal's size, or let it go.
@@ -525,55 +498,72 @@ message PinResponse {
   Pinned pinned = 2;
 }
 
-// Rename a terminal.
-message RenameRequest {
+// Wait until a terminal is as asked.
+message WaitRequest {
   // The terminal.
   string handle = 1;
-  // Its new name, when it changes.
-  optional string name = 2;
-  // Its new title, when it changes.
-  optional string title = 3;
-  // Its new labels, when they change.
-  Labels labels = 4;
+  // What to wait for.
+  WaitFor until = 2;
+  // For `TEXT` and `GONE`: the regular expression looked for on the screen.
+  optional string pattern = 3;
+  // For `STABLE`: how long the screen holds still, in milliseconds.
+  uint32 stable_ms = 4;
+  // How long at most, in milliseconds: running out answers `met: false`.
+  uint32 timeout_ms = 5;
+  // The end of the terminal's commands log before the input this wait follows, when it follows
+  // input: a wait for `QUIET` or `PROMPT` is met only once the input was taken, the program seen
+  // running, a command logged past it, or two seconds gone.
+  optional uint64 after_input = 6;
 }
 
-// A set of labels.
-message Labels {
-  // The labels.
-  repeated string labels = 1;
-}
-
-// A terminal renamed.
-message RenameResponse {}
-
-// Signal a terminal's program.
-message SignalRequest {
-  // The terminal.
-  string handle = 1;
-  // The signal.
-  Signal signal = 2;
-}
-
-// The signals a program may be sent.
-enum Signal {
+// What a wait waits for: a status, by its name, or what the screen shows.
+enum WaitFor {
   // Not said: refused.
-  SIGNAL_UNSPECIFIED = 0;
-  // SIGINT.
-  SIGNAL_INT = 1;
-  // SIGTERM.
-  SIGNAL_TERM = 2;
-  // SIGHUP.
-  SIGNAL_HUP = 3;
-  // SIGKILL.
-  SIGNAL_KILL = 4;
-  // SIGTSTP.
-  SIGNAL_TSTP = 5;
-  // SIGCONT.
-  SIGNAL_CONT = 6;
+  WAIT_FOR_UNSPECIFIED = 0;
+  // Running a command.
+  WAIT_FOR_RUNNING = 1;
+  // Its program ended.
+  WAIT_FOR_EXITED = 2;
+  // Waiting for the person.
+  WAIT_FOR_NEEDS_INPUT = 3;
+  // At its prompt, or quiet.
+  WAIT_FOR_QUIET = 4;
+  // At its prompt.
+  WAIT_FOR_PROMPT = 5;
+  // `pattern` on the screen.
+  WAIT_FOR_TEXT = 6;
+  // `pattern` no longer on the screen.
+  WAIT_FOR_GONE = 7;
+  // The screen unchanged for `stable_ms`.
+  WAIT_FOR_STABLE = 8;
 }
 
-// A signal sent.
-message SignalResponse {}
+// How a wait ended.
+message WaitResponse {
+  // Whether the terminal was as asked; false when the time ran out first.
+  bool met = 1;
+  // How long it waited, in milliseconds.
+  uint64 elapsed_ms = 2;
+  // The terminal as the wait ended.
+  Terminal terminal = 3;
+  // When it was closed, in milliseconds since the epoch, for one closed while it was waited on
+  // or a moment before.
+  optional uint64 closed_ms = 4;
+  // Where `pattern` was found, for `TEXT` met.
+  ScreenMatch found = 5;
+  // Whether its program was seen running while it was waited on.
+  bool saw_running = 6;
+}
+
+// Where a pattern matched on a screen.
+message ScreenMatch {
+  // Its row, from 0.
+  uint32 row = 1;
+  // Its column, in characters from 0.
+  uint32 col = 2;
+  // What it matched.
+  string text = 3;
+}
 
 // Close a terminal, ending its program.
 message CloseRequest {
@@ -584,15 +574,14 @@ message CloseRequest {
 // A terminal closed.
 message CloseResponse {}
 
-// Take control of a terminal: a person's claim takes it from whoever holds it; an agent's
-// `takeover` only displaces another agent.
+// Take control of a terminal: a person's claim takes it from whoever holds it; an agent's is
+// refused while anyone else holds it, `CONTROL_REQUIRED` naming who.
 message ClaimRequest {
+  reserved 2, 3;
+  reserved "takeover", "reason";
+
   // The terminal.
   string handle = 1;
-  // Whether an agent takes it from another agent.
-  bool takeover = 2;
-  // Why, as an agent says.
-  optional string reason = 3;
 }
 
 // Control after a claim.
@@ -613,21 +602,12 @@ message ReleaseResponse {
   Control control = 1;
 }
 
-// Extend a lease.
-message RenewRequest {
-  // The terminal.
-  string handle = 1;
-}
-
-// Control after a renewal.
-message RenewResponse {
-  // Control as it is now.
-  Control control = 1;
-}
-
-// Write to a terminal, in this order: Ctrl-C when `interrupt`, the text, the paste, the keys,
-// then Enter when `enter`.
+// Write to a terminal, in this order: the text, the paste, the keys, then Enter when
+// `enter`.
 message SendRequest {
+  reserved 6;
+  reserved "interrupt";
+
   // The terminal.
   string handle = 1;
   // Typed as is, a newline sent as Enter.
@@ -638,8 +618,6 @@ message SendRequest {
   repeated string keys = 4;
   // Press Enter last.
   bool enter = 5;
-  // Press Ctrl-C first.
-  bool interrupt = 6;
 }
 
 // What was written.
@@ -656,9 +634,10 @@ message ReadScreenRequest {
 
 // A terminal's screen as text.
 message ReadScreenResponse {
-  // Its name.
-  string name = 1;
-  // Its title.
+  reserved 1;
+  reserved "name";
+
+  // What it's called: the title its program set, else what it runs.
   string title = 2;
   // Its columns.
   uint32 cols = 3;
@@ -676,6 +655,10 @@ message ReadScreenResponse {
   Status status = 9;
   // A line a row, trailing blanks trimmed.
   repeated string lines = 10;
+  // How its program ended, once it has.
+  Exit exit = 11;
+  // When the terminal was closed, in milliseconds since the epoch, for one closed a moment ago.
+  optional uint64 closed_ms = 12;
 }
 
 // A cursor.
@@ -761,14 +744,15 @@ message ReadLogRequest {
 
 // The logs a terminal keeps.
 enum LogKind {
+  reserved 3;
+  reserved "LOG_KIND_SCREENSHOTS";
+
   // Not said: refused.
   LOG_KIND_UNSPECIFIED = 0;
   // Who did what.
   LOG_KIND_ACTIVITY = 1;
   // The commands its shell ran.
   LOG_KIND_COMMANDS = 2;
-  // Its screenshots.
-  LOG_KIND_SCREENSHOTS = 3;
 }
 
 // Lines of a log.
@@ -781,46 +765,6 @@ message ReadLogResponse {
   bool rotated = 3;
   // Whether the read reached the log's end.
   bool end = 4;
-}
-
-// Read a screenshot.
-message ReadScreenshotRequest {
-  // The terminal.
-  string handle = 1;
-  // The screenshot, as its log names it.
-  string path = 2;
-}
-
-// A screenshot.
-message ReadScreenshotResponse {
-  // Its PNG.
-  bytes png = 1;
-}
-
-// Ask what the daemon is.
-message GetDiagnosticsRequest {
-  // How much of its log's end to read.
-  uint32 log_bytes = 1;
-}
-
-// What the daemon is and how it fares.
-message GetDiagnosticsResponse {
-  // The release of Koyo it came with.
-  string release = 1;
-  // Its build.
-  uint32 daemon_version = 2;
-  // Its process.
-  uint32 pid = 3;
-  // When it started, in milliseconds since the epoch.
-  uint64 started_ms = 4;
-  // Its sessions.
-  uint32 sessions = 5;
-  // The terminals it remembers, running or not.
-  uint32 terminals = 6;
-  // Why the login shell's environment couldn't be read, when it couldn't.
-  optional string environment_error = 7;
-  // The newest whole lines of its log.
-  repeated string log = 8;
 }
 
 // Stop the daemon.

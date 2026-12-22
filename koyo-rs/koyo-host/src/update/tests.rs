@@ -106,11 +106,11 @@ fn words_that_arent_a_version_a_commit_a_hash_or_a_size_are_refused() {
 fn an_update_held_names_the_terminals_and_the_chats_it_would_end() {
     let terminals = [
         Terminal {
-            name: "build".to_owned(),
+            title: "build".to_owned(),
             folder: "/home/ana/app".to_owned(),
         },
         Terminal {
-            name: "server".to_owned(),
+            title: "server".to_owned(),
             folder: "/home/ana".to_owned(),
         },
     ];

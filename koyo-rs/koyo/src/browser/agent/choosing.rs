@@ -118,7 +118,7 @@ impl BrowserView {
         paths: Vec<String>,
         cx: &mut Context<Self>,
     ) -> Result<(), Unanswered> {
-        (self.agent_claims(actor.clone(), false, None, cx)).map_err(Unanswered::Refused)?;
+        (self.agent_claims(actor.clone(), None, cx)).map_err(Unanswered::Refused)?;
         if self.chooser_asked().is_some_and(|now| now != asked) {
             return Err(Unanswered::AskedAnew);
         }

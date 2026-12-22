@@ -331,9 +331,9 @@ impl DeskView {
                 ),
             ),
             (State::Running, Some(grants), _)
-                if !(grants.accessibility && grants.screen_recording) =>
+                if !grants.complete() =>
             {
-                let needs = if grants.accessibility || grants.screen_recording {
+                let needs = if grants.accessibility || grants.records() {
                     "one more permission"
                 } else {
                     "two permissions"

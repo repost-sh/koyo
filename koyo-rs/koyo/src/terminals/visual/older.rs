@@ -101,7 +101,7 @@ impl TerminalService for Stand {
     async fn attach(&self, _: Request<Streaming<pb::AttachRequest>>) -> Answer<Self::AttachStream> {
         only_stops()
     }
-    async fn list_worktrees(&self, _: Request<pb::ListWorktreesRequest>) -> Answer<pb::ListWorktreesResponse> {
+    async fn get_terminal(&self, _: Request<pb::GetTerminalRequest>) -> Answer<pb::GetTerminalResponse> {
         only_stops()
     }
     async fn list_terminals(&self, _: Request<pb::ListTerminalsRequest>) -> Answer<pb::ListTerminalsResponse> {
@@ -110,13 +110,13 @@ impl TerminalService for Stand {
     async fn open(&self, _: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
         only_stops()
     }
+    async fn respawn(&self, _: Request<pb::RespawnRequest>) -> Answer<pb::RespawnResponse> {
+        only_stops()
+    }
     async fn pin(&self, _: Request<pb::PinRequest>) -> Answer<pb::PinResponse> {
         only_stops()
     }
-    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
-        only_stops()
-    }
-    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
+    async fn wait(&self, _: Request<pb::WaitRequest>) -> Answer<pb::WaitResponse> {
         only_stops()
     }
     async fn close(&self, _: Request<pb::CloseRequest>) -> Answer<pb::CloseResponse> {
@@ -126,9 +126,6 @@ impl TerminalService for Stand {
         only_stops()
     }
     async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
-        only_stops()
-    }
-    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
         only_stops()
     }
     async fn send(&self, _: Request<pb::SendRequest>) -> Answer<pb::SendResponse> {
@@ -144,12 +141,6 @@ impl TerminalService for Stand {
         only_stops()
     }
     async fn read_log(&self, _: Request<pb::ReadLogRequest>) -> Answer<pb::ReadLogResponse> {
-        only_stops()
-    }
-    async fn read_screenshot(&self, _: Request<pb::ReadScreenshotRequest>) -> Answer<pb::ReadScreenshotResponse> {
-        only_stops()
-    }
-    async fn get_diagnostics(&self, _: Request<pb::GetDiagnosticsRequest>) -> Answer<pb::GetDiagnosticsResponse> {
         only_stops()
     }
 }

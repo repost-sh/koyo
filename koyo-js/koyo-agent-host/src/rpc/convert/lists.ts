@@ -125,7 +125,6 @@ function wireCli(status: CliStatus | null): pb.CliStatus | undefined {
         arguments: status.arguments,
         setup: CLI_SETUP.wireOrNone(status.setup),
         instructions: orNone(status.instructions),
-        marksTitle: status.marksTitle,
         takesChoices: status.takesChoices,
       });
 }

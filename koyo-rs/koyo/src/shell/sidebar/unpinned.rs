@@ -18,8 +18,8 @@ use gpui_kit::{
 };
 
 use super::pinned::takes_pins;
-use super::rows::{GAP, ROW_END, dimmed, end_place, restore_button, sidebar_row};
-use super::{Look, badge, shown_on_hover};
+use super::rows::{GAP, ROW_END, dimmed, restore_button, sidebar_row};
+use super::{Look, badge};
 use crate::shell::noted;
 use crate::launcher::NewUnpinnedPage;
 use crate::model::{Loose, SettingsTab, Win};
@@ -29,6 +29,7 @@ use crate::shell::{
     CopyToWorktree, NEW_PAGE, Shell, cut_to_fit, loose_close, loose_list, loose_row, loose_spot,
     settings_close, settings_row, takes_tabs, title_with_end, with_menu,
 };
+use crate::shell::{end_place, shown_on_hover};
 
 /// The loose pages the window lists, the one at `shown` a pill, then, in the main window, the
 /// Settings tab's row while it's open.
@@ -132,7 +133,7 @@ fn takes_pages(
     look: Look,
     cx: &Context<Shell>,
 ) -> Stateful<Div> {
-    let row = takes_tabs(row, (place, taking), look.row_hover, cx);
+    let row = takes_tabs(row, (place, taking), look.p.hover, cx);
     takes_pins(row, look, cx, move |this, key, cx| {
         this.shared
             .update(cx, |shared, cx| shared.loosen_pinned(key, place, cx));
@@ -144,7 +145,7 @@ fn takes_pages(
 fn strip(look: Look, cx: &Context<Shell>) -> Stateful<Div> {
     let strip = (sidebar_row("sidebar-unpinned-strip"))
         .debug_selector(|| "sidebar-unpinned-strip".to_owned());
-    let strip = loose_spot(strip, (look.label, look.row_hover), cx);
+    let strip = loose_spot(strip, (look.p.muted, look.p.hover), cx);
     let strip = noted(strip, || "sidebar-unpinned-strip".to_owned());
     takes_pins(strip, look, cx, |this, key, cx| {
         this.shared

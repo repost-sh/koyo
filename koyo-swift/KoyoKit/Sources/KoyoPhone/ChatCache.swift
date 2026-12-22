@@ -118,7 +118,7 @@ final class ChatCache {
             return
         }
         queued = candidates(
-            in: phone.threads,
+            in: phone.sessions.openChats,
             on: hosts,
             preferred: preferred
         ) { phone.existingChat($0) }

@@ -381,7 +381,6 @@ impl TryFrom<BrowserClaimInput> for pb::ClaimPageRequest {
     fn try_from(value: BrowserClaimInput) -> Result<Self, Invalid> {
         Ok(pb::ClaimPageRequest {
             pane: value.pane.unwrap_or_default(),
-            takeover: value.takeover.unwrap_or_default(),
             reason: value.reason.unwrap_or_default(),
         })
     }
@@ -393,7 +392,6 @@ impl TryFrom<pb::ClaimPageRequest> for BrowserClaimInput {
     fn try_from(value: pb::ClaimPageRequest) -> Result<Self, Invalid> {
         Ok(BrowserClaimInput {
             pane: given(value.pane),
-            takeover: given(value.takeover),
             reason: given(value.reason),
         })
     }

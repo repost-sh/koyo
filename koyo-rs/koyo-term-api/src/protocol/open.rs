@@ -1,46 +1,16 @@
 //! `Open`: what a client asks of a new terminal, by what it wants rather than how it's built.
-//! The host names it and builds its command from what is the host's own, its shell, its
-//! `koyo` and its data folder, so a client on another machine never
-//! names a path of its own for the host to run. Which worktree it's of is the client's to say,
-//! by `Place`: one a selector names, or none, which the host never files under a checkout.
+//! The host builds its command from what is the host's own, its shell, its `koyo` and its data
+//! folder, so a client on another machine never names a path of its own for the host to run.
+//! Which worktree it's of is the client's to say, by `Place`: one a selector names, or none,
+//! which the host never files under a checkout. A chat's or a process's terminal is found by
+//! what it runs: the one of its worktree that runs that chat or process.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::terminal::{CliChat, NameFrom, Selector, Size};
-
-/// What `Open` does when the name is taken in the worktree.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum IfExists {
-    #[default]
-    Attach,
-    Error,
-}
-
-/// What a terminal `Open` finds or makes is called.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Naming {
-    /// This name: a terminal the worktree has by it is the one opened, as `if_exists` says.
-    Exactly(String),
-    /// This, or, when the worktree has a terminal by it, this and the next free number after
-    /// it: `dev`, `dev-2`. Always a new terminal.
-    After(String),
-    /// After the host's shell, as `After` names: `zsh`, `zsh-2`.
-    Shell,
-}
-
-impl Naming {
-    /// Where the name of a terminal it opens comes from: given, when asked for exactly; else
-    /// made from what the terminal runs.
-    pub fn name_from(&self) -> NameFrom {
-        match self {
-            Naming::Exactly(_) => NameFrom::Given,
-            Naming::After(_) | Naming::Shell => NameFrom::Made,
-        }
-    }
-}
+use crate::terminal::{CliChat, CloseAfterExit, Selector, Size};
 
 /// What a new terminal runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,11 +19,17 @@ pub enum Program {
     Shell,
     /// A command line, run by the host's shell as a login shell: `[shell, "-lc", line]`.
     Line(String),
+    /// The host's login shell, a command line typed into it once it's at its prompt, as a
+    /// person types one: it goes into the shell's history, and the shell stays when it's done.
+    Typed(String),
     /// A program and its arguments, as given.
     Argv { program: String, args: Vec<String> },
     /// A chat in a provider's own CLI, which the host's own `koyo` runs on
     /// its own data folder.
     Chat(CliChat),
+    /// A process of the worktree's `.koyo/koyo.yml`, called `process` there: `line`, run as
+    /// `Line` runs it.
+    Process { process: String, line: String },
 }
 
 impl Program {
@@ -66,6 +42,23 @@ impl Program {
                 args: argv.collect(),
             },
             None => Program::Shell,
+        }
+    }
+
+    /// What a terminal running it runs, as a person reads it (`TerminalRecord::runs`), `shell`
+    /// being the name of the login shell where it runs.
+    pub fn runs(&self, shell: &str) -> String {
+        match self {
+            Program::Shell => shell.to_owned(),
+            Program::Line(line) | Program::Typed(line) | Program::Process { line, .. } => {
+                line.clone()
+            }
+            Program::Argv { program, args } => {
+                (std::iter::once(program).chain(args).map(String::as_str))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }
+            Program::Chat(chat) => chat.provider.clone(),
         }
     }
 }
@@ -108,41 +101,32 @@ pub enum Account {
     Withheld,
 }
 
-/// `Open`: find or make a terminal in a worktree, or in none.
+/// `Open`: make a terminal in a worktree, or in none; or find the one of a chat or a process,
+/// run again when its program ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenRequest {
     pub place: Place,
-    pub name: Naming,
-    /// What it runs, a new terminal and one run again (`respawn`) alike; none asked, a new one
-    /// runs the host's login shell, and one run again what it ran.
+    /// What it runs; none asked, the host's login shell.
     pub program: Option<Program>,
     pub env: BTreeMap<String, String>,
     /// Whether its program runs as the account in use; left out, it does.
     pub account: Account,
     pub size: Option<Size>,
-    pub labels: BTreeSet<String>,
-    /// What a name given `Naming::Exactly` does when the worktree has a terminal by it.
-    pub if_exists: IfExists,
-    /// Start the process again when the terminal named exactly exists but its process has
-    /// exited: the program asked, or what it ran when none is.
-    pub respawn: bool,
+    /// When its daemon closes it once its program ended; left out, never.
+    pub close_after_exit: CloseAfterExit,
 }
 
 impl OpenRequest {
-    /// A request for `program` called as `name` at `place`, with nothing else asked: no
-    /// environment of its own, run as the account in use, the daemon's size, no labels; a
-    /// terminal by the name exactly is attached to, and its process isn't started again.
-    pub fn new(place: Place, name: Naming, program: Program) -> OpenRequest {
+    /// A request for `program` at `place`, with nothing else asked: no environment of its own,
+    /// run as the account in use, the daemon's size, never closed for its program ending.
+    pub fn new(place: Place, program: Program) -> OpenRequest {
         OpenRequest {
             place,
-            name,
             program: Some(program),
             env: BTreeMap::new(),
             account: Account::InUse,
             size: None,
-            labels: BTreeSet::new(),
-            if_exists: IfExists::Attach,
-            respawn: false,
+            close_after_exit: CloseAfterExit::Never,
         }
     }
 }

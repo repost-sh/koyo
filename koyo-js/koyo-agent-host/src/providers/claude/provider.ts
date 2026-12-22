@@ -180,7 +180,6 @@ export class ClaudeProvider implements Provider, ChatView {
       arguments: claudeOwn(config),
       setup: null,
       instructions: koyoCliInstructions(config),
-      marksTitle: true,
       takesChoices: true,
     };
   }

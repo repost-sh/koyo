@@ -27,7 +27,7 @@ pub fn follow(cx: &mut App) {
 /// of the appearance on screen; the themes already in them change nothing.
 fn apply(cx: &mut App) {
     let themes = &settings::get(cx).themes;
-    let (dark, light, opacity) = (themes.theme(true), themes.theme(false), themes.opacity());
+    let (dark, light) = (themes.theme(true), themes.theme(false));
     let applied = Applied(dark.id, light.id);
     if cx.try_global::<Applied>() == Some(&applied) {
         return;
@@ -35,8 +35,8 @@ fn apply(cx: &mut App) {
     cx.set_global(applied);
     let mono = super::fonts::code(cx);
     let theme = Theme::global(cx);
-    let light = themed(&theme.light_theme, &palette_of(light, opacity, mono));
-    let dark = themed(&theme.dark_theme, &palette_of(dark, opacity, mono));
+    let light = themed(&theme.light_theme, &palette_of(light, mono));
+    let dark = themed(&theme.dark_theme, &palette_of(dark, mono));
     let mode = theme.mode;
     let theme = Theme::global_mut(cx);
     (theme.light_theme, theme.dark_theme) = (light, dark);
@@ -44,17 +44,18 @@ fn apply(cx: &mut App) {
 }
 
 /// `config` in `palette`'s colours: its ground and text where gpui-kit draws a surface of its own,
-/// the floating card's, as its popovers and menus float over the panes; and the accent wherever
+/// the card's, as its popovers and menus float over the panes; its caret in a field typed in; and the accent wherever
 /// it draws one, solid in filled controls, primary buttons and drag borders, translucent in
 /// focus rings and selected text, and tinting the rows its menus, lists and tables hover over and
 /// select, and drop targets.
 fn themed(config: &ThemeConfig, palette: &Palette) -> Rc<ThemeConfig> {
     let mut config = config.clone();
     let colors = &mut config.colors;
-    let ground = hex(palette.floating());
+    let ground = hex(palette.card);
     colors.background = Some(ground.clone());
     colors.popover = Some(ground);
     colors.foreground = Some(hex(palette.text));
+    colors.caret = Some(hex(palette.caret));
     colors.popover_foreground = Some(hex(palette.text));
     colors.muted_foreground = Some(hex(palette.muted));
     colors.border = Some(hex(palette.hairline));
@@ -161,6 +162,8 @@ mod tests {
             assert_eq!(bytes(kit.ring), bytes(translucent(accent, RING)));
             let text = super::super::solid(theme.colors.foreground);
             assert_eq!(bytes(kit.popover_foreground), bytes(text));
+            let cursor = super::super::solid(theme.colors.cursor);
+            assert_eq!(bytes(kit.caret), bytes(cursor));
         };
         cx.read(|cx| follows(cx, latte));
         cx.update(|cx| Theme::change(ThemeMode::Dark, None, cx));

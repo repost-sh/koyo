@@ -155,7 +155,7 @@ impl Element for PageSurface {
         } else if let Some(canvas) = canvas {
             paint_behind(bounds, canvas, rounded, window);
         }
-        self.view.read(cx).paint_stand_in(bounds, window, cx);
+        self.view.read(cx).paint_stand_in(bounds, window);
         let open = placed.open;
         let cursor = self.view.read(cx).cursor;
         #[cfg(all(target_os = "macos", not(test)))]

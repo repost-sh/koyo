@@ -9,7 +9,7 @@ use serde_bytes::ByteBuf;
 use crate::geometry::{Point, Rect, Size};
 
 /// The link's version. Both sides refuse another.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 
 /// A request, the app's number for it; its answer carries the same.
 pub type RequestId = u64;
@@ -224,6 +224,19 @@ pub enum Act {
     },
 }
 
+/// How the Screen Recording grant stands for the host that runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Recording {
+    /// Given.
+    Given,
+    /// Not given: the person never did, or took it back.
+    Missing,
+    /// macOS says it's given and refuses the host all the same, as it was given to a build
+    /// macOS doesn't take this one for. It holds again once it's switched off and on.
+    Refused,
+}
+
 /// What the host tells the app.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -235,12 +248,12 @@ pub enum FromHost {
         pid: i32,
         /// The privacy grants the host holds.
         accessibility: bool,
-        screen_recording: bool,
+        screen_recording: Recording,
     },
     /// The grants again, when one changed.
     Grants {
         accessibility: bool,
-        screen_recording: bool,
+        screen_recording: Recording,
     },
     /// How the agent desktop stands, at hello and on every change.
     Desktop {

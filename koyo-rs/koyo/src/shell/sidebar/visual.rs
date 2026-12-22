@@ -26,7 +26,7 @@ use std::time::Duration;
 use gpui_kit::{Action, point, px};
 
 use crate::browser::profiles::By;
-use crate::model::{Browser, Content, NewPane, Pane, Tab, Unloaded, Win, Workspace};
+use crate::model::{Browser, ChatPane, Content, Pane, Tab, TermRef, Unloaded, Win, Workspace};
 use crate::place::Seat;
 use crate::settings::{self, Tabs};
 use crate::shell::Shared;
@@ -74,11 +74,26 @@ fn web_page(address: &str, title: &str) -> Tab {
     })
 }
 
-/// A tab of `kind`, titled `title`.
-fn titled(kind: NewPane, title: &str) -> Tab {
-    let mut pane = Pane::new(kind);
-    pane.title = title.to_owned().into();
-    Tab::Single(pane)
+/// A tab of a pane showing `content`, titled `title`.
+fn titled(content: Content, title: &str) -> Tab {
+    Tab::Single(Pane {
+        title: title.to_owned().into(),
+        ..Pane::of(content)
+    })
+}
+
+/// A chat with nothing sent yet, as a new chat tab shows.
+fn new_chat() -> Content {
+    Content::Chat(ChatPane::new(crate::providers::CLAUDE))
+}
+
+/// A terminal of this machine's that no daemon runs, by `handle`: drawn as a terminal is until
+/// its view is made.
+fn stand_in_terminal(handle: &str) -> Content {
+    Content::Terminal(TermRef {
+        host: crate::place::HostId::This,
+        handle: koyo_term_control::Handle(handle.to_owned()),
+    })
 }
 
 /// The tabs the checkout shows: pages, a chat and a terminal, a split listed and one shown, the
@@ -88,8 +103,8 @@ fn open_tabs(workspace: &mut Workspace, by: Win) {
         by,
         web_page("https://www.example.com/docs", "Example Domain"),
     );
-    workspace.push_tab(by, titled(NewPane::Chat, "Sidebar on its card"));
-    workspace.push_tab(by, titled(NewPane::Terminal, "cargo test"));
+    workspace.push_tab(by, titled(new_chat(), "Sidebar on its card"));
+    workspace.push_tab(by, titled(stand_in_terminal("term_cargo_test"), "cargo test"));
     workspace.push_tab(
         by,
         Tab::beside(
@@ -116,7 +131,8 @@ fn edge_fade(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<()> {
             shell.shared.update(cx, |shared, cx| {
                 shared.show_space(0, cx);
                 for at in 0..60 {
-                    let tab = titled(NewPane::Terminal, &format!("Tab {at}"));
+                    let handle = format!("term_tab_{at}");
+                    let tab = titled(stand_in_terminal(&handle), &format!("Tab {at}"));
                     shared.workspace.push_tab(by, tab);
                 }
                 cx.notify();

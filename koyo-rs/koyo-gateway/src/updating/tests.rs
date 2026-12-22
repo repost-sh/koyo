@@ -78,7 +78,7 @@ impl Updater for Restarting {
 fn held() -> Outcome {
     Outcome::Held {
         terminals: vec![Terminal {
-            name: "build".to_owned(),
+            title: "build".to_owned(),
             folder: "/home/ana/app".to_owned(),
         }],
         chats: vec!["Fix the login".to_owned()],

@@ -268,7 +268,7 @@ impl Render for EditorView {
             .key_context(WORKBENCH)
             .track_focus(&self.focus)
             .size_full()
-            .bg(p.floating())
+            .bg(p.card)
             .child(shown)
     }
 }

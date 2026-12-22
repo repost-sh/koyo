@@ -49,7 +49,7 @@ pub(super) fn workspace(worktrees: &[&str]) -> Workspace {
 
 /// A chat's tab, titled `title`.
 pub(crate) fn chat(title: &str) -> Tab {
-    let mut pane = Pane::new(NewPane::Chat);
+    let mut pane = Pane::new(NewPane::Chat).unwrap();
     pane.title = title.to_owned().into();
     Tab::Single(pane)
 }
@@ -101,7 +101,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
         workspace.unit_mut(0, 0).unwrap().push(
             Tab::Single(Pane {
                 title: title.into(),
-                ..Pane::new(NewPane::Chat)
+                ..Pane::new(NewPane::Chat).unwrap()
             }),
             Win::Main,
         );
@@ -109,7 +109,7 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
     workspace.unit_mut(0, 1).unwrap().push(
         Tab::Single(Pane {
             title: "three".into(),
-            ..Pane::new(NewPane::Chat)
+            ..Pane::new(NewPane::Chat).unwrap()
         }),
         Win::Main,
     );
@@ -136,6 +136,12 @@ fn a_tab_moves_to_another_checkout_and_shows_there() {
         !workspace.move_tab_to_checkout(Win::Main, (0, 1, 3), (0, 0), 0),
         "the Editor stays with its checkout"
     );
+    let feature = workspace.unit(0, 1).unwrap().seat();
+    workspace.add_terminal(&feature, crate::test_support::grouped("term_1", "zsh"), false);
+    assert!(
+        !workspace.move_tab_to_checkout(Win::Main, (0, 1, 4), (0, 0), 0),
+        "and so does its terminal group"
+    );
 }
 
 #[test]
@@ -149,7 +155,7 @@ fn projects_are_called_by_their_folder() {
 fn rereading_worktrees_keeps_tabs_and_selection() {
     let mut workspace = workspace(&["feat", "fix"]);
     workspace.select_branch(Win::Main, 0, 2);
-    workspace.new_tab(Win::Main, NewPane::Terminal);
+    workspace.push_tab(Win::Main, Tab::Single(crate::test_support::terminal_pane("term_1")));
     let listed = vec![
         worktree("/src/app", "main"),
         worktree("/work/new", "new"),
@@ -264,7 +270,7 @@ fn one_project_on_two_hosts_has_each_hosts_checkout_each_with_its_own_tabs() {
     }
     let parts: Vec<HostId> = workspace.projects[0].parts().map(|part| part.seat.host).collect();
     assert_eq!(parts, [HostId::This, member], "this machine's first");
-    workspace.add_terminal_tab(&here, 1, "zsh".into(), false);
+    workspace.add_terminal(&here, crate::test_support::grouped("term_1", "zsh"), false);
     workspace.add_chat_tab(&there, ThreadId("t".into()), "claude", false);
     assert_eq!(workspace.unit_at(&here), Some((0, 0)));
     assert_eq!(workspace.unit_at(&there), Some((0, 1)));
@@ -272,7 +278,7 @@ fn one_project_on_two_hosts_has_each_hosts_checkout_each_with_its_own_tabs() {
         let tabs = workspace.projects[0].branches[branch].tabs().iter();
         tabs.map(|tab| tab.first().kind()).collect()
     };
-    assert_eq!((kinds(0), kinds(1)), (vec![PaneKind::Terminal], vec![PaneKind::Chat]));
+    assert_eq!((kinds(0), kinds(1)), (vec![PaneKind::TerminalGroup], vec![PaneKind::Chat]));
     let unit = &workspace.projects[0].branches[1];
     assert_eq!((unit.seat(), unit.local()), (there, None), "not this machine's");
     workspace.let_go(0, &HostId::This, &[]);
@@ -295,7 +301,7 @@ fn a_worktree_another_host_lists_keeps_its_tabs_there() {
     };
     workspace.hold_project(&key, "app".into(), there);
     workspace.select_branch(Win::Main, 0, 1);
-    workspace.new_tab(Win::Main, NewPane::Terminal);
+    workspace.push_tab(Win::Main, Tab::Single(crate::test_support::terminal_pane("term_1")));
     let feat = workspace.projects[0].branches[1].id.clone();
     let moved = Worktree {
         path: "/srv/work/feat".into(),
@@ -349,8 +355,8 @@ fn a_workspace_without_projects_has_nothing_selected() {
 
 #[test]
 fn a_pane_is_the_persons_unless_it_is_a_page_an_agent_opened() {
-    for kind in NewPane::ALL {
-        assert_eq!(Pane::new(kind).by(), By::Person, "{kind:?}");
+    for pane in NewPane::ALL.into_iter().filter_map(Pane::new) {
+        assert_eq!(pane.by(), By::Person, "{:?}", pane.kind());
     }
     let waiting = [
         Pane::of_unopened_viewer("/src/app/shot.png".into()),

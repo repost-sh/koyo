@@ -1,88 +1,40 @@
-//! The host names and builds what it's asked for: the request says
-//! what is wanted, a name after the shell, a command line, a terminal of no worktree, and the
-//! daemon picks the free name, runs the line through the host's own shell and files the
-//! terminal under no checkout.
+//! The host builds what it's asked for: the request says what is wanted, the login shell, a
+//! command line, a terminal of no worktree, and the daemon runs the shell or the line through
+//! the host's own shell, says what it runs as a person reads it, and files the terminal under no
+//! checkout.
 
-use std::collections::BTreeSet;
 use std::os::unix::net::UnixDatagram;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
 
-use koyo_term_control::{ClientKind, NameFrom, Naming, OpenRequest, Place, Program, Selector};
+use koyo_term_control::{ClientKind, EventKind, OpenRequest, Place, Program, Selector};
 
-use super::{Client, DAEMON, StopOnDrop, WAIT, connect, test_dir, wait_until};
+use super::{DAEMON, StopOnDrop, WAIT, connect, test_dir, wait_until};
 
+/// What a terminal runs reads as it was asked for, the login shell as the name of the host's
+/// shell, and is what it's called until its program sets a title.
 #[test]
-fn two_opens_at_once_after_the_shell_get_two_names() {
-    let dir = test_dir("host-names");
-    let _stop = StopOnDrop(dir.clone());
-    let cwd = dir.root().parent().unwrap().to_path_buf();
-    let clients: Vec<Arc<Client>> = (0..2)
-        .map(|_| Arc::new(connect(&dir, ClientKind::App)))
-        .collect();
-    let opening: Vec<_> = (clients.iter().cloned())
-        .map(|client| {
-            let cwd = cwd.clone();
-            std::thread::spawn(move || {
-                let program = Program::Argv {
-                    program: "/bin/sh".into(),
-                    args: vec!["-c".into(), "sleep 30".into()],
-                };
-                let place = Place::Worktree {
-                    selector: Selector::Current,
-                    cwd: Some(cwd),
-                };
-                client.opened(&OpenRequest::new(place, Naming::Shell, program)).0.name
-            })
-        })
-        .collect();
-    let names: BTreeSet<String> = opening.into_iter().map(|t| t.join().unwrap()).collect();
-    let shell = koyo_daemon::user_shell(std::env::var_os("SHELL")).unwrap();
-    let base = shell.file_name().unwrap().to_string_lossy().into_owned();
-    assert_eq!(names, BTreeSet::from([base.clone(), format!("{base}-2")]));
-
-    let place = Place::Worktree {
-        selector: Selector::Current,
-        cwd: Some(cwd),
-    };
-    let after = OpenRequest::new(place, Naming::After(base.clone()), Program::Shell);
-    assert_eq!(clients[0].opened(&after).0.name, format!("{base}-3"));
-}
-
-/// A name made from what a terminal runs, after its shell or its program, is told apart from one
-/// it was given, asked for by name or by a rename that changes it: a new shell for its tab on
-/// another host is named after its own shell there for the one, and keeps the other.
-#[test]
-fn a_name_after_the_shell_or_a_program_is_made_and_one_asked_for_or_renamed_to_is_given() {
-    let dir = test_dir("host-name-from");
+fn a_terminal_is_called_what_it_runs_until_its_program_sets_a_title() {
+    let dir = test_dir("host-runs");
     let _stop = StopOnDrop(dir.clone());
     let client = connect(&dir, ClientKind::App);
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let open = |naming: Naming| {
+    let open = |program: Program| {
         let place = Place::Worktree {
             selector: Selector::Current,
             cwd: Some(cwd.clone()),
         };
-        let sleeps = Program::Line("sleep 30".into());
-        client.opened(&OpenRequest::new(place, naming, sleeps)).0
+        client.opened(&OpenRequest::new(place, program))
     };
-    let shell = open(Naming::Shell);
-    let after = open(Naming::After("dev".into()));
-    let given = open(Naming::Exactly("server".into()));
-    let from = [&shell, &after, &given].map(|terminal| terminal.name_from);
-    assert_eq!(from, [NameFrom::Made, NameFrom::Made, NameFrom::Given]);
-    assert_eq!(client.record(&shell.handle).name_from, NameFrom::Made, "as listed");
-
-    let rename = |name: &str| {
-        let renaming = Some(name.to_owned());
-        client.connection.rename(&shell.handle, renaming, None, None).unwrap();
-        client.record(&shell.handle)
-    };
-    let same = rename(&shell.name);
-    assert_eq!(same.name_from, NameFrom::Made, "renamed to the name it has, it's still made");
-    let renamed = rename("tests");
-    assert_eq!((renamed.name.as_str(), renamed.name_from), ("tests", NameFrom::Given));
+    let shell = koyo_daemon::user_shell(std::env::var_os("SHELL")).unwrap();
+    let base = shell.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(open(Program::Shell).display_title(), base);
+    assert_eq!(open(Program::Line("sleep 30".into())).display_title(), "sleep 30");
+    let sets_one = r"printf '\033]2;building\007'; sleep 30";
+    let titled = open(Program::Line(sets_one.into()));
+    assert_eq!(titled.display_title(), sets_one);
+    client.event_until(&titled.handle, |kind| matches!(kind, EventKind::Title { .. }));
+    assert_eq!(client.record(&titled.handle).display_title(), "building");
 }
 
 #[test]
@@ -96,15 +48,12 @@ fn a_line_runs_through_the_hosts_shell() {
         selector: Selector::Current,
         cwd: Some(home.clone()),
     };
-    let mut request = OpenRequest::new(
-        place,
-        Naming::Exactly("line".into()),
-        Program::Line("echo \"through $0\"; sleep 30".into()),
-    );
+    let mut request =
+        OpenRequest::new(place, Program::Line("echo \"through $0\"; sleep 30".into()));
     let home = home.to_string_lossy().into_owned();
     request.env.insert("HOME".into(), home.clone());
     request.env.insert("ZDOTDIR".into(), home);
-    let (terminal, _) = client.opened(&request);
+    let terminal = client.opened(&request);
     let shell = koyo_daemon::user_shell(std::env::var_os("SHELL")).unwrap();
     let shell = shell.to_string_lossy().into_owned();
     assert_eq!(
@@ -118,7 +67,7 @@ fn a_line_runs_through_the_hosts_shell() {
 }
 
 /// Started with no `SHELL`, as a service manager starts it, the daemon's shell is the one the
-/// user database names: a terminal is named after it and a line runs through it.
+/// user database names: a line runs through it, and the login shell reads as its name.
 #[test]
 fn with_no_shell_set_the_daemon_takes_the_one_the_user_database_names() {
     let dir = test_dir("host-no-shell");
@@ -132,13 +81,14 @@ fn with_no_shell_set_the_daemon_takes_the_one_the_user_database_names() {
         selector: Selector::Current,
         cwd: Some(dir.root().parent().unwrap().to_path_buf()),
     };
-    let request = OpenRequest::new(place, Naming::Shell, Program::Line("sleep 30".into()));
-    let (terminal, _) = client.opened(&request);
+    let request = OpenRequest::new(place.clone(), Program::Line("sleep 30".into()));
+    let terminal = client.opened(&request);
     let named = koyo_daemon::user_shell(None).unwrap();
     let named = named.to_string_lossy();
     assert_eq!(terminal.command, [&*named, "-lc", "sleep 30"]);
     let base = Path::new(&*named).file_name().unwrap().to_string_lossy();
-    assert_eq!(terminal.name, base);
+    let shell = client.opened(&OpenRequest::new(place, Program::Shell));
+    assert_eq!(shell.runs, base);
 }
 
 /// Started by a service manager that waits to hear it's ready, the daemon tells it so once it
@@ -172,14 +122,12 @@ fn a_terminal_of_no_worktree_is_of_none_though_its_folder_is_a_checkout() {
     std::fs::write(home.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let sleep = || Program::Line("sleep 30".into());
     let none = Place::NoWorktree { cwd: home.clone() };
-    let (enrolment, _) =
-        client.opened(&OpenRequest::new(none, Naming::Exactly("enrol".into()), sleep()));
+    let enrolment = client.opened(&OpenRequest::new(none, sleep()));
     let of_home = Place::Worktree {
         selector: Selector::Current,
         cwd: Some(home.clone()),
     };
-    let (shell, _) =
-        client.opened(&OpenRequest::new(of_home, Naming::Exactly("shell".into()), sleep()));
+    let shell = client.opened(&OpenRequest::new(of_home, sleep()));
     assert_eq!((enrolment.worktree, &enrolment.cwd), (None, &home));
     assert_eq!(
         shell.worktree.map(|worktree| worktree.path),
@@ -189,7 +137,7 @@ fn a_terminal_of_no_worktree_is_of_none_though_its_folder_is_a_checkout() {
     let listed = client.record(&enrolment.handle);
     assert_eq!(listed.worktree, None, "listed as of no worktree");
     let of_home = Selector::Path(home);
-    let terminals = client.connection.list_terminals(Some(&of_home), &[]).unwrap();
+    let terminals = client.connection.list_terminals(Some(&of_home)).unwrap();
     let handles: Vec<_> = terminals
         .into_iter()
         .map(|summary| summary.record.handle)
@@ -202,15 +150,15 @@ fn a_terminal_of_no_worktree_is_of_none_though_its_folder_is_a_checkout() {
 }
 
 /// A program starts from the login shell's environment, its `PATH` the one the user's shell
-/// has as a login shell, and the daemon reports nothing wrong with reading it.
+/// has as a login shell.
 #[test]
-fn a_program_gets_the_login_shells_path_and_the_daemon_read_it_without_error() {
+fn a_program_gets_the_login_shells_path() {
     let dir = test_dir("host-login");
     let _stop = StopOnDrop(dir.clone());
     let client = connect(&dir, ClientKind::App);
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let writes = r#"printf '%s' "$PATH" > path.part && mv path.part path.txt; sleep 30"#;
-    client.open("path", &cwd, &["/bin/sh", "-c", writes], false);
+    client.open(&cwd, &["/bin/sh", "-c", writes]);
     let written = cwd.join("path.txt");
     wait_until("the program's PATH", || written.exists());
     let shell = koyo_daemon::user_shell(std::env::var_os("SHELL")).unwrap();
@@ -221,7 +169,4 @@ fn a_program_gets_the_login_shells_path_and_the_daemon_read_it_without_error() {
     assert!(login.status.success());
     let path = std::fs::read_to_string(&written).unwrap();
     assert_eq!(path, String::from_utf8(login.stdout).unwrap());
-
-    let diagnostics = client.connection.diagnostics(0).unwrap();
-    assert_eq!(diagnostics.environment_error, None, "PATH {path}");
 }

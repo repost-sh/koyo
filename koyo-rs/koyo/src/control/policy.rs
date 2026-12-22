@@ -1,8 +1,7 @@
 //! The control policy, kept in `settings.json` under `externalControl`: whether clients
 //! outside Koyo's terminals may control the app, the port the MCP server listens on for
-//! them, the clients the person allowed, each with its scopes and last use, whether what any
-//! agent opens is shown when its call doesn't say, and the size a page an agent opens starts
-//! at. Only the person changes it, in Settings, through the functions here; no operation
+//! them, the clients the person allowed, each with its scopes and last use, and the size a page
+//! an agent opens starts at. Only the person changes it, in Settings, through the functions here; no operation
 //! reads or sets it.
 
 use gpui_kit::App;
@@ -27,12 +26,6 @@ pub struct Policy {
     pub port: u16,
     /// The clients the person allowed, in the order they were allowed.
     pub clients: Vec<ApprovedClient>,
-    /// Whether what an agent makes or opens (a project, a worktree, a tab, a split, a file,
-    /// the changes, a chat) is shown, the window switching to it, when the call leaves
-    /// `select` out. Off until the person turns it on: it's listed in the sidebar and the tab
-    /// strip, and the window stays where it was. A call that says `select` gets what it says.
-    /// It holds for every caller, agents in Koyo's terminals too.
-    pub show_what_agents_open: bool,
     /// What a browser page an agent opens starts at when its call leaves `viewport` out:
     /// responsive mode at a size, 1440 × 900 until the person changes it, or filling its
     /// pane as the person's own pages do. Not remembered for the page past the app's run.
@@ -45,7 +38,6 @@ impl Default for Policy {
             enabled: false,
             port: DEFAULT_PORT,
             clients: Vec::new(),
-            show_what_agents_open: false,
             pages_open_at: PageSize::AGENT,
         }
     }
@@ -127,12 +119,6 @@ pub fn policy(cx: &App) -> Policy {
 /// The size a page an agent opens starts at when its call leaves `viewport` out.
 pub fn pages_open_at(cx: &App) -> PageSize {
     settings::get(cx).external_control.pages_open_at
-}
-
-/// Whether a call that makes or opens something shows it: as its `select` says, else as the
-/// person set what agents open to show.
-pub(crate) fn shows(select: Option<bool>, cx: &App) -> bool {
-    select.unwrap_or_else(|| settings::get(cx).external_control.show_what_agents_open)
 }
 
 /// Sets the size a page an agent opens starts at, its call leaving it out.
@@ -267,7 +253,6 @@ mod tests {
                 "clients": [
                     { "name": "Claude Code", "scopes": ["read"], "approvedAt": 1, "lastUsed": 2 }
                 ],
-                "showWhatAgentsOpen": false,
                 "pagesOpenAt": { "width": 1440, "height": 900 }
             })
         );

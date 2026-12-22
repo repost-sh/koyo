@@ -182,7 +182,7 @@ fn deal_with_what_runs(cx: &mut App) {
 fn listed(own: &OwnTerminals) -> Listed {
     let listed = own.connection_if_running().and_then(|session| {
         session
-            .map(|session| session.list_terminals(None, &[]))
+            .map(|session| session.list_terminals(None))
             .transpose()
     });
     let records = match listed {
@@ -196,7 +196,7 @@ fn listed(own: &OwnTerminals) -> Listed {
     let mut found = Listed::default();
     for summary in records {
         if summary.record.exit.is_none() {
-            found.running.push(summary.record.name);
+            found.running.push(summary.record.display_title().to_owned());
         }
         found.handles.push(summary.record.handle);
     }

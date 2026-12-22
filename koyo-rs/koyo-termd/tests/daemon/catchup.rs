@@ -111,10 +111,10 @@ fn rows(text: &str) -> Vec<String> {
 fn a_client_of_another_engine_that_falls_behind_is_sent_the_newest_output_it_can_take() {
     let dir = test_dir("catchup-raw");
     let _stop = StopOnDrop(dir.clone());
-    let app = connect(&dir, ClientKind::Cli);
+    let app = connect(&dir, ClientKind::App);
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let flood = ["/bin/sh", "-c", "read go; seq 1 2000000; echo flooded; exec cat"];
-    let handle = app.open("flood-raw", &cwd, &flood, false).0.handle;
+    let handle = app.open(&cwd, &flood).handle;
     let another = Hello {
         snapshot_format: None,
         ..super::hello(ClientKind::App, None)
@@ -154,14 +154,14 @@ fn a_client_of_another_engine_that_falls_behind_is_sent_the_newest_output_it_can
 fn a_client_that_falls_behind_catches_up_from_a_snapshot() {
     let dir = test_dir("catchup");
     let _stop = StopOnDrop(dir.clone());
-    let app = connect(&dir, ClientKind::Cli);
+    let app = connect(&dir, ClientKind::App);
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let flood = [
         "/bin/sh",
         "-c",
         "read go; seq 1 2000000; echo flooded; exec cat",
     ];
-    let handle = app.open("flood", &cwd, &flood, false).0.handle;
+    let handle = app.open(&cwd, &flood).handle;
     let slow_session = connect(&dir, ClientKind::App);
     let mut slow = ByHand::attach(&dir, &slow_session, &handle);
     slow.type_in("go\r");
@@ -229,8 +229,8 @@ fn a_client_attached_again_after_a_drop_is_sent_what_it_missed_and_no_snapshot()
     let dir = test_dir("catchup-again");
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
-    let typist = connect(&dir, ClientKind::Cli);
-    let handle = typist.open("echoer", &cwd, &ECHOER, false).0.handle;
+    let typist = connect(&dir, ClientKind::App);
+    let handle = typist.open(&cwd, &ECHOER).handle;
     let typing = typist.attach_ready(&handle);
     let first = connect(&dir, ClientKind::App);
     let shown = first.attach_ready(&handle);
@@ -261,7 +261,7 @@ fn two_attaches_of_one_session_are_two_views_and_dropping_one_leaves_the_other()
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let app = connect(&dir, ClientKind::App);
-    let handle = app.open("echoer", &cwd, &ECHOER, false).0.handle;
+    let handle = app.open(&cwd, &ECHOER).handle;
     let first = app.attach_ready(&handle);
     let second = app.attach_ready(&handle);
     second.typist.input(b"one\r").unwrap();
@@ -281,7 +281,7 @@ fn a_stream_that_names_its_terminal_again_is_ended_invalid_argument() {
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let app = connect(&dir, ClientKind::App);
-    let handle = app.open("echoer", &cwd, &ECHOER, false).0.handle;
+    let handle = app.open(&cwd, &ECHOER).handle;
     let mut shown = ByHand::attach(&dir, &app, &handle);
     shown.typed.unbounded_send(start(&handle)).unwrap();
     let ended = loop {

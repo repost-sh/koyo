@@ -24,11 +24,11 @@ use koyo_workspace_api as workspace;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
-use crate::chats;
 use crate::error::PhoneError;
+use crate::home::Part;
 use crate::host::{self, Up};
-use crate::lists;
 use crate::shared::Shared;
+use crate::{chats, follows, lists};
 
 /// A host's service the phone reaches, by the package it calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -212,7 +212,11 @@ impl Shared {
         });
         let app = AppSession::new(move || {
             let up = connect(&reaching, host).map_err(|error| CallError::unreached(&error))?;
-            AppClient::open_on(&up.channel, up.ended, introduction.clone())
+            let opened = AppClient::open_on(&up.channel, up.ended, introduction.clone())?;
+            if let Some(shared) = reaching.upgrade() {
+                follows::wake_app(&shared, host);
+            }
+            Ok(opened)
         });
         let services = Arc::new(Services {
             workspace,
@@ -246,8 +250,41 @@ impl Shared {
     /// The client of `host`'s app on the connection now, connected and its session opened now if
     /// none is open, as how the app stands is noted.
     pub fn app(self: &Arc<Self>, host: DeviceId) -> Result<Arc<AppClient>, PhoneError> {
+        self.app_numbered(host).map(|(client, _)| client)
+    }
+
+    /// The client of `host`'s app, as [`app`](Shared::app) gives it, and the number of its session
+    /// with the app, from 1 for the first: a session opened, as the app started again, is a new
+    /// one, and has what's followed of `host` followed again on it (`follows`).
+    pub fn app_numbered(
+        self: &Arc<Self>,
+        host: DeviceId,
+    ) -> Result<(Arc<AppClient>, u64), PhoneError> {
         let services = self.services(host)?;
-        self.on_app(host, services.app.client())
+        self.on_app(host, services.app.numbered())
+    }
+
+    /// The number of the last session the phone opened with `host`'s app; 0 before it opened one.
+    /// One being opened, which may dial the host, is waited for, holding no other host's clients.
+    pub fn app_opened(&self, host: DeviceId) -> u64 {
+        let services = self.reached.made.lock().get(&host).cloned();
+        services.map_or(0, |services| services.app.opened())
+    }
+
+    /// `host`'s app started again: the sessions opened with it before are over, and what's followed
+    /// of it is followed again at once (`follows`).
+    pub fn app_started(&self, host: DeviceId) {
+        let services = self.reached.made.lock().get(&host).cloned();
+        if let Some(services) = services {
+            services.app.restarted();
+        }
+        follows::wake_app(self, host);
+    }
+
+    /// Whether the session with `host`'s app numbered `number` is over, the app started since.
+    pub fn app_over(&self, host: DeviceId, number: u64) -> bool {
+        let services = self.reached.made.lock().get(&host).cloned();
+        services.is_none_or(|services| services.app.is_over(number))
     }
 
     /// Notes what a call to `host`'s app found of it, and gives its answer: the app's refusal as
@@ -310,7 +347,7 @@ impl Shared {
 
 /// Takes each change to what `host`'s workspace client follows, its projects and their
 /// worktrees, into the pool's list, on a thread of its own, for as long as the phone lives; when
-/// its connection ends, all of it is followed again.
+/// its connection ends, all of it is asked for again.
 fn follow_workspace(
     shared: &Weak<Shared>,
     host: DeviceId,
@@ -332,7 +369,9 @@ fn follow_workspace(
                     workspace::Notice::Worktrees(followed) => {
                         lists::worktrees_changed(&shared, host, followed);
                     }
-                    workspace::Notice::Disconnected => lists::relist_projects(&shared, host),
+                    workspace::Notice::Disconnected => {
+                        follows::wake_part(&shared, host, Part::Projects);
+                    }
                     workspace::Notice::Cloud(_) | workspace::Notice::Environment(_) => {}
                 }
             }
@@ -359,7 +398,9 @@ fn follow_terminals(
                 };
                 match &notice {
                     TermNotice::Event(event) => lists::terminals::heard(&shared, host, event),
-                    TermNotice::Reachable => lists::terminals::relist(&shared, host),
+                    TermNotice::Reachable => {
+                        follows::wake_part(&shared, host, Part::Terminals);
+                    }
                     TermNotice::Disconnected => {}
                 }
             }
@@ -367,6 +408,7 @@ fn follow_terminals(
         .map(drop)
         .map_err(|error| PhoneError::Failed(error.to_string()))
 }
+
 
 /// The connection up to `host`, dialed now if none is, for a client to be made on.
 fn connect(shared: &Weak<Shared>, host: DeviceId) -> io::Result<Up> {

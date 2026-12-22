@@ -3,16 +3,18 @@
 //! and the follows' streams their own.
 
 use futures::channel::mpsc::UnboundedSender;
+use koyo_app_api::accounts::AccountPick;
 use koyo_app_api::ops::app::AppStatus;
 use koyo_app_api::ops::project::ProjectList;
 use koyo_app_api::ops::settings::SettingsGet;
 use koyo_app_api::ops::tab::TabList;
-use koyo_app_api::rpc::{MAX_ANSWER, MAX_CALL};
+use koyo_app_api::rpc::{FollowAccounts, MAX_ANSWER, MAX_CALL};
 use koyo_proto::app::v1 as pb;
-use tonic::Request;
+use tonic::{Request, Response};
 use tonic::service::Routes;
 
 use super::super::Request as Asked;
+use super::super::accounts::Picking;
 use super::super::follows::Theme;
 use super::follow::Stream;
 use super::session::Session;
@@ -54,6 +56,7 @@ koyo_app_api::with_operations!(served, [
     {
         type OpenSessionStream = Session;
         type FollowAppStatusStream = Stream<pb::FollowAppStatusResponse>;
+        type FollowAccountsStream = Stream<pb::FollowAccountsResponse>;
 
         async fn open_session(&self, request: Request<pb::OpenSessionRequest>) -> Answer<Session> {
             self.open(request).await
@@ -64,6 +67,24 @@ koyo_app_api::with_operations!(served, [
             request: Request<pb::FollowAppStatusRequest>,
         ) -> Answer<Self::FollowAppStatusStream> {
             self.follow::<AppStatus>(request).await
+        }
+
+        async fn follow_accounts(
+            &self,
+            request: Request<pb::FollowAccountsRequest>,
+        ) -> Answer<Self::FollowAccountsStream> {
+            self.follow::<FollowAccounts>(request).await
+        }
+
+        async fn pick_account(
+            &self,
+            request: Request<pb::PickAccountRequest>,
+        ) -> Answer<pb::PickAccountResponse> {
+            let caller = self.session(&request)?;
+            let pick = AccountPick::try_from(request.into_inner())?;
+            self.ask_for(|reply| Asked::PickAccount(Box::new(Picking { caller, pick, reply })))
+                .await?;
+            Ok(Response::new(pb::PickAccountResponse {}))
         }
     }
     {

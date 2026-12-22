@@ -272,7 +272,7 @@ impl TryFrom<pb::Loss> for Loss {
 impl From<Terminal> for pb::Terminal {
     fn from(terminal: Terminal) -> Self {
         pb::Terminal {
-            name: terminal.name,
+            name: terminal.title,
             status: koyo_proto::term::v1::Status::from(terminal.status).into(),
             reason: terminal.reason,
             chat: terminal.chat.map(|harness| harness.word().to_owned()),
@@ -285,7 +285,7 @@ impl TryFrom<pb::Terminal> for Terminal {
 
     fn try_from(terminal: pb::Terminal) -> Result<Self, Invalid> {
         Ok(Terminal {
-            name: terminal.name,
+            title: terminal.name,
             status: koyo_term_api::convert::status(terminal.status),
             reason: terminal.reason,
             chat: terminal.chat.map(|word| word.parse().map_err(Invalid)).transpose()?,

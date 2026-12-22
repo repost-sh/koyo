@@ -4,11 +4,11 @@ import Testing
 @testable import KoyoPhone
 @testable import KoyoWire
 
-/// The home's sessions by repository, then by worktree: each repository once on every host that
-/// holds it, its worktrees with sessions in the project's order, each on its host, a chat in the
-/// worktree its folder is in, a terminal in the one its host names; every host shown, or the one
-/// picked; the filter and search narrowing them; a Mac's spaces paging them, its sidebar and its
-/// tabs ordering them; and the repositories with sessions open, which a session's header lists.
+/// The home as the core made it, drawn as it came and narrowed: its pages the Mac's spaces, each
+/// repository's worktrees and sessions where the core put them; every host shown, or the one
+/// picked; the filter and the search narrowing the sessions; the session open on its screen
+/// listed whatever narrows the rest; and the repositories with sessions listed, which a session's
+/// header lists.
 struct DirectoryTests {
     private let macbook = Device(
         key: DeviceKey(hex: "02"),
@@ -29,77 +29,79 @@ struct DirectoryTests {
         services: [:]
     )
 
-    private var projects: [Project] {
-        [
-            Project(
-                key: .remote("github.com/me/koyo"),
-                name: "koyo",
-                worktrees: [
-                    worktree("km", on: macbook, at: "/w/koyo", branch: "main"),
-                    worktree("ks", on: macbook, at: "/w/koyo-side", branch: "side"),
-                    worktree("kb", on: buildbox, at: "/w/koyo", branch: "cl-w2-01"),
-                ]
-            ),
-            Project(
-                key: .minted("s"),
-                name: "site",
-                worktrees: [
-                    worktree("sm", on: macbook, at: "/w/site", branch: "main")
-                ]
-            ),
-        ]
-    }
-
-    private var threads: [DeviceKey: [ThreadSummary]] {
-        [
-            macbook.key: [
-                chat("c1", in: "/w/koyo/src", titled: "Fix the login", unread: true),
-                chat("c2", in: "/w/site", titled: "Closed", open: false),
-                chat("c3", in: "/w/koyo-sidecar", titled: "Elsewhere"),
+    private var koyo: Project {
+        Project(
+            key: .remote("github.com/me/koyo"),
+            name: "koyo",
+            worktrees: [
+                worktree("km", on: macbook, at: "/w/koyo", branch: "main"),
+                worktree("ks", on: macbook, at: "/w/koyo-side", branch: "side"),
+                worktree("kb", on: buildbox, at: "/w/koyo", branch: "cl-w2-01"),
             ]
-        ]
-    }
-
-    private var terminals: [DeviceKey: [TerminalSummary]] {
-        [
-            macbook.key: [
-                terminal("t1", in: "/w/site"), terminal("t2", in: "/w/koyo"),
-                terminal("t3", in: nil),
-            ],
-            buildbox.key: [terminal("t4", in: "/w/koyo")],
-        ]
-    }
-
-    private func directory(
-        host: DeviceKey? = nil,
-        shown: Directory.Shown = .all,
-        query: String = "",
-        open: SessionID? = nil,
-        order: Directory.Order = Directory.Order()
-    ) -> Directory {
-        Directory(
-            hosts: [buildbox, macbook],
-            projects: projects,
-            threads: threads,
-            terminals: terminals,
-            host: host,
-            shown: shown,
-            query: query,
-            open: open,
-            order: order
         )
     }
 
-    @Test func aRepositoryIsListedOnceWithItsWorktreesOnEveryHostEachOnItsHost() {
+    private var site: Project {
+        Project(
+            key: .minted("s"),
+            name: "site",
+            worktrees: [worktree("sm", on: macbook, at: "/w/site", branch: "main")]
+        )
+    }
+
+    /// The pool's two projects as the core lists them with what's open in each: the chat `c1`
+    /// and the terminal `t2` in `km`, `t4` in `kb` and `t1` in `sm`, its closed chat untold.
+    private var projects: [HomeProject] {
+        [
+            listed(
+                koyo,
+                [
+                    "km": [chat("c1", titled: "Fix the login", unread: true), terminal("t2")],
+                    "kb": [terminal("t4", on: buildbox)],
+                ]
+            ),
+            listed(site, ["sm": [terminal("t1")]]),
+        ]
+    }
+
+    /// The home of `projects` in the one space of every project.
+    private func home(_ projects: [HomeProject]? = nil) -> Home {
+        Home(
+            spaces: [
+                HomeSpace(id: nil, name: nil, shown: true, projects: projects ?? self.projects)
+            ],
+            hosts: [macbook, buildbox].map {
+                HomeHost(key: $0.key, chatsHeard: true, terminalsHeard: true, loose: [])
+            }
+        )
+    }
+
+    private func directory(
+        _ home: Home? = nil,
+        host: DeviceKey? = nil,
+        shown: Directory.Shown = .all,
+        open: SessionID? = nil
+    ) -> Directory {
+        let listed = home ?? self.home()
+        return Directory(
+            home: Home(picked: host, spaces: listed.spaces, hosts: listed.hosts),
+            hosts: [buildbox, macbook],
+            shown: shown,
+            open: open
+        )
+    }
+
+    @Test func aRepositoryIsListedWithItsWorktreesAndSessionsWhereTheCorePutThem() {
         let repos = directory().repos
         #expect(repos.map(\.name) == ["koyo", "site"])
         let koyo = repos[0]
-        #expect(koyo.hosts.map(\.name) == ["buildbox", "koyo-macbook"])
-        #expect(koyo.places.map(\.id) == ["km", "kb"])
-        #expect(koyo.places.map(\.host.name) == ["koyo-macbook", "buildbox"])
+        #expect(koyo.hosts.map(\.name) == ["buildbox", "koyo-macbook"], "by name")
+        #expect(koyo.places.map(\.id) == ["km", "ks", "kb"], "one with none open too")
+        #expect(koyo.places.map(\.host.name) == ["koyo-macbook", "koyo-macbook", "buildbox"])
+        #expect(koyo.places[1].rows.isEmpty)
         #expect(koyo.places[0].sessions.map(\.id) == [chatID("c1"), terminalID("t2")])
         #expect(
-            koyo.places[1].sessions.map(\.id)
+            koyo.places[2].sessions.map(\.id)
                 == [.terminal(TerminalKey(host: buildbox.key, terminal: "t4"))]
         )
         #expect(repos[1].places.map(\.id) == ["sm"])
@@ -110,19 +112,9 @@ struct DirectoryTests {
         let turn = Activity(work: Work(turn: true), attention: .unread)
         let watched = Activity(work: Work(beside: Beside(subagents: 2, tasks: 1)))
         let asks = Activity(attention: .needsYou)
-        let place = try #require(
-            Directory(
-                hosts: [macbook],
-                projects: projects,
-                threads: [
-                    macbook.key: [
-                        chat("c1", in: "/w/koyo", titled: "At work", activity: turn),
-                        chat("c2", in: "/w/koyo", titled: "Closed", open: false, activity: watched),
-                    ]
-                ],
-                terminals: [macbook.key: [terminal("t1", in: "/w/koyo", activity: asks)]]
-            ).repos.first?.places.first
-        )
+        let open = [chat("c1", titled: "At work", activity: turn), terminal("t1", activity: asks)]
+        let busy = listed(koyo, ["km": open], untold: watched)
+        let place = try #require(directory(home([busy])).repos.first?.places.first)
         #expect(place.sessions.map(\.activity) == [turn, asks])
         #expect(place.untold == watched)
         #expect(place.activity.work == Work(turn: true, beside: Beside(subagents: 2, tasks: 1)))
@@ -140,7 +132,9 @@ struct DirectoryTests {
         #expect(alone.map(\.name) == ["koyo"])
         #expect(alone[0].hosts == [buildbox])
         #expect(alone[0].places.map(\.id) == ["kb"])
-        #expect(directory(host: macbook.key).repos.flatMap(\.places).map(\.id) == ["km", "sm"])
+        #expect(
+            directory(host: macbook.key).repos.flatMap(\.places).map(\.id) == ["km", "ks", "sm"]
+        )
         let gone = directory(host: DeviceKey(hex: "09")).repos
         #expect(gone == directory().repos)
     }
@@ -158,55 +152,33 @@ struct DirectoryTests {
             ids(directory(shown: .unread, open: terminalID("t1")))
                 == [chatID("c1"), terminalID("t1")]
         )
-        #expect(ids(directory(query: "nothing", open: chatID("c1"))) == [chatID("c1")])
         #expect(
             ids(directory(host: buildbox.key, open: terminalID("t1"))) == [far, terminalID("t1")]
         )
         #expect(directory(host: buildbox.key, open: nil) == directory(host: buildbox.key))
     }
 
-    @Test func aMacsSpacesPageTheRepositoriesItsSidebarOrdersWorktreesAndItsTabsSessions() {
-        let koyo = MacSpace.Placed(key: .remote("github.com/me/koyo"), worktrees: ["kb", "km"])
-        let site = MacSpace.Placed(key: .minted("s"), worktrees: [])
-        let sidebar = MacSidebar(
+    @Test func theMacsSpacesAreThePagesTheSpaceItShowsTheOneShownWithNoHomeTheOnePageOfNone() {
+        let spaces = Home(
             spaces: [
-                MacSpace(id: 4, name: "Web", projects: [site]),
-                MacSpace(id: 2, name: "Core", projects: [koyo]),
-                MacSpace(id: 7, name: "Empty", projects: []),
+                HomeSpace(id: 4, name: "Web", shown: false, projects: [projects[1]]),
+                HomeSpace(id: 2, name: "Core", shown: true, projects: [projects[0]]),
+                HomeSpace(id: 7, name: "Empty", shown: false, projects: []),
             ],
-            shown: 2
+            hosts: []
         )
-        let pane = { (id: UInt64, terminal: String?, chat: String?) in
-            LayoutTab(
-                index: Int(id),
-                selected: false,
-                layout: .pane(id),
-                panes: [PaneInfo(pane: id, kind: .terminal, terminal: terminal, chat: chat)],
-                current: id
-            )
-        }
-        let tabs = MacLayout(mac: macbook.key, tabs: [pane(1, "t2", nil), pane(2, nil, "c1")])
-        let orders = [LayoutKey(host: macbook.key, worktree: "km"): tabs.shows]
-        let ordered = directory(order: Directory.Order(sidebar: sidebar, tabs: orders))
-        #expect(ordered.pages.map(\.name) == ["Web", "Core", "Empty"])
-        #expect(ordered.pages.map { $0.repos.map(\.name) } == [["site"], ["koyo"], []])
-        #expect(ordered.page(swiped: nil)?.id == .space(2))
-        #expect(ordered.repos[1].places.map(\.id) == ["kb", "km"])
-        #expect(ordered.repos[1].places[1].sessions.map(\.id) == [terminalID("t2"), chatID("c1")])
-
-        let partial = MacSidebar(
-            spaces: [
-                MacSpace(id: 1, name: "Side", projects: []),
-                MacSpace(id: 2, name: "Core", projects: [koyo]),
-            ],
-            shown: 2
-        )
-        let homeless = directory(order: Directory.Order(sidebar: partial))
-        #expect(homeless.pages.map { $0.repos.map(\.name) } == [[], ["koyo", "site"]])
+        let paged = directory(spaces)
+        #expect(paged.pages.map(\.name) == ["Web", "Core", "Empty"])
+        #expect(paged.pages.map(\.id) == [.space(4), .space(2), .space(7)])
+        #expect(paged.pages.map { $0.repos.map(\.name) } == [["site"], ["koyo"], []])
+        #expect(paged.page(swiped: nil)?.id == .space(2), "the space the Mac shows")
+        #expect(paged.page(swiped: .space(7))?.id == .space(7))
         #expect(directory().pages.map(\.id) == [.every])
+        let none = Directory(home: nil, hosts: [buildbox, macbook])
+        #expect(none.pages.map(\.id) == [.every] && none.repos.isEmpty)
     }
 
-    @Test func aWorktreeInCloudWithNoSessionIsListedApartWhileItsContainerIsMadeOrFailed() {
+    @Test func aWorktreeInCloudIsListedAsItsContainerIsMadeOrFailed() {
         let made = Project(
             key: .minted("c"),
             name: "cloud",
@@ -230,74 +202,76 @@ struct DirectoryTests {
                 worktree("cr", on: buildbox, at: "/w/cloud-c", branch: "c", container: .running),
             ]
         )
-        let repos = Directory(
-            hosts: [buildbox, macbook],
-            projects: projects + [made],
-            threads: threads,
-            terminals: terminals
-        ).repos
+        let repos = directory(home(projects + [listed(made, [:])])).repos
         let cloud = repos[2]
-        #expect(cloud.places.isEmpty)
-        #expect(cloud.making.map(\.id) == ["cw", "cf"])
-        #expect(cloud.making.allSatisfy { $0.host == buildbox && $0.sessions.isEmpty })
-        #expect(repos[0].making.isEmpty)
-        let searched = Directory(
-            hosts: [buildbox],
-            projects: [made],
-            threads: [:],
-            terminals: [:],
-            query: "a"
+        #expect(cloud.places.map(\.id) == ["cw", "cf", "cr"])
+        #expect(
+            cloud.places.map(\.worktree.said) == [
+                "Installing", "Couldn't install dependencies", nil,
+            ]
         )
-        #expect(searched.repos[0].making.isEmpty)
     }
 
-    @Test func theFilterKeepsOneKindOrWhatsUnreadAndSearchMatchesAnyOfItsWords() {
-        let only = { (shown: Directory.Shown, query: String) in
-            Directory(
-                hosts: [buildbox, macbook],
-                projects: projects,
-                threads: threads,
-                terminals: terminals,
-                shown: shown,
-                query: query
-            )
-            .repos.flatMap(\.places).flatMap(\.sessions).map(\.id)
+    @Test func theFilterKeepsOneKindOrWhatsUnread() {
+        let only = { (shown: Directory.Shown) in
+            directory(shown: shown).repos.flatMap(\.places).flatMap(\.sessions).map(\.id)
         }
         let t4 = SessionID.terminal(TerminalKey(host: buildbox.key, terminal: "t4"))
-        #expect(only(.terminals, "") == [terminalID("t2"), t4, terminalID("t1")])
-        #expect(only(.chats, "") == [chatID("c1")])
-        #expect(only(.unread, "") == [chatID("c1")])
-        #expect(only(.all, "login") == [chatID("c1")])
-        #expect(only(.all, "SITE") == [terminalID("t1")])
-        #expect(only(.all, "macbook").count == 3)
-        #expect(only(.all, "buildbox") == [t4])
-        #expect(only(.all, "nothing").isEmpty)
+        #expect(only(.terminals) == [terminalID("t2"), t4, terminalID("t1")])
+        #expect(only(.chats) == [chatID("c1")])
+        #expect(only(.unread) == [chatID("c1")])
+        let kept = directory(shown: .chats).repos
+        #expect(kept.map { $0.places.map(\.id) } == [["km"], []], "only worktrees with some")
     }
 
-    @Test func aSessionsPlaceIsTheWorktreeItsListedInUnderItsRepository() {
-        let found = directory().place(of: terminalID("t1"))
-        #expect(found?.repo.name == "site")
-        #expect(found?.place.host == macbook)
-        #expect(found?.place.worktree.id == "sm")
-        #expect(found?.session.title == "zsh")
-        #expect(directory().place(of: terminalID("t3")) == nil)
-        #expect(directory().sessions(in: projects[0].worktrees[0]).count == 2)
+    @Test func aWorktreesSessionsAreThoseListedInIt() {
+        #expect(directory().sessions(in: koyo.worktrees[0]).count == 2)
     }
 
-    @Test func theHeaderListsTheRepositoriesWithSessionsOpen() {
+    @Test func eachHostIsAsThePoolsStateHasItNowAndAWorktreeOnAHostItLacksIsntListed() {
+        let reconnecting = Device(
+            key: buildbox.key,
+            name: "buildbox",
+            address: buildbox.address,
+            build: buildbox.build,
+            system: .linux,
+            state: .reconnecting,
+            services: [:]
+        )
+        let now = Directory(home: home(), hosts: [reconnecting, macbook])
+        #expect(now.repos[0].places[2].host.state == .reconnecting, "the pool's state now")
+        #expect(now.repos[0].hosts.map(\.state) == [.reconnecting, .connected])
+        let lacking = Directory(home: home(), hosts: [macbook])
+        #expect(lacking.repos[0].places.map(\.id) == ["km", "ks"], "buildbox left the pool")
+    }
+
+    @Test func theHeaderListsTheRepositoriesWithSessionsListed() {
         let lonely = Project(
             key: .minted("e"),
             name: "empty",
             worktrees: [worktree("em", on: macbook, at: "/w/empty", branch: "main")]
         )
-        let paged = Directory(
-            hosts: [buildbox, macbook],
-            projects: [lonely] + projects,
-            threads: threads,
-            terminals: terminals
-        )
+        let paged = directory(home([listed(lonely, [:])] + projects))
         #expect(paged.repos.map(\.name) == ["empty", "koyo", "site"])
         #expect(paged.withSessions.map(\.name) == ["koyo", "site"])
+        #expect(paged.withSessions[0].places.map(\.id) == ["km", "kb"])
+    }
+
+    /// `project` as the core lists it, each of its worktrees with the sessions `open` says, each
+    /// on a row of its own, what goes on in its chats no tab shows `untold`.
+    private func listed(
+        _ project: Project,
+        _ open: [String: [Session]],
+        untold: Activity = Activity()
+    ) -> HomeProject {
+        let worktrees = project.worktrees.map { worktree in
+            HomeWorktree(
+                worktree: worktree,
+                rows: (open[worktree.id] ?? []).map { .session($0, toGroup: nil) },
+                untold: untold
+            )
+        }
+        return HomeProject(key: project.key, name: project.name, worktrees: worktrees)
     }
 
     private func worktree(
@@ -321,38 +295,39 @@ struct DirectoryTests {
 
     private func chat(
         _ id: String,
-        in cwd: String,
         titled title: String,
         unread: Bool = false,
-        open: Bool = true,
         activity: Activity = Activity()
-    ) -> ThreadSummary {
-        ThreadSummary(
-            id: id,
-            cwd: cwd,
-            title: title,
-            provider: .claude,
-            unread: unread,
-            tabOpen: open,
-            activity: activity
+    ) -> Session {
+        .chat(
+            host: macbook.key,
+            ThreadSummary(
+                id: id,
+                cwd: "/w/koyo",
+                title: title,
+                provider: .claude,
+                unread: unread,
+                tabOpen: true,
+                activity: activity
+            )
         )
     }
 
     private func terminal(
         _ handle: String,
-        in worktree: String?,
+        on host: Device? = nil,
         activity: Activity = Activity()
-    ) -> TerminalSummary {
+    ) -> Session {
         let record = TerminalRecord(
-            status: .idle,
+            status: .prompt,
             statusReason: "prompt",
             handle: handle,
-            worktree: worktree.map(TerminalRecord.Place.init(path:)),
-            name: "zsh",
-            title: nil,
-            cwd: worktree ?? "/"
+            cwd: "/w/koyo"
         )
-        return TerminalSummary(record: record, preview: "", activity: activity)
+        return .terminal(
+            host: (host ?? macbook).key,
+            TerminalSummary(record: record, title: "zsh", activity: activity)
+        )
     }
 
     private func chatID(_ id: String) -> SessionID {

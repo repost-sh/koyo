@@ -1,14 +1,13 @@
-//! The panes of a tab: splitting, focusing, resizing, detaching and closing them.
+//! The panes of a tab: moved into a split, detached and closed.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::browser::OpenViewport;
-use super::shared::{Closed, Edge, OpenKind, PaneId, PanePlace, PaneSpec};
+use super::shared::{Closed, Edge, PaneId, PanePlace};
 use super::tab::CloseInput;
-use crate::{ControlError, Hints, Operation, Scope};
+use crate::{Hints, Operation, Scope};
 
-/// The split to make: beside which pane, on which edge, and what goes there.
+/// The pane to move, and where.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PaneSplitInput {
@@ -16,106 +15,24 @@ pub struct PaneSplitInput {
     pub pane: PaneId,
     /// The side of `pane` the other pane goes on.
     pub edge: Edge,
-    /// An existing pane to move there, taken from its tab. Give this or `kind`.
-    #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
-    pub move_pane: Option<PaneId>,
-    /// What a new pane shows: `terminal`, `browser`, `editor`, `chat`, `desktop` or `device`.
-    /// Give this or `move`; the fields below go with it, as in `tab_open`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<OpenKind>,
-    /// A new browser pane's address.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub url: Option<String>,
-    /// A new browser page's viewport as it opens, as in `tab_open`: `{ width, height }`,
-    /// `{ device }` or `{ fill: true }`. Left out, the person's default: responsive mode at
-    /// 1440 × 900 unless they changed it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub viewport: Option<OpenViewport>,
-    /// The file the Editor shows, absolute or relative to the worktree, as in `tab_open`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    /// The line to show in the file, from 1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub line: Option<u32>,
-    /// The column on that line, from 1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub column: Option<u32>,
-    /// An existing terminal's handle (`term_…`) to show instead of starting a new one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub terminal: Option<String>,
-    /// A new terminal's name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    /// A new terminal's command line; the login shell when left out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
-    /// With `kind: chat`, an existing chat to show, by its id from `chat_list`, instead of a
-    /// new one; it must work in the same worktree.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub chat: Option<String>,
-    /// Show the tab with the split, switching the window to its worktree. Left out, the
-    /// person's choice in Settings → MCP server decides, and by default the window stays
-    /// where it was. Pass true only when the person asked to see it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub select: Option<bool>,
+    /// The pane to move there, taken from its tab, on the same worktree.
+    #[serde(rename = "move")]
+    pub move_pane: PaneId,
+    /// Switch the person's window to it. Only when they asked to see it.
+    #[serde(default, skip_serializing_if = "super::shared::is_false")]
+    pub select: bool,
 }
 
-/// What goes into a split.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SplitSource {
-    /// An existing pane, moved from its tab.
-    Move(PaneId),
-    /// A new pane.
-    New(PaneSpec),
-}
-
-impl PaneSplitInput {
-    /// What goes into the split.
-    ///
-    /// # Errors
-    /// `invalid_input` unless exactly one of `move` and `kind` is given, and the new pane's
-    /// fields only with `kind`.
-    pub fn source(&self) -> Result<SplitSource, ControlError> {
-        let extras = self.url.is_some()
-            || self.viewport.is_some()
-            || self.file.is_some()
-            || self.line.is_some()
-            || self.column.is_some()
-            || self.terminal.is_some()
-            || self.name.is_some()
-            || self.command.is_some()
-            || self.chat.is_some();
-        match (self.move_pane, self.kind) {
-            (Some(pane), None) if !extras => Ok(SplitSource::Move(pane)),
-            (None, Some(kind)) => Ok(SplitSource::New(PaneSpec {
-                kind,
-                url: self.url.clone(),
-                file: self.file.clone(),
-                line: self.line,
-                column: self.column,
-                terminal: self.terminal.clone(),
-                name: self.name.clone(),
-                command: self.command.clone(),
-                chat: self.chat.clone(),
-                viewport: self.viewport.clone(),
-            })),
-            _ => Err(ControlError::invalid_input(
-                "Give either `move` (an existing pane) or `kind` with the new pane's fields.",
-            )),
-        }
-    }
-}
-
-/// `pane_split`: a pane beside another.
+/// `pane_split`: a pane moved beside another.
 #[derive(Debug)]
 pub struct PaneSplit;
 
 impl Operation for PaneSplit {
     const NAME: &'static str = "pane_split";
-    const TITLE: &'static str = "Split pane";
+    const TITLE: &'static str = "Move a pane into a split";
     const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Splits `pane` and puts another pane on its `edge`: an existing one taken from its tab (`move`), or a new one of a `kind` with tab_open's fields; a new browser page opens at 1440 × 900 in responsive mode unless its `viewport` says otherwise, as in tab_open. The window switches to the split's tab only with `select: true`, or with `select` left out when the person chose in Settings to see what agents open. Answers the placed pane's id and tab.";
+    const DESCRIPTION: &'static str = "Moves the pane `move` out of its tab to beside `pane`, on its `edge`. To open something new there, use tab_open's `split`.";
     const HINTS: Hints = Hints::CHANGE;
     type Input = PaneSplitInput;
     type Output = PanePlace;
@@ -133,61 +50,16 @@ pub struct PaneInput {
     pub pane: PaneId,
 }
 
-/// `pane_focus`: give a pane the keyboard.
-#[derive(Debug)]
-pub struct PaneFocus;
-
-impl Operation for PaneFocus {
-    const NAME: &'static str = "pane_focus";
-    const TITLE: &'static str = "Focus pane";
-    const SUBJECT: &'static [&'static str] = &["pane"];
-    const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Selects the tab holding `pane` and gives that pane the keyboard. Koyo's window draws it only while it's on screen (app_status' `onScreen`).";
-    const HINTS: Hints = Hints::IDEMPOTENT;
-    type Input = PaneInput;
-    type Output = PanePlace;
-
-    fn summary(output: &PanePlace) -> String {
-        format!("Focused {}", output.summary())
-    }
-}
-
-/// The share a pane takes of its split.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+/// A pane to take out into a tab of its own, or one terminal of it, a terminal group.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PaneResizeInput {
+pub struct PaneDetachInput {
     /// The pane, from `tab_list`.
     pub pane: PaneId,
-    /// The share of its split the pane takes, between 0 and 1; kept within the split's
-    /// limits.
-    pub ratio: f64,
-}
-
-/// A pane's share of its split after a resize.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PaneResizeOutput {
-    /// The share it takes now, after the split's limits.
-    pub ratio: f64,
-}
-
-/// `pane_resize`: move a split's divider.
-#[derive(Debug)]
-pub struct PaneResize;
-
-impl Operation for PaneResize {
-    const NAME: &'static str = "pane_resize";
-    const TITLE: &'static str = "Resize pane";
-    const SUBJECT: &'static [&'static str] = &["pane"];
-    const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str = "Gives `pane` a share (`ratio`, 0 to 1) of the split holding it; a pane alone in its tab has no split to resize.";
-    const HINTS: Hints = Hints::IDEMPOTENT;
-    type Input = PaneResizeInput;
-    type Output = PaneResizeOutput;
-
-    fn summary(output: &PaneResizeOutput) -> String {
-        format!("The pane takes {:.0}% of its split", output.ratio * 100.)
-    }
+    /// One of the pane's terminals when it's a terminal group, by its handle (`term_…`, as
+    /// `tab_list` lists them in its `terminals`): that terminal goes into a tab of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<String>,
 }
 
 /// `pane_detach`: a pane into a tab of its own.
@@ -199,14 +71,32 @@ impl Operation for PaneDetach {
     const TITLE: &'static str = "Detach pane";
     const SUBJECT: &'static [&'static str] = &["pane"];
     const SCOPE: Scope = Scope::Navigate;
-    const DESCRIPTION: &'static str =
-        "Moves `pane` out of its split into a tab of its own, right after its old tab.";
+    const DESCRIPTION: &'static str = "Moves `pane` out of its split into a tab of its own, right after its old tab, and shows it. With `terminal`, one of a terminal group's terminals, takes that terminal out of the group into a tab of its own right after the group's, the window staying where it was; the group's only terminal takes the group's pane for its own. pane_attach puts it back.";
+    const HINTS: Hints = Hints::IDEMPOTENT;
+    type Input = PaneDetachInput;
+    type Output = PanePlace;
+
+    fn summary(output: &PanePlace) -> String {
+        format!("Detached {}", output.summary())
+    }
+}
+
+/// `pane_attach`: a terminal of its own back in its worktree's terminal group.
+#[derive(Debug)]
+pub struct PaneAttach;
+
+impl Operation for PaneAttach {
+    const NAME: &'static str = "pane_attach";
+    const TITLE: &'static str = "Attach pane";
+    const SUBJECT: &'static [&'static str] = &["pane"];
+    const SCOPE: Scope = Scope::Navigate;
+    const DESCRIPTION: &'static str = "Puts `pane`, a terminal of its own, back in its worktree's terminal group, which shows it, out of its split or with its tab; a worktree with no group has the pane become its group. The window stays where it was. Answers the group's pane and tab. Refuses a pane that isn't a terminal of its own.";
     const HINTS: Hints = Hints::IDEMPOTENT;
     type Input = PaneInput;
     type Output = PanePlace;
 
     fn summary(output: &PanePlace) -> String {
-        format!("Detached {}", output.summary())
+        format!("Attached into {}", output.summary())
     }
 }
 

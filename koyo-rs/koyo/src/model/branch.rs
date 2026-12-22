@@ -1,6 +1,8 @@
 //! A checkout or worktree of a project and the tabs open on it. Its tabs, the one shown and
 //! whether they're collapsed in the sidebar are one thing, its tab group (`group.rs`), there
-//! while it has a tab: with none, no tab is shown on it and none is collapsed.
+//! while it has a tab: with none, no tab is shown on it and none is collapsed. Of its panes, one
+//! at most is its terminal group (`terminal_group.rs`): a group on a tab joining its tabs joins
+//! the one it has.
 
 use std::path::Path;
 
@@ -201,11 +203,18 @@ impl BranchUnit {
     /// launcher of its own, as what's picked in a launcher takes its place; otherwise at `at`
     /// among its tabs, or after them. Where it is among them.
     pub fn open(&mut self, by: Win, at: usize, tab: Tab) -> usize {
+        let tab = match self.join_group(tab) {
+            Ok(tab) => tab,
+            Err(group) => {
+                self.show(by, group);
+                return group;
+            }
+        };
         let at = match tab {
             Tab::Single(pane) if !matches!(pane.content, Content::Launcher) => {
-                match self.fill_launcher(by, pane) {
-                    Ok(filled) => filled,
-                    Err(pane) => self.insert(at, Tab::Single(pane), by),
+                match self.launcher_entered(by) {
+                    Some(shown) => self.fill_launcher(shown, pane),
+                    None => self.insert(at, Tab::Single(pane), by),
                 }
             }
             tab => self.insert(at, tab, by),
@@ -214,31 +223,44 @@ impl BranchUnit {
         at
     }
 
-    /// Puts `pane` in the place of the launcher pane the person is in, in the tab `by` shows,
-    /// the person in it from then on: the tab's place. `pane` back when they're in none.
-    fn fill_launcher(&mut self, by: Win, pane: Pane) -> Result<usize, Pane> {
-        let Some(shown) = self.shown(by) else {
-            return Err(pane);
-        };
+    /// Whether the person is in a launcher pane on a side of a split, in the tab `by` shows: a
+    /// place they made beside what's there, which what they pick in it takes.
+    pub fn in_split_launcher(&self, by: Win) -> bool {
+        (self.launcher_entered(by)).is_some_and(|at| matches!(self.tabs()[at], Tab::Split(_)))
+    }
+
+    /// The place of the tab `by` shows when the person is in a launcher pane of it.
+    fn launcher_entered(&self, by: Win) -> Option<usize> {
+        let shown = self.shown(by)?;
+        let tab = self.tabs().get(shown)?;
+        matches!(tab.current().content, Content::Launcher).then_some(shown)
+    }
+
+    /// Puts `pane` in the place of the launcher pane the person is in, in the tab at `shown`
+    /// (`launcher_entered`), the person in it from then on: the tab's place.
+    fn fill_launcher(&mut self, shown: usize, pane: Pane) -> usize {
         let tab = &mut self.tabs_mut()[shown];
         let current = tab.current().id;
-        let launcher = (tab.panes_mut().into_iter())
-            .find(|slot| slot.id == current && matches!(slot.content, Content::Launcher));
-        let Some(slot) = launcher else {
-            return Err(pane);
-        };
-        *slot = Pane {
-            entered_at: slot.entered_at,
-            ..pane
-        };
-        Ok(shown)
+        if let Some(slot) = (tab.panes_mut().into_iter()).find(|slot| slot.id == current) {
+            *slot = Pane {
+                entered_at: slot.entered_at,
+                ..pane
+            };
+        }
+        shown
     }
 
     /// Puts `tab`, held by `held`, at `at` among its tabs, or after them, the ones shown left
     /// shown; its first tab is the one shown. While its only tab is a launcher held by the same
     /// window, a tab that isn't one takes its place: a branch with no tab has a launcher
     /// (`Shared::launcher_on_empty_branch`) until it gets one. Where it is among them.
+    /// A terminal group on `tab` joins the one it has, if it has one, the group's terminals
+    /// after its own.
     pub fn insert(&mut self, at: usize, tab: Tab, held: Win) -> usize {
+        let tab = match self.join_group(tab) {
+            Ok(tab) => tab,
+            Err(group) => return group,
+        };
         let lone_launcher = matches!(self.tabs(), [only] if is_launcher(only));
         if lone_launcher && self.held(0) == Some(held) && !is_launcher(&tab) {
             self.tabs_mut()[0] = tab;
@@ -255,8 +277,11 @@ impl BranchUnit {
     /// Brings back `tabs` as the window kept them, before any opened on it meanwhile, which
     /// stay as they are, the one shown too; in place of a launcher it had for having none. With
     /// none opened meanwhile, the one at `shown` is shown, and they're `collapsed` or not as they
-    /// were.
+    /// were. Their terminal group joins the one opened meanwhile, if one was.
     pub(crate) fn restore(&mut self, tabs: Vec<(Tab, Win)>, shown: usize, collapsed: bool) {
+        let tabs: Vec<(Tab, Win)> = (tabs.into_iter())
+            .filter_map(|(tab, held)| Some((self.join_group(tab).ok()?, held)))
+            .collect();
         let lone_launcher = matches!(self.tabs(), [only] if is_launcher(only));
         match &mut self.group {
             Some(group) if !lone_launcher => group.prepend(tabs),
@@ -360,7 +385,9 @@ mod tests {
         };
         let seat = crate::place::Seat::here("/work/moves");
         let mut unit = BranchUnit::new(seat.stand_in_id(), seat.host, worktree);
-        let panes: Vec<Pane> = (0..count).map(|_| Pane::new(NewPane::Chat)).collect();
+        let panes: Vec<Pane> = (0..count)
+            .map(|_| Pane::new(NewPane::Chat).unwrap())
+            .collect();
         let ids = panes.iter().map(|pane| pane.id).collect();
         for pane in panes {
             let at = unit.push(Tab::Single(pane), Win::Main);
@@ -448,7 +475,7 @@ mod tests {
         assert_eq!((unit.shown(Win::Main), unit.is_collapsed()), (None, false));
         assert!(!unit.toggle_collapsed(), "none to collapse");
         assert!(!unit.is_collapsed());
-        unit.push(Tab::Single(Pane::new(NewPane::Chat)), Win::Main);
+        unit.push(Tab::Single(Pane::new(NewPane::Chat).unwrap()), Win::Main);
         assert_eq!(
             (unit.shown(Win::Main), unit.is_collapsed()),
             (Some(0), false),

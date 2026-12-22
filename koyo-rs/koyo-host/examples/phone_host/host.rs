@@ -4,7 +4,8 @@
 //! loopback on a port the system picks, its front door passing the pool's devices' calls to each
 //! daemon's forwarded socket and, on a Mac, to the app's control folder, where the Mac's app runs
 //! once it's started (`mac`). Its gateway is asked on its own socket, as the Mac's app asks its
-//! own. Its daemons are stopped and its folder removed when it's dropped.
+//! own. When it's dropped, every terminal its terminal daemon holds is ended with the daemon,
+//! whichever test or device opened it, its other daemons are stopped, and its folder removed.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -14,9 +15,12 @@ use std::time::Duration;
 use koyo_daemon::DaemonDir;
 use koyo_gateway_control::{DeviceId, GatewayDir, JoinCode};
 use koyo_host::daemons::{All, Machine};
-use koyo_pool_api::local::{Client, Listening};
 use koyo_place::Site;
+use koyo_pool_api::local::{Client, Listening};
+use koyo_workspace_control::{Key, WorktreeId};
 
+#[path = "../../tests/support/daemons.rs"]
+mod daemons;
 #[path = "../../tests/support/login.rs"]
 mod login;
 
@@ -152,6 +156,11 @@ impl Host {
         &self.root
     }
 
+    /// What its terminal daemon logs.
+    pub fn terminals_log(&self) -> PathBuf {
+        self.daemons.terminal().dir().log()
+    }
+
     /// Its data folder.
     pub fn data(&self) -> PathBuf {
         self.root.join("d")
@@ -195,6 +204,25 @@ impl Host {
         Ok(())
     }
 
+    /// The id the host's workspace service knows the main checkout of the project at `project`
+    /// by.
+    pub fn checkout(&self, project: &Path) -> Result<WorktreeId, Failed> {
+        let listed = self.local()?.worktrees(project)?.worktrees;
+        (listed.into_iter())
+            .find(|worktree| worktree.path == project)
+            .map(|worktree| worktree.id)
+            .ok_or_else(|| format!("{} lists no checkout of its own", project.display()).into())
+    }
+
+    /// What the project whose main checkout is `project` is known by on every host.
+    pub fn key(&self, project: &Path) -> Result<Key, Failed> {
+        let listed = self.local()?.projects()?;
+        (listed.into_iter())
+            .find(|listed| listed.path == project)
+            .map(|listed| listed.key)
+            .ok_or_else(|| format!("the host lists no project at {}", project.display()).into())
+    }
+
     /// The workspace service, as the host's Mac calls it.
     pub fn local(&self) -> Result<koyo_workspace_control::Client, Failed> {
         let socket = self.workspace().socket();
@@ -204,14 +232,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        for daemon in [
-            self.daemons.gateway().dir(),
-            self.daemons.workspace().dir(),
-            self.daemons.agent_host().dir(),
-            self.daemons.terminal().dir(),
-        ] {
-            let _ = koyo_daemon::stop(daemon, |_| false);
-        }
+        daemons::end_all(&self.daemons, self.daemons.agent_host().dir());
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

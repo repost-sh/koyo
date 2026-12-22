@@ -22,8 +22,9 @@ struct WireTests {
             [
                 .join(code: "KOYO:100.101.102.103:6278/48219937"),
                 .remove(device: DeviceKey(hex: String(repeating: "08", count: 32))),
-                .projects(host: host),
-                .threads(host: host),
+                .home(host: host),
+                .homeHost(host: host),
+                .homeHost(host: nil),
                 .createThread(host: host, cwd: project),
                 .openThread(host: host, thread: "thread-1"),
             ] + composerRequests(in: project) + [
@@ -45,7 +46,6 @@ struct WireTests {
                 respond(.approval(.deny, message: "Not that one")),
                 respond(.question(answers: ["q1": ["Yes"]])),
                 respond(.plan(.implement)),
-                .terminals(host: host),
                 .openTerminal(host: host, worktree: project),
             ] + terminalActs.map { .terminal(host: host, terminal: "term_1", act: $0) } + [
                 .branches(host: host, project: project, prefix: .githubUser),
@@ -124,12 +124,10 @@ struct WireTests {
         ]
     }
 
-    /// What the phone asks of a Mac's layout, settings, look and spaces.
+    /// What the phone asks of a worktree's checkout, and of a Mac's layout, settings and look.
     private func layoutRequests() -> [PhoneRequest] {
         let worktree = "0193b6a2-7c41-7d55-9f30-2a8c4e1d0b77"
         return [
-            .layout(host: host, worktree: worktree),
-            .leaveLayout(host: host, worktree: worktree),
             .checkout(host: host, worktree: worktree),
             .leaveCheckout(host: host, worktree: worktree),
             .pane(host: host, act: .split(pane: 4, edge: .right, with: .terminal("term_1"))),
@@ -138,13 +136,16 @@ struct WireTests {
             .pane(host: host, act: .closeTab(pane: 4, discard: false)),
             .pane(host: host, act: .reopen(closed: 12)),
             .pane(host: host, act: .moveTab(pane: 4, to: 0)),
+            .pane(host: host, act: .attach(pane: 4)),
+            .pane(host: host, act: .detach(pane: 4, terminal: "term_1")),
             .settings(host: host),
             .look(host: host),
             .appearance(dark: false),
             .themes,
             .acknowledgements,
             .pickTheme(host: host, theme: "github-dark"),
-            .sidebar(host: host),
+            .accounts(host: host),
+            .pickAccount(host: host, pick: AccountPick(provider: "claude", id: "ana@example.com")),
         ]
     }
 
@@ -217,36 +218,36 @@ struct WireTests {
             try Fixtures.decode(Outcome.self, name).result.get()
         }
         for done in [
-            "answer-done.json", "answer-projects.json", "answer-opened.json", "answer-stopped.json",
-            "answer-left.json", "answer-closed.json",
-            "answer-removed.json",
+            "answer-done.json", "answer-opened.json", "answer-stopped.json", "answer-left.json",
+            "answer-closed.json", "answer-removed.json",
         ] {
             #expect(try answer(done) == .done, "\(done)")
         }
-        guard case .threads(let closed) = try answer("answer-threads-closed.json") else {
-            Issue.record("the threads after closing one didn't read")
-            return
-        }
-        #expect(closed.map(\.tabOpen) == [false])
         guard
-            case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
-            case .threads(let threads) = try answer("answer-threads.json"),
+            case .home(let home) = try Fixtures.decode(Update.self, "update-home.json"),
             case .thread(let thread) = try answer("answer-thread.json"),
             case .thread(_, let opened) = try Fixtures.decode(
                 Update.self,
                 "update-thread-opened.json"
             ),
-            case .terminal(let terminal) = try answer("answer-terminal.json"),
-            case .terminals(let terminals) = try answer("answer-terminals.json")
+            case .terminal(let terminal) = try answer("answer-terminal.json")
         else {
             Issue.record("an answer read as another")
             return
         }
-        #expect(threads.map(\.id) == [thread.id])
+        let main = try #require(home.worktrees.first)
+        let sessions = main.rows.flatMap(\.sessions)
+        let chats = sessions.compactMap {
+            if case .chat(_, let chat) = $0 { chat.id } else { nil }
+        }
+        #expect(chats == [thread.id])
         #expect(thread.tabOpen && opened.thread.tabOpen)
         #expect(opened.id == thread.id && opened.rows.isEmpty)
-        #expect(terminals.map(\.record.handle) == [terminal.handle])
-        #expect(terminal.worktree?.path == projects.first?.worktrees.first?.path)
+        let handles = sessions.compactMap {
+            if case .terminal(_, let listed) = $0 { listed.record.handle } else { nil }
+        }
+        #expect(handles == [terminal.handle])
+        #expect(terminal.cwd == main.worktree.path)
     }
 
     /// What a chat's agent offers reads, and so does the chat set from it.
@@ -400,32 +401,6 @@ struct WireTests {
         #expect(!quiet.rows.contains { if case .work = $0.kind { true } else { false } })
     }
 
-    @Test func thePoolsProjectsReadEachWorktreeWithItsHost() throws {
-        guard
-            case .projects(let projects) = try Fixtures.decode(Update.self, "update-projects.json"),
-            case .state(.member(let devices, _)) = try Fixtures.decode(
-                Update.self,
-                "state-member.json"
-            )
-        else {
-            Issue.record("the projects or the host didn't read")
-            return
-        }
-        let host = try #require(devices.first { $0.state == .connected })
-        #expect(projects.map(\.name) == ["koyo", "site"])
-        #expect(Set(projects.map(\.key)).count == 2)
-        let koyo = try #require(projects.first)
-        #expect(koyo.worktrees.map(\.head) == [.branch("main"), .branch("side")])
-        #expect(koyo.worktrees.map(\.main) == [true, false])
-        let worktrees = projects.flatMap(\.worktrees)
-        #expect(worktrees.allSatisfy { $0.host == host.key && !$0.id.isEmpty })
-        #expect(Set(worktrees.map(\.id)).count == worktrees.count)
-        #expect(
-            worktrees.allSatisfy { $0.ready && $0.said == nil },
-            "a folder's worktree isn't ready"
-        )
-    }
-
     @Test func everyErrorReads() throws {
         let data = try Fixtures.data("errors.json")
         let outcomes = try JSONDecoder().decode([Outcome].self, from: data)
@@ -462,7 +437,6 @@ struct WireTests {
         #expect(errors.contains(.notAttached("term_not_attached")))
         #expect(errors.contains(.noKey("no-such-key")))
         #expect(errors.contains(.noAnswer))
-        #expect(errors.contains(.noMac(host)))
         #expect(errors.contains { if case .service(.app, _) = $0 { true } else { false } })
         let refused = errors.compactMap { if case .app(let refusal) = $0 { refusal } else { nil } }
         #expect(refused.map(\.code) == ["chat_at_work"])

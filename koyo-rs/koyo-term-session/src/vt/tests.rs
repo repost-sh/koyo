@@ -36,7 +36,7 @@ fn fed(host: &Host) -> (Arc<TermClient>, Typist, Program, Feed) {
     let attached = client
         .attach(
             &Handle::generate(),
-            AttachOptions::control(Some(Size::cells(80, 24)), None),
+            AttachOptions::new(Some(Size::cells(80, 24)), None),
         )
         .unwrap();
     let (frames, brought) = crossbeam_channel::unbounded();

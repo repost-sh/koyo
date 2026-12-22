@@ -34,7 +34,7 @@ const RENDER_HOLD_LIMIT: Duration = Duration::from_secs(1);
 pub(crate) fn history(kind: ClientKind) -> usize {
     match kind {
         ClientKind::Mobile => 4 << 20,
-        ClientKind::App | ClientKind::Relay | ClientKind::Cli | ClientKind::Koyo => 50 << 20,
+        ClientKind::App | ClientKind::Relay | ClientKind::Koyo => 50 << 20,
     }
 }
 

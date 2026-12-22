@@ -183,7 +183,7 @@ fn terminal_with_the_keyboard(rig: &Rig, cx: &mut TestAppContext) -> u64 {
         (shell.shared).update(cx, |shared, cx| shared.take_terminals(host, folders, listed, cx));
     });
     let terminal = rig.shell.read_with(cx, |shell, cx| {
-        (shell.shared.read(cx).workspace).find_pane(|pane| pane.terminal().is_some()).map(|(_, pane)| pane)
+        (shell.shared.read(cx).workspace).find_pane(|pane| pane.drawn_terminal().is_some()).map(|(_, pane)| pane)
     });
     let terminal = terminal.expect("the terminal's tab");
     with_shell(rig.window, &rig.shell, cx, |shell, window, cx| {

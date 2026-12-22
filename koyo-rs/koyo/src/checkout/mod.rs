@@ -26,11 +26,6 @@ pub struct HeadMoved(pub Moved);
 
 impl EventEmitter<HeadMoved> for Checkout {}
 
-/// The lines its changes add and remove came to other numbers: these.
-pub struct TotalsChanged(pub (u32, u32));
-
-impl EventEmitter<TotalsChanged> for Checkout {}
-
 /// Files under the checkout were written, or may have been: those these name.
 pub struct Written(Vec<Touched>);
 
@@ -123,7 +118,7 @@ impl Checkout {
     }
 
     /// Starts following the checkout through its project, shared with every other window
-    /// showing it, once git's open.
+    /// showing it, once git's open. It's read as the project says it's watched.
     fn opened(&mut self, opened: koyo_git::Result<Opened>, cx: &mut Context<Self>) {
         self.reading = None;
         match opened {
@@ -145,7 +140,6 @@ impl Checkout {
                 self.kept = Some(Kept::new(git, head));
             }
         }
-        self.read(cx);
         cx.notify();
     }
 
@@ -194,12 +188,7 @@ impl Checkout {
         let Some(kept) = &mut self.kept else {
             return;
         };
-        let before = kept.totals();
         kept.took(read);
-        let totals = kept.totals();
-        if totals != before {
-            cx.emit(TotalsChanged(totals));
-        }
         cx.notify();
         self.read(cx);
     }

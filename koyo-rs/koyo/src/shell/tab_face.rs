@@ -62,6 +62,7 @@ impl Face {
                 | Content::Chat(_)
                 | Content::CliChat(_)
                 | Content::Terminal(_)
+                | Content::TerminalGroup(_)
                 | Content::Browser(_)
                 | Content::Desktop(_)
                 | Content::Device(_)
@@ -145,7 +146,10 @@ mod tests {
         assert_eq!(icon(picture), IconName::FileImage);
         let editor = Pane::of(Content::Editor(None));
         assert_eq!(icon(editor), IconName::SquareCode);
-        let kinds = NewPane::ALL.map(|kind| icon(Pane::new(kind)));
+        let kinds = NewPane::ALL.map(|kind| match Pane::new(kind) {
+            Some(pane) => icon(pane),
+            None => icon(crate::test_support::terminal_pane("term_1")),
+        });
         let icons = [
             IconName::MessageSquare,
             IconName::SquareTerminal,

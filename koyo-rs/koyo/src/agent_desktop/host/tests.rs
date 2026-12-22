@@ -3,6 +3,8 @@
 
 use koyo_frame::Mismatch;
 
+use koyo_desk_wire::link::Recording;
+
 use super::*;
 use crate::blocking::in_test;
 
@@ -13,7 +15,7 @@ fn a_host_of_another_protocol_is_refused_before_it_runs() {
         protocol: PROTOCOL + 1,
         pid: 1,
         accessibility: true,
-        screen_recording: true,
+        screen_recording: Recording::Given,
     };
     write_frame(&mut host, &hello).unwrap();
     let surfaces = mach::Receiver::check_in("codes.koyo.desk-test").unwrap();
@@ -37,7 +39,7 @@ fn a_host_in_this_protocol_runs_with_the_grants_it_said_it_holds() {
         protocol: PROTOCOL,
         pid: 1,
         accessibility: true,
-        screen_recording: false,
+        screen_recording: Recording::Missing,
     };
     write_frame(&mut host, &hello).unwrap();
     let surfaces = mach::Receiver::check_in("codes.koyo.desk-test").unwrap();
@@ -45,7 +47,7 @@ fn a_host_in_this_protocol_runs_with_the_grants_it_said_it_holds() {
     let (_running, grants) = in_test(|may| linked(app, surfaces, sink, may)).unwrap();
     let expected = Grants {
         accessibility: true,
-        screen_recording: false,
+        screen_recording: Recording::Missing,
     };
     assert_eq!(grants, expected);
     let told = read_frame::<ToHost>(&mut host).unwrap();

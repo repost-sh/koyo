@@ -9,6 +9,7 @@ use koyo_gateway_control::DeviceId;
 
 use koyo_workspace_control::Head;
 
+use super::shape::KeptTerminal;
 use super::{Kept, KeptPane, KeptProject, KeptTree, KeptWorktree, SAVE_DELAY};
 use crate::blocking::in_test;
 use crate::model::{Edge, NewPane, SplitAxis, Win};
@@ -206,11 +207,9 @@ fn the_file_reads_back_what_was_written() {
         host: HostId::Member(member),
         path: app.to_owned(),
     };
-    let terminal = KeptTree::Pane(KeptPane::Terminal {
+    let terminal = KeptTree::Pane(KeptPane::Terminal(KeptTerminal {
         handle: koyo_term_control::Handle("term_01".into()),
-        name: "zsh".into(),
-        name_from: koyo_term_control::NameFrom::Made,
-    });
+    }));
     let chat = KeptTree::Pane(KeptPane::Chat {
         thread: koyo_agent::ids::ThreadId("0001".into()),
         title: "Plan".into(),

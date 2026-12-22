@@ -1,12 +1,12 @@
 //! A worktree's processes (`docs/cloud.md` 3.5): each run by the host's terminal daemon, as Koyo
-//! asks it, in a terminal of its own in the worktree, named after it, once `start` has run, as
+//! asks it, in a terminal of its own in the worktree that runs it, once `start` has run, as
 //! the container is made and each time it starts again, and once the terminal daemon is back
 //! after a restart, which ended them; and a start whose processes no terminal daemon is there to
 //! run failing, saying so, until it's tried again with one there.
 
 use std::collections::BTreeSet;
 
-use koyo_term_control::{ClientKind, Naming, OpenRequest, Place, Program, Selector};
+use koyo_term_control::{ClientKind, OpenRequest, Place, Program, Selector};
 
 use super::terminal_daemon::{Opens, TerminalDaemon};
 use super::*;
@@ -26,16 +26,15 @@ fn with_processes(test: &str) -> Server {
 }
 
 /// What Koyo asks the terminal daemon to open for the processes of the worktree whose checkout
-/// is `checkout`, as Koyo: each by its name, its command a line, run again where it ended.
+/// is `checkout`, as Koyo: each its process, by its name, its command a line.
 fn opens(checkout: &Path) -> [(ClientKind, OpenRequest); 2] {
     let open = |name: &str, command: &str| {
         let place = Place::worktree(Selector::Path(checkout.to_owned()));
-        let program = Program::Line(command.to_owned());
-        let request = OpenRequest {
-            respawn: true,
-            ..OpenRequest::new(place, Naming::Exactly(name.to_owned()), program)
+        let program = Program::Process {
+            process: name.to_owned(),
+            line: command.to_owned(),
         };
-        (ClientKind::Koyo, request)
+        (ClientKind::Koyo, OpenRequest::new(place, program))
     };
     [open("api", "pnpm api"), open("web", "pnpm dev")]
 }

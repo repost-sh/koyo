@@ -339,7 +339,7 @@ pub fn hold<M: Manager>(
     }
     let terminals = (running.into_iter())
         .map(|running| Terminal {
-            name: running.name,
+            title: running.title,
             folder: running.cwd.display().to_string(),
         })
         .collect();

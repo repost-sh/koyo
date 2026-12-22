@@ -1,4 +1,4 @@
-//! The view's link to its terminal: opened in the daemon if need be, attached with the size
+//! The view's link to its terminal: run again in the daemon if need be, attached with the size
 //! its first layout gives, its VT thread started and listened to, and the daemon told of
 //! each size the grid is laid out at on the view's stream, as it goes: a pane dragged resizes
 //! the program at every frame, as a terminal window does. A stream or a session lost leaves
@@ -14,10 +14,10 @@ use futures::StreamExt as _;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui_kit::{AppContext as _, Context};
 use koyo_term_control::{
-    AttachOptions, ClientError, Connection, ErrorCode, EventKind, Handle, OpenRequest, Size,
+    AttachOptions, ClientError, CloseAfterExit, Connection, ErrorCode, EventKind, Handle, Size,
     TerminalRecord, clamp_pin_cells,
 };
-use koyo_term_session::client::{Attachment, Notice, TermClient};
+use koyo_term_session::client::{Attachment, Notice};
 use koyo_term_session::vt::{Command, Update, Vt};
 
 use super::{Link, TerminalEvent, TerminalView};
@@ -44,11 +44,15 @@ impl<T> Default for Latest<T> {
 }
 
 impl TerminalView {
-    pub(super) fn open(client: Arc<TermClient>, request: OpenRequest, cx: &mut Context<Self>) {
+    /// Has the daemon run the terminal again by its handle, closed `close_after_exit` once it ends.
+    pub(super) fn respawn(&mut self, close_after_exit: CloseAfterExit, cx: &mut Context<Self>) {
+        self.link = Link::Opening;
+        let (client, handle) = (Arc::clone(&self.client), self.handle.clone());
         cx.spawn(async move |this, cx| {
             let opened = cx
                 .background_spawn(async move {
-                    (client.connection_now()).and_then(|connection| connection.open(&request))
+                    (client.connection_now())
+                        .and_then(|connection| connection.respawn(&handle, None, close_after_exit))
                 })
                 .await;
             this.update(cx, |this, cx| this.opened(opened, cx)).ok();
@@ -56,21 +60,14 @@ impl TerminalView {
         .detach();
     }
 
-    fn opened(
-        &mut self,
-        opened: Result<(TerminalRecord, bool), ClientError>,
-        cx: &mut Context<Self>,
-    ) {
+    fn opened(&mut self, opened: Result<TerminalRecord, ClientError>, cx: &mut Context<Self>) {
         let record = match opened {
-            Ok((record, _existed)) => record,
-            Err(error) => return self.unlinked(error, None, "open", cx),
+            Ok(record) => record,
+            Err(error) => return self.unlinked(error, None, "restart", cx),
         };
-        self.handle = Some(record.handle.clone());
-        self.request = None;
-        self.name.clone_from(&record.name);
+        self.respawn = None;
         self.exited = record.exit;
         self.link = Link::Waiting;
-        self.told_title = None;
         cx.emit(TerminalEvent::Opened(Box::new(record)));
         if let Some(grid) = self.fill.get() {
             self.attach(size_of(grid), None, cx);
@@ -82,7 +79,7 @@ impl TerminalView {
     /// terminal isn't pinned.
     pub(crate) fn grid_changed(&mut self, grid: Grid, cx: &mut Context<Self>) {
         let size = size_of(grid);
-        log::debug!("{}: laid out {}x{}", self.name, size.cols, size.rows);
+        log::debug!("{}: laid out {}x{}", self.handle, size.cols, size.rows);
         match self.link {
             Link::Waiting => self.attach(size, None, cx),
             Link::Attached { .. } => self.send(Command::Resize(size)),
@@ -110,16 +107,13 @@ impl TerminalView {
         what: &'static str,
         cx: &mut Context<Self>,
     ) {
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
         let pending = latest(self);
         pending.wanted = Some(value);
         if pending.sending {
             return;
         }
         pending.sending = true;
-        let client = Arc::clone(&self.client);
+        let (client, handle) = (Arc::clone(&self.client), self.handle.clone());
         cx.spawn(async move |this, cx| {
             loop {
                 let next = this.update(cx, |this, _| {
@@ -162,20 +156,16 @@ impl TerminalView {
     /// where its engine is. What the daemon says is heard from before the attach is asked, so a
     /// terminal refused as ended is followed from its answer on (`ended`).
     fn attach(&mut self, size: Size, vt: Option<Vt>, cx: &mut Context<Self>) {
-        let Some(handle) = self.handle.clone() else {
-            return;
-        };
         let since = vt.as_ref().and_then(Vt::offset);
         let lead = std::mem::take(&mut self.pending_lead);
-        let options = AttachOptions::control(Some(size), since).with_lead(lead);
+        let options = AttachOptions::new(Some(size), since).with_lead(lead);
+        let (client, handle) = (Arc::clone(&self.client), self.handle.clone());
         log::debug!(
-            "{}: attaching {handle} at {}x{} from {since:?} (lead={lead})",
-            self.name,
+            "{handle}: attaching at {}x{} from {since:?} (lead={lead})",
             size.cols,
             size.rows
         );
         self.link = Link::Attaching { vt };
-        let client = Arc::clone(&self.client);
         let heard = (handle.clone(), client.subscribe());
         cx.spawn(async move |this, cx| {
             let attached = cx
@@ -243,7 +233,7 @@ impl TerminalView {
     ) -> std::io::Result<Vt> {
         let (updates, mut received) = futures::channel::mpsc::unbounded();
         let vt = Vt::start(
-            &self.name,
+            self.handle.as_str(),
             attachment.typist,
             attachment.stream,
             self.colors(),
@@ -265,7 +255,7 @@ impl TerminalView {
     /// The daemon couldn't do what was asked, `what`: the view waits offline, with `vt` if it
     /// was attached before, for the daemon to be reachable; or says what's wrong.
     fn unlinked(&mut self, error: ClientError, vt: Option<Vt>, what: &str, cx: &mut Context<Self>) {
-        log::warn!("couldn't {what} the terminal {}: {error}", self.name);
+        log::warn!("couldn't {what} the terminal {}: {error}", self.handle);
         match error {
             ClientError::Offline(_) => return self.offline(vt, cx),
             ClientError::Behind(behind) => {
@@ -305,17 +295,17 @@ impl TerminalView {
         }));
     }
 
-    /// A session was opened: an offline view attaches again from where it was, or opens its
-    /// terminal again when it never had it.
+    /// A session was opened: an offline view attaches again from where it was, or runs its
+    /// terminal again when it hadn't yet.
     fn reachable(&mut self, cx: &mut Context<Self>) {
         let Link::Offline { vt } = std::mem::replace(&mut self.link, Link::Waiting) else {
             return;
         };
         self.waiting = None;
-        match (&self.handle, self.fill.get()) {
-            (Some(_), Some(grid)) => self.attach(size_of(grid), vt, cx),
-            (Some(_), None) => {}
-            (None, _) => self.link_again(cx),
+        if self.respawn.is_some() {
+            self.link_again(cx);
+        } else if let Some(grid) = self.fill.get() {
+            self.attach(size_of(grid), vt, cx);
         }
         cx.notify();
     }
@@ -398,30 +388,18 @@ impl TerminalView {
         }
     }
 
+    /// Links the view to its terminal from the start: has the daemon run it again, while it's yet
+    /// to; else attaches to it, from a snapshot, once its first layout gives the size.
     fn link_again(&mut self, cx: &mut Context<Self>) {
-        match (&self.handle, self.request.clone()) {
-            (Some(_), _) => {
-                self.link = Link::Waiting;
-                if let Some(grid) = self.fill.get() {
-                    self.attach(size_of(grid), None, cx);
-                }
+        if let Some(close_after_exit) = self.respawn {
+            self.respawn(close_after_exit, cx);
+        } else {
+            self.link = Link::Waiting;
+            if let Some(grid) = self.fill.get() {
+                self.attach(size_of(grid), None, cx);
             }
-            (None, Some(request)) => {
-                self.link = Link::Opening;
-                Self::open(Arc::clone(&self.client), *request, cx);
-            }
-            (None, None) => self.link = Link::Failed("There's no terminal to open again.".into()),
         }
         cx.notify();
-    }
-
-    /// Says the terminal's title, from a frame or the daemon's word, when it isn't the one said
-    /// last: a program out of sight that sets its title over and over wakes nothing.
-    fn retitle(&mut self, title: &str, cx: &mut Context<Self>) {
-        if self.told_title.as_deref() != Some(title) {
-            self.told_title = Some(title.to_owned());
-            cx.emit(TerminalEvent::Title(title.to_owned()));
-        }
     }
 
     /// Claims the terminal's size and theme lead for this view: immediately once attached, or as
@@ -436,13 +414,12 @@ impl TerminalView {
     }
 
     pub(super) fn on_update(&mut self, update: Update, cx: &mut Context<Self>) {
-        log::trace!("{}: {update:?}", self.name);
+        log::trace!("{}: {update:?}", self.handle);
         match update {
             Update::Frame => {
                 if let Link::Attached { vt, .. } = &self.link
                     && let Some(frame) = vt.take_frame()
                 {
-                    self.retitle(&frame.title, cx);
                     self.frame = Some(frame);
                     self.frame_under_pointer(cx);
                     cx.notify();
@@ -459,9 +436,7 @@ impl TerminalView {
                     cx.notify();
                 }
                 EventKind::Closed => cx.emit(TerminalEvent::Closed),
-                EventKind::Bell => cx.emit(TerminalEvent::Bell),
-                EventKind::Title { title } => self.retitle(&title, cx),
-                EventKind::Size { size, pinned, .. } => self.sized(size, pinned, cx),
+                EventKind::Size { size, pinned } => self.sized(size, pinned, cx),
                 _ => {}
             },
             Update::Lagging => {}

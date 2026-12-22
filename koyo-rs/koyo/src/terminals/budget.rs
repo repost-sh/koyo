@@ -25,11 +25,11 @@ pub(crate) fn terminal_shown(
     cx: &mut TestAppContext,
 ) -> Entity<TerminalView> {
     no_daemon(shell, cx);
-    let record = terminal_record("zsh", root.to_str().unwrap(), Status::Idle, "prompt");
-    let id = super::stop::tests::tab(shell, &record, cx);
+    let record = terminal_record("zsh", root.to_str().unwrap(), Status::Prompt, "");
+    let terminal = super::stop::tests::tab(shell, &record, cx);
     draw(window, cx);
     shell.read_with(cx, |shell, cx| {
-        shell.shared.read(cx).terminals.view(id).unwrap()
+        shell.shared.read(cx).terminals.view(&terminal).unwrap()
     })
 }
 
@@ -97,7 +97,7 @@ fn a_terminals_status_renders_the_shell_only_while_the_shell_shows_it(cx: &mut T
         views: 1,
         frames: 1,
     };
-    let built = built_after(window, cx, told(Status::Idle));
+    let built = built_after(window, cx, told(Status::Prompt));
     ratchet(built, shown, "a shown terminal's status");
 
     select(&shell, &other, cx);

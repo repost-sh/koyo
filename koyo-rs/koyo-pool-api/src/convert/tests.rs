@@ -240,7 +240,7 @@ fn an_update_s_steps_and_ends_read_back_as_written() {
     }
     let held = Outcome::Held {
         terminals: vec![Terminal {
-            name: "server".into(),
+            title: "server".into(),
             folder: "/work/web".into(),
         }],
         chats: vec!["Fix the login".into()],
@@ -355,4 +355,13 @@ fn what_a_gateway_says_of_itself_reads_back_as_written() {
         secret: "48219937".parse().unwrap(),
         lifetime: std::time::Duration::from_secs(300),
     });
+}
+
+/// A terminal a host of a build before says is in the way of an update, by its name, field 1 as
+/// its wire said it then, reads as what it's called.
+#[test]
+fn a_terminal_an_older_host_names_reads_as_what_its_called() {
+    let said_before = b"\x0a\x08pnpm dev\x12\x02/w";
+    let read = Terminal::from(pb::Terminal::decode(said_before.as_slice()).unwrap());
+    assert_eq!((read.title.as_str(), read.folder.as_str()), ("pnpm dev", "/w"));
 }

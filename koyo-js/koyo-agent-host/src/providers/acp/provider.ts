@@ -318,7 +318,6 @@ export class AcpProvider implements Provider, ChatView {
           program: bin.executable,
           adds: cli.adds(files),
           arguments: cli.own(this.#config),
-          marksTitle: false,
           takesChoices: true,
         };
         const done = await cli.isSetUp(bin);

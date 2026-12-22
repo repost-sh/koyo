@@ -59,7 +59,7 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
     let person = connect(&dir, ClientKind::App);
     let codex = connect(&dir, ClientKind::Relay);
     let claude = connect(&dir, ClientKind::Relay);
-    let (terminal, _) = person.open("shared", &cwd, &ECHOER, false);
+    let terminal = person.open(&cwd, &ECHOER);
     let handle = terminal.handle;
     let shown = person.attach_ready(&handle);
     let at_codex = codex.attach(&handle, None);
@@ -67,37 +67,20 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
 
     let early = paste_refused(&at_codex, "early\n");
     assert_eq!(early.code, ErrorCode::ControlRequired);
-    codex.claim(&handle, false).unwrap();
+    codex.claim(&handle).unwrap();
     at_codex.typist.paste("from codex\n").unwrap();
     shown.output_until("got:from codex");
 
-    let plain = claude.claim(&handle, false).unwrap_err();
-    assert_eq!(plain.code, ErrorCode::ControlRequired);
-    assert_eq!(holder_kind(&plain), ActorKind::Agent);
-    claude.claim(&handle, true).unwrap();
-    let taken = codex.event_until(&handle, |kind| {
-        matches!(
-            kind,
-            EventKind::Control {
-                change: ControlChange::Taken { .. },
-                ..
-            }
-        )
-    });
-    let EventKind::Control {
-        change: ControlChange::Taken { reason, .. },
-        ..
-    } = taken
-    else {
-        panic!("{taken:?}")
-    };
-    assert_eq!(reason.as_deref(), Some("rerunning tests"));
-    let lost = paste_refused(&at_codex, "still me\n");
-    assert_eq!(lost.code, ErrorCode::ControlTakenBy);
+    let claimed = claude.claim(&handle).unwrap_err();
+    let pasted = paste_refused(&at_claude, "mine too\n");
+    for refused in [claimed, pasted] {
+        assert_eq!(refused.code, ErrorCode::ControlRequired);
+        assert_eq!(holder_kind(&refused), ActorKind::Agent);
+    }
     shown.typist.input(b"\x1b[I").unwrap();
     shown.output_until("^[[I");
-    at_claude.typist.paste("\u{15}from claude\n").unwrap();
-    shown.output_until("got:from claude");
+    at_codex.typist.paste("\u{15}from codex again\n").unwrap();
+    shown.output_until("got:from codex again");
     assert!(matches!(
         person.holder(&handle),
         Some(Controller::Agent { .. })
@@ -114,9 +97,9 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
         Some(Controller::Agent { .. })
     ));
 
-    let control = person.claim(&handle, false).unwrap();
+    let control = person.claim(&handle).unwrap();
     assert!(matches!(control.holder, Some(Controller::Human { .. })));
-    claude.event_until(&handle, |kind| {
+    codex.event_until(&handle, |kind| {
         matches!(
             kind,
             EventKind::Control {
@@ -129,7 +112,7 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
     shown.output_until("got:mine");
     for error in [
         paste_refused(&at_claude, "mine again\n"),
-        claude.claim(&handle, true).unwrap_err(),
+        claude.claim(&handle).unwrap_err(),
     ] {
         assert_eq!(error.code, ErrorCode::PersonHasControl);
         assert_eq!(holder_kind(&error), ActorKind::Human);
@@ -137,7 +120,7 @@ fn agents_hold_by_lease_and_a_person_takes_control_until_giving_back() {
 
     let given = person.connection.release(&handle);
     assert!(matches!(given, Ok(control) if control.holder.is_none()));
-    codex.claim(&handle, false).unwrap();
+    codex.claim(&handle).unwrap();
     at_codex.typist.paste("back\n").unwrap();
     shown.output_until("got:back");
 
@@ -163,18 +146,18 @@ fn typing_in_a_free_terminal_takes_nothing_but_take_control_does() {
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let person = connect(&dir, ClientKind::App);
     let agent = connect(&dir, ClientKind::Relay);
-    let (terminal, _) = person.open("free", &cwd, &ECHOER, false);
+    let terminal = person.open(&cwd, &ECHOER);
     let handle = terminal.handle;
     let shown = person.attach_ready(&handle);
     shown.typist.input(b"hello\r").unwrap();
     shown.output_until("got:hello");
     assert_eq!(person.holder(&handle), None);
 
-    agent.claim(&handle, false).unwrap();
-    let control = person.claim(&handle, false).unwrap();
+    agent.claim(&handle).unwrap();
+    let control = person.claim(&handle).unwrap();
     assert!(matches!(control.holder, Some(Controller::Human { .. })));
     assert_eq!(
-        agent.claim(&handle, true).unwrap_err().code,
+        agent.claim(&handle).unwrap_err().code,
         ErrorCode::PersonHasControl
     );
 }
@@ -186,6 +169,6 @@ fn a_terminal_koyo_opens_is_koyo_s() {
     let _stop = StopOnDrop(dir.clone());
     let cwd = dir.root().parent().unwrap().to_path_buf();
     let koyo = connect(&dir, ClientKind::Koyo);
-    let (terminal, _) = koyo.open("web", &cwd, &ECHOER, false);
+    let terminal = koyo.open(&cwd, &ECHOER);
     assert_eq!(terminal.created_by, Actor::system());
 }

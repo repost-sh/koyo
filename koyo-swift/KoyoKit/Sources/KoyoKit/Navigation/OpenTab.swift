@@ -49,8 +49,8 @@ enum OpenTab {
         }
     }
 
-    /// Brings a terminal's keyboard back as its screen shows; a chat's composer waits for a touch
-    /// while any sibling terminal pane restores its keyboard.
+    /// Brings the keyboard back as its screen shows, to the pane the person is on, a terminal or
+    /// a chat, if it was up as the screen left.
     func bringBack() {
         switch self {
         case .terminal(let tab): tab.input.bringBack()

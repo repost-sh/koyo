@@ -2,24 +2,27 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// The pool's sessions by repository (`Directory`), as a list (`HomeList`): a page for each space
-/// of a Mac's sidebar, swiped between, each repository of the space in the Mac's order, its
-/// worktrees with chats or terminals open on every host, each worktree's name beside its host's
-/// badge, and a card of its sessions; a tap on a repository's or a worktree's name folds what's
-/// under it away. A session opens from its row on its own screen (`SessionScreen`), pushed on the
+/// The home as the core makes it, narrowed by its filter (`Directory`), as a
+/// list (`HomeList`): a page for each space of a Mac's sidebar, swiped between, each repository of
+/// the space in the Mac's order, its worktrees with chats or terminals open on every host, each
+/// worktree's name beside its host's badge, and a card of its sessions; a tap on a repository's or
+/// a worktree's name folds what's under it away. A session opens from its row on its own screen (`SessionScreen`), pushed on the
 /// navigation stack over the list, which iOS's navigation bar heads, its back button and a swipe
 /// from the edge going back to the list; the list has no bar. Floating at the bottom of the list,
-/// the bar (`HomeBar`): Settings on the left; search and the filter, which keeps a kind of session
-/// and the host shown, on the right. Every connected host's projects, chats and terminals, and
-/// each Mac's spaces, are followed while the app is in front, asked for again as a host's state
-/// changes and as the app comes back; a host that can't be reached keeps what it listed last, its
-/// repositories saying how it stands. The layout of each worktree with sessions open is followed
-/// from the Mac where its project lives (`LayoutFollowing`). What's drawn moves on its own only
-/// while the app is in front.
+/// the bar (`HomeBar`): Settings on the left, the accounts on the right. The filter, which keeps a
+/// kind of session and the host shown, stands beside a page's name (`HomeFilter`). What the home
+/// is made of on every connected host, its projects, chats, terminals and a Mac's spaces, is
+/// followed while the app is in front, asked for again of every host as the app comes back and of
+/// a host as it connects, and the core hands the home on whole once it all answered; until it
+/// comes again, the home it handed last is drawn. A host that can't
+/// be reached keeps what it listed last, its repositories saying how it stands. What's drawn moves
+/// on its own only while the app is in front.
 struct HomeView: View {
     let phone: Phone
     @State private var navigator: Navigator
     @State private var failures: [DeviceKey: PhoneFailure] = [:]
+    /// The connected hosts followed since the app came to the front; none while it isn't there.
+    @State private var followed: Set<DeviceKey> = []
     /// Why a deleted worktree's branch stayed, when it was to go and couldn't, until it's read.
     @State private var branchKept: String?
     /// The status bar's bottom, the window's width and the room it keeps clear at its bottom.
@@ -39,9 +42,9 @@ struct HomeView: View {
         navigation
             .background { windowMetrics }
             .environment(\.liveAnimations, scenePhase == .active)
-            .onChange(of: phone.projects) { _, projects in
+            .onChange(of: phone.worktrees) { _, worktrees in
                 Task {
-                    if let opened = await navigator.listed(projects) {
+                    if let opened = await navigator.listed(worktrees) {
                         failures[opened.host] = opened.failure
                     }
                 }
@@ -67,9 +70,11 @@ struct HomeView: View {
             .joinSheet(isPresented: $navigator.joining)
             .environment(navigator)
             .task(id: following) {
-                guard following.phase == .active, !following.connected.isEmpty else { return }
+                let connected = following.phase == .active ? following.connected : []
+                let new = connected.subtracting(followed)
+                followed = connected
                 await withTaskGroup(of: (DeviceKey, PhoneFailure?).self) { group in
-                    for host in following.connected {
+                    for host in new {
                         group.addTask { (host, await follow(host)) }
                     }
                     for await (host, failed) in group {
@@ -94,16 +99,19 @@ struct HomeView: View {
                     MarkdownCache.shared.prewarm(texts)
                 }
             }
-            .followingLayouts(of: phone)
             .sheet(isPresented: $navigator.settings) {
                 SettingsView()
             }
             .themed(phone.theme(near: navigator.host))
     }
 
+    /// The list and the sessions pushed over it; and, over whichever shows, the question a close
+    /// of a Mac's pane or tab refused for the chats at work it stops asks, from a session's menu
+    /// or a tab's row.
     private var navigation: some View {
-        NavigationStack(path: $navigator.stack) {
-            HomeList(status: status, failures: worded) { host, failed in
+        @Bindable var panes = navigator.panes
+        return NavigationStack(path: $navigator.stack) {
+            HomeList(status: status, screenWidth: screenWidth, failures: worded) { host, failed in
                 failures[host] = failed
             }
             .navigationDestination(for: Route.self) { route in
@@ -115,6 +123,25 @@ struct HomeView: View {
                 )
             }
         }
+        .closeConfirmation(
+            about: $panes.closing,
+            asked: { closing in
+                switch closing.loses {
+                case .terminals(let ending): Words.closeTerminals(ending)
+                case .chats(let chats): Words.closeChatsAtWork(chats)
+                }
+            },
+            close: { closing in
+                Task {
+                    await panes.close(
+                        closing.pane,
+                        of: closing.tab,
+                        whole: closing.whole,
+                        agreed: closing.loses
+                    )
+                }
+            }
+        )
     }
 
     private var windowMetrics: some View {
@@ -149,29 +176,24 @@ struct HomeView: View {
         return Set(devices.lazy.filter { $0.address != nil && $0.state == .connected }.map(\.key))
     }
 
-    /// Follows `host`'s projects, chats and terminals concurrently so one unavailable service never
-    /// blocks the others, and a Mac's spaces and theme, which stand behind while its app can't be
-    /// reached.
-    /// The first failure of the three, if any failed.
+    /// Follows what the home is made of on `host`, which the core follows part by part so one
+    /// unavailable service never blocks the others, and a Mac's theme, settings and accounts,
+    /// which stand behind while its app can't be reached. The home's failure, if it failed.
     private func follow(_ host: DeviceKey) async -> PhoneFailure? {
-        async let projects = phone.followProjects(on: host)
-        async let threads = phone.watchThreads(on: host)
-        async let terminals = phone.followTerminals(on: host)
-        async let spaces: Void = followSpaces(of: host)
-        let (projectsFailure, threadsFailure, terminalsFailure, _) = await (
-            projects, threads, terminals, spaces
-        )
-        return projectsFailure ?? threadsFailure ?? terminalsFailure
+        async let home = phone.followHome(on: host)
+        async let mac: Void = followMac(host)
+        let (failure, _) = await (home, mac)
+        return failure
     }
 
-    /// Follows the spaces of `host`, its colour theme and its settings, the themes it picked
-    /// among them, when it's a Mac.
-    private func followSpaces(of host: DeviceKey) async {
+    /// Follows the colour theme of `host`, its settings, the themes it picked among them, and its
+    /// accounts, when it's a Mac.
+    private func followMac(_ host: DeviceKey) async {
         guard phone.device(host)?.system == .macOS else { return }
-        async let sidebar = phone.followSidebar(on: host)
         async let look = phone.followLook(on: host)
         async let settings = phone.followSettings(on: host)
-        _ = await (sidebar, look, settings)
+        async let accounts = phone.followAccounts(on: host)
+        _ = await (look, settings, accounts)
     }
 
     /// Open chats in top-to-bottom visual order as shown in the Home directory so the chats right
@@ -184,20 +206,19 @@ struct HomeView: View {
         }
     }
 
-    /// Open chat recency stamps across `hosts`, triggering background preloading when the thread
-    /// list arrives or an open chat changes on a host.
+    /// Open chat recency stamps across `hosts`, triggering background preloading when the home
+    /// lists a chat or an open chat changes on a host.
     private func preloadStamps(on hosts: Set<DeviceKey>) -> [ChatKey: String] {
         var stamps: [ChatKey: String] = [:]
-        for host in hosts {
-            for thread in phone.threads[host] ?? [] where thread.tabOpen {
+        for (host, threads) in phone.sessions.openChats where hosts.contains(host) {
+            for thread in threads {
                 stamps[ChatKey(host: host, thread: thread.id)] = thread.updatedAt ?? ""
             }
         }
         return stamps
     }
 
-    /// What the hosts' lists are followed again for: the set of connected hosts changing, or the
-    /// app coming back.
+    /// What more hosts' lists are followed for: a host connecting, or the app coming back.
     private struct Following: Equatable {
         let connected: Set<DeviceKey>
         let phase: ScenePhase

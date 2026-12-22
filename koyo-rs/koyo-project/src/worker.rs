@@ -40,6 +40,7 @@ pub(crate) fn run(shared: Arc<Shared>, options: &Options) {
     let watching = watch(&shared, places);
     let mut worker = Worker::new(shared, options);
     watching.before_scan();
+    worker.shared.set_watched();
     worker.first_scan();
     while let Some(batch) = worker.shared.next_batch(WINDOW, LONGEST) {
         worker.take_up(batch);

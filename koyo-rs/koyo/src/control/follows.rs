@@ -1,5 +1,6 @@
 //! What a session follows: a read of the window or the settings ([`Followed`]), the window's
-//! status, the projects, a worktree's tabs or every one's, the settings, how terminals look.
+//! status, the projects, a worktree's tabs or every one's, the settings, how terminals look, the
+//! accounts the person picks among (`accounts`).
 //! What a follow asks is resolved once, as it starts, and the followers who ask the same share
 //! one feed: it's read as its first follower starts, then again once a change marked it, every
 //! [`BATCH`]; each state that differs from the last is put in every follower's slot, where only
@@ -15,7 +16,7 @@ use koyo_app_api::ops::project::{ProjectList, ProjectListOutput};
 use koyo_app_api::ops::settings::{SettingsGet, SettingsValues};
 use koyo_app_api::ops::shared::NoInput;
 use koyo_app_api::ops::tab::{TabList, TabListInput, TabListOutput};
-use koyo_app_api::rpc::Follow;
+use koyo_app_api::rpc::{Follow as _, FollowAccounts};
 use koyo_app_api::{ControlError, Look, Scope};
 use koyo_proto::app::v1 as pb;
 use koyo_rpc::call::Invalid;
@@ -96,9 +97,12 @@ pub(crate) struct Hub {
     tabs: Feeds<TabList>,
     settings: Feeds<SettingsGet>,
     look: Feeds<Theme>,
+    pub accounts: Feeds<FollowAccounts>,
     flushing: bool,
     /// Marks what the window's shell feeds as it changes.
     pub shell_observer: Option<Subscription>,
+    /// Marks the accounts as one changes, from the first follow of them on.
+    pub accounts_observer: Option<Subscription>,
 }
 
 impl Hub {
@@ -113,6 +117,7 @@ impl Hub {
             + of::<TabList>(self)
             + of::<SettingsGet>(self)
             + of::<Theme>(self)
+            + of::<FollowAccounts>(self)
     }
 }
 
@@ -124,6 +129,7 @@ macro_rules! each_followed {
         $then::<TabList>($($arg),*);
         $then::<SettingsGet>($($arg),*);
         $then::<Theme>($($arg),*);
+        $then::<FollowAccounts>($($arg),*);
     };
 }
 
@@ -235,7 +241,7 @@ pub(crate) fn follow_settings(cx: &mut App) -> Subscription {
 }
 
 /// What `F` reads may have changed: its feeds are read again shortly, if anyone follows them.
-fn mark<F: Followed>(cx: &mut App) {
+pub(super) fn mark<F: Followed>(cx: &mut App) {
     if !cx.has_global::<Control>() {
         return;
     }

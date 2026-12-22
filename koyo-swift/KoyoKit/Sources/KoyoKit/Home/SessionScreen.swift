@@ -29,7 +29,7 @@ struct SessionScreen: View {
 
     var body: some View {
         let tab = navigator.existingStackTab(for: route) ?? heldTab
-        let worktree = worktree(for: route)
+        let worktree = phone.worktrees.worktree(of: route.session)
         let insets = EdgeInsets(
             top: status + Metrics.Header.height,
             leading: 0,
@@ -71,12 +71,7 @@ struct SessionScreen: View {
                 }
             )
         }
-        .confirmation(
-            about: $closing,
-            asked: \.askBeforeClosing,
-            answer: Words.close,
-            answerID: "confirm-close"
-        ) { session in
+        .closeConfirmation(about: $closing, asked: \.askBeforeClosing) { session in
             if let tab { closeNow(session, tab: tab) }
         }
         .onAppear {
@@ -103,23 +98,6 @@ struct SessionScreen: View {
         }
     }
 
-    private func worktree(for route: Route) -> Worktree? {
-        switch route {
-        case .chat(let host, let chat):
-            guard let cwd = phone.threads[host]?.first(where: { $0.id == chat.id })?.cwd else {
-                return nil
-            }
-            return phone.projects.lazy
-                .flatMap(\.worktrees)
-                .first { $0.host == host && $0.holds(cwd) }
-        case .terminal(let host, let record):
-            guard let path = record.worktree?.path else { return nil }
-            return phone.projects.lazy
-                .flatMap(\.worktrees)
-                .first { $0.host == host && $0.path == path }
-        }
-    }
-
     private func make(_ kind: SessionKind, in worktree: Worktree) {
         Task { failure = await navigator.make(kind, in: worktree) }
     }
@@ -143,16 +121,16 @@ struct SessionScreen: View {
     }
 }
 
-/// The header of a session's screen, `width` wide, kept apart so building the pool's directory
-/// stays out of `SessionScreen.body` and the keyboard's frames don't build it again: iOS's back
-/// button to the list, then the tab's badge, stacked for a tab of a Mac's layout with several
-/// panes, and title, and under them its worktree, which lists the worktrees with sessions open, a
-/// worktree picked opening its first session in place of this one. Its menu makes a terminal or a
+/// The header of a session's screen, `width` wide, kept apart so the keyboard's frames don't draw it
+/// again: iOS's back button to the list, then the tab's badge, stacked for a tab of a Mac's layout
+/// with several panes, and title, and under them its worktree, which lists the worktrees with
+/// sessions open, a worktree picked opening its first session in place of this one. It reads its
+/// session and its worktree alone, the worktrees with sessions open only while they're listed. Its menu makes a terminal or a
 /// chat in the tab's worktree, stops a chat's turn while one works (`stop`), closes it, and opens
 /// Settings; for a session a tab of a Mac's layout shows, it splits and closes the pane shown and
 /// moves and closes the tab too (`PaneMenu`), and closing the session is called so. On the tab's
 /// info, which is always there, nothing is offered to close, and it names the chat the info is
-/// about. While the pool lists the session in no worktree, there's none.
+/// about. While the home lists the session in no worktree, there's none.
 private struct SessionScreenToolbar: ToolbarContent {
     let route: Route
     /// Stops the tab's chat's turn; nil while none works.
@@ -164,37 +142,35 @@ private struct SessionScreenToolbar: ToolbarContent {
     @Environment(Navigator.self) private var navigator
 
     var body: some ToolbarContent {
-        let directory = Directory(
-            phone,
-            host: navigator.host,
-            shown: navigator.shown,
-            open: route.session
-        )
-        if let found = directory.place(of: route.session) {
-            let tab = navigator.panes.tab(showing: found.session.id, in: found.place.worktree)
+        if let session = Session.open(route.session, on: phone),
+            let worktree = phone.worktrees.worktree(of: session.id)
+        {
+            let tab = navigator.panes.tab(showing: session.id, in: worktree)
             let shownSession =
                 navigator.panes.headed(in: tab).flatMap { Session.open($0, on: phone) }
-                ?? found.session
+                ?? session
             let closes = navigator.panes.shown.page(of: tab) != .info
             SessionToolbar(width: width) {
                 SessionHeader(
                     session: shownSession,
                     stacked: tab.panes.count > 1,
-                    repos: directory.withSessions,
-                    place: found.place
+                    worktree: worktree,
+                    open: route.session
                 ) { chosen in
                     navigator.open(firstOf: chosen)
                 }
             } actions: {
                 if let mac = tab.mac {
-                    PaneMenu(tab: tab, mac: mac, worktree: found.place.worktree)
+                    PaneMenu(tab: tab, mac: mac, worktree: worktree) {
+                        closeTab(shownSession)
+                    }
                 }
                 Section {
                     Button(Words.newTab, systemImage: "plus") {
-                        make(.terminal, found.place.worktree)
+                        make(.terminal, worktree)
                     }
                     Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
-                        make(.chat, found.place.worktree)
+                        make(.chat, worktree)
                     }
                 }
                 Section {

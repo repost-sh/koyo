@@ -40,13 +40,12 @@ const PLUGIN = "koyo";
 /** What `agy` calls the plugin's MCP server: the plugin's name, then the server's. */
 const SERVER = `${PLUGIN}_${PLUGIN}`;
 /**
- * Which of `agy`'s MCP servers is the chat's Koyo. The person may have Koyo's server in
- * their own `agy` configuration too, called koyo, which reaches Koyo as a client from outside
- * and not as the chat's agent: without this, the instructions' "koyo MCP server" is that one.
+ * Which of `agy`'s MCP servers is the chat's Koyo. The person may have set Koyo up in their own
+ * `agy` too, as `koyo`, which reaches Koyo as a client from outside, and `agy` has no way to
+ * leave it out of one session.
  */
-const WHICH_SERVER = `In this chat, Koyo's MCP server is the one listed as ${SERVER}, from Koyo's `
-  + `plugin. Where what follows names a tool mcp__koyo__<tool>, call <tool> on ${SERVER}, and `
-  + "on no other server, one named koyo included.";
+const WHICH_SERVER = `This chat's koyo MCP server is the one listed as ${SERVER}. Call Koyo's `
+  + "tools on it, never on one named plain koyo, which is the person's own.";
 /** The hook `agy` runs as a conversation starts, which the plugin has report to the host. */
 const SESSION_START = "SessionStart";
 /** The hook `agy` runs before a tool, which the plugin has ask the host about Koyo's own. */

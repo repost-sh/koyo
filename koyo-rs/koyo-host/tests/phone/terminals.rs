@@ -4,8 +4,9 @@
 //! to the bottom; a tap on a program that tracks the mouse told to it as a click at its cell; a
 //! second phone attached to it shows it at the first one's size, flagged as led elsewhere, on the
 //! terminal's own ground from its first screen, until it types; watched, as a card shows it, it
-//! streams at the size another device leads and takes no keys, until attached in control, and
-//! gives control back once let go; and closed on one phone, it's let go on the other.
+//! streams at the size another device leads and takes no keys, until its page takes it, on the
+//! one stream it was attached on, and gives the size back once let go; and closed on one phone,
+//! it's let go on the other.
 
 use std::cell::Cell;
 
@@ -155,6 +156,15 @@ fn a_phone_types_into_a_hosts_terminal_reads_it_and_leads_its_size_once_it_types
     );
 }
 
+/// How many views `host`'s terminal daemon attached `terminal` in, as it logs each.
+fn attaches(host: &Host, terminal: &Handle) -> usize {
+    let log = std::fs::read_to_string(host.terminals_log()).unwrap();
+    let attached = format!("{terminal}: client ");
+    (log.lines())
+        .filter(|line| line.contains(&attached) && line.contains(" attached on lane "))
+        .count()
+}
+
 #[test]
 fn a_watched_terminal_streams_without_sizing_it_until_taken_in_control_and_given_back() {
     let alpha = started("alpha");
@@ -171,6 +181,7 @@ fn a_watched_terminal_streams_without_sizing_it_until_taken_in_control_and_given
         shows(screen, "watched-42")
     });
     assert_eq!((seen.cols, seen.rows, led_elsewhere(&seen)), (80, 24, true));
+    let views = attaches(&alpha, &terminal);
     let refused = watcher.phone().request(Request::Terminal {
         host,
         terminal: terminal.clone(),
@@ -193,6 +204,7 @@ fn a_watched_terminal_streams_without_sizing_it_until_taken_in_control_and_given
     watcher.screen(&terminal, "the watcher in control, leading", |screen| {
         (screen.cols, screen.rows) == (100, 30) && !led_elsewhere(screen)
     });
+    assert_eq!(attaches(&alpha, &terminal), views, "taken on the stream it was watched on");
 
     watcher.act(host, &terminal, Act::Detach);
     watcher.screen(&terminal, "control let go, still watched at its kept size", |screen| {
@@ -209,6 +221,7 @@ fn a_watched_terminal_streams_without_sizing_it_until_taken_in_control_and_given
     watcher.screen(&terminal, "what's typed elsewhere once given back", |screen| {
         shows(screen, "still-42")
     });
+    assert_eq!(attaches(&alpha, &terminal), views, "let go, still on that stream");
 
     watcher.act(host, &terminal, Act::Unwatch);
     let unwatched = watcher.phone().request(Request::Terminal {

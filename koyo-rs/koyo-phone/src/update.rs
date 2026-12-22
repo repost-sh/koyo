@@ -1,8 +1,8 @@
-//! What the phone hands the app as it changes: its state (`state`), the pool's projects and a
-//! host's lists followed, an open thread as it is now and the text that streams into it, an
-//! attached terminal's screen, and what's followed of the pool's Macs: a worktree's layout, a
-//! Mac's branch prefix, its look and its spaces; and what's followed of a worktree's checkout. Plain data that
-//! serializes, so it crosses a C boundary as JSON, a screen as its packed bytes.
+//! What the phone hands the app as it changes: its state (`state`), the home as one tree
+//! (`home`), an open thread as it is now and the text that streams into it, an attached
+//! terminal's screen, and what's followed of the pool's Macs: a worktree's layout, a Mac's branch
+//! prefix and its look; and what's followed of a worktree's checkout. Plain data that serializes,
+//! so it crosses a C boundary as JSON, a screen as its packed bytes.
 
 use std::collections::HashMap;
 
@@ -17,6 +17,7 @@ use koyo_chat_api::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_chat_api::words::{held_queue, work_line};
 use koyo_chat_api::work::Work;
 use koyo_app_api::Look;
+use koyo_app_api::accounts::PickableAccount;
 use koyo_themes::{Colors, Theme, Ui};
 use koyo_pool_api::DeviceId;
 use koyo_term_api::{Handle, TerminalSummary};
@@ -24,31 +25,20 @@ use koyo_workspace_api::{Prefix, WorktreeId};
 use serde::{Deserialize, Serialize};
 
 use crate::checkouts::Checkout;
+use crate::home::Home;
 use crate::info::Info;
-use crate::macs::Layout;
-use crate::projects::Project;
+use crate::layouts::Layout;
 use crate::said::{Words, said};
-use crate::spaces::Sidebar;
 use crate::state::State;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Update {
     State(State),
-    /// The pool's projects as one list (`projects`), as they are now: a host followed since
-    /// `Request::Projects` listed its projects or a project's worktrees, one added, removed or
-    /// changed there by any device, or the host was removed.
-    Projects(Vec<Project>),
-    /// `host`'s threads, watched since `Request::Threads`, as they are now.
-    Threads {
-        host: DeviceId,
-        threads: Vec<ListedThread>,
-    },
-    /// `host`'s terminals, followed since `Request::Terminals`, as they are now.
-    Terminals {
-        host: DeviceId,
-        terminals: Vec<ListedTerminal>,
-    },
+    /// The home as it is now (`home`), once it took something of every host of the pool: what
+    /// each answered last of each part, kept until it answers again, or what the phone's folder
+    /// kept of it; then again each time it's other than the one before.
+    Home(Box<Home>),
     /// A thread open on `host` (`Request::OpenThread`), as it is now: as it opens, and again
     /// each time anything of it but the text streaming into an item changes, or the verbosity
     /// does.
@@ -85,9 +75,12 @@ pub enum Update {
         terminal: Handle,
         packed: Vec<u8>,
     },
-    /// The layout of the worktree `worktree` current on `host`, followed since
-    /// `Request::Layout`, as it is now: the Mac's tabs, or none while it has none (no Mac holds
-    /// its project, or that Mac's app can't be reached), when its sessions stand alone.
+    /// The layout of the worktree `worktree` current on `host`, handed on unasked for each
+    /// worktree of the home, from the answers the home is made of, before the home that lists it,
+    /// and again each time it changes (`layouts`): the tabs of the app of the Mac where its
+    /// project lives, as it listed them last, none where it lists none; or none, when its
+    /// sessions stand alone: no Mac holds its project, or that Mac's app never answered. Nothing
+    /// is handed on before the home is.
     Layout {
         host: DeviceId,
         worktree: WorktreeId,
@@ -110,14 +103,15 @@ pub enum Update {
         branch_prefix: Option<Prefix>,
         themes: Option<PickedThemes>,
     },
-    /// The theme of the Mac `host`, followed since `Request::Look`, as it is now: none while its
-    /// app can't be reached.
-    Look { host: DeviceId, look: Option<Box<Themed>> },
-    /// The spaces of the Mac `host`'s sidebar, followed since `Request::Sidebar`, as they are
-    /// now: none while its app can't be reached.
-    Sidebar {
+    /// The theme of the Mac `host`, followed since `Request::Look`, as it is now: what its app
+    /// said last stays while it can't be reached.
+    Look { host: DeviceId, look: Box<Themed> },
+    /// The accounts of the Mac `host`, Claude's first, each with its usage as last read and what
+    /// `Request::PickAccount` names it by, followed since `Request::Accounts`, as they are now:
+    /// what its app said last stays while it can't be reached.
+    Accounts {
         host: DeviceId,
-        sidebar: Option<Sidebar>,
+        accounts: Vec<PickableAccount>,
     },
 }
 
@@ -138,12 +132,26 @@ impl From<ThreadSummary> for ListedThread {
     }
 }
 
-/// A terminal in its host's list, with what goes on in it as the Mac's row of it says.
+/// A terminal in its host's list, with what goes on in it as the Mac's row of it says, and what
+/// it's called wherever it's shown, which the app shows as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedTerminal {
     #[serde(flatten)]
     pub summary: TerminalSummary,
     pub activity: Activity,
+    /// What it's called (`TerminalRecord::display_title`).
+    pub title: String,
+}
+
+impl ListedTerminal {
+    /// `summary`, with `activity` going on in it.
+    pub fn new(summary: TerminalSummary, activity: Activity) -> ListedTerminal {
+        ListedTerminal {
+            title: summary.record.display_title().to_owned(),
+            summary,
+            activity,
+        }
+    }
 }
 
 /// An open thread as the phone shows it: what it holds, and its rows (`docs/chat.md` 5.3), which

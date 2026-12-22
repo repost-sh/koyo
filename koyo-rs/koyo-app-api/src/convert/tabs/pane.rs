@@ -20,14 +20,12 @@ impl TryFrom<PaneSpec> for pb::NewPane {
             line,
             column,
             terminal,
-            name,
-            command,
             chat,
             viewport,
         } = spec;
         let browser = url.is_some() || viewport.is_some();
         let editor = file.is_some() || line.is_some() || column.is_some();
-        let terminal_given = terminal.is_some() || name.is_some() || command.is_some();
+        let terminal_given = terminal.is_some();
         let alone = |others: bool, what: &str| {
             if others {
                 Err(Invalid(format!(
@@ -42,8 +40,6 @@ impl TryFrom<PaneSpec> for pb::NewPane {
                 alone(browser || editor || chat.is_some(), "terminal")?;
                 Shows::Terminal(pb::TerminalPane {
                     handle: terminal.unwrap_or_default(),
-                    name: name.unwrap_or_default(),
-                    command: command.unwrap_or_default(),
                 })
             }
             OpenKind::Browser => {
@@ -108,8 +104,6 @@ impl TryFrom<pb::NewPane> for PaneSpec {
             line: None,
             column: None,
             terminal: None,
-            name: None,
-            command: None,
             chat: None,
             viewport: None,
         };
@@ -117,8 +111,6 @@ impl TryFrom<pb::NewPane> for PaneSpec {
             Shows::Terminal(terminal) => {
                 spec.kind = OpenKind::Terminal;
                 spec.terminal = given(terminal.handle);
-                spec.name = given(terminal.name);
-                spec.command = given(terminal.command);
             }
             Shows::Browser(browser) => {
                 spec.kind = OpenKind::Browser;

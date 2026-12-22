@@ -48,12 +48,12 @@ pub enum Act {
     /// Lets it go; it runs on. Watched, it's watched still, and leaves control without snapping
     /// the terminal's size back to another device.
     Detach,
-    /// Watches it without taking control, as a split tab keeps each of its terminals: attached
-    /// as an observer, which never sizes it nor types in it, its screens at the size another
-    /// device leads coming as `Update::Frame`. Attached already, it stays as it is, and stays
-    /// attached once let go.
+    /// Watches it without its page taking it, as a split tab keeps each of its terminals:
+    /// attached, never sizing it nor typing in it until its page takes it, its screens at the
+    /// size another device leads coming as `Update::Frame`. Attached already, it stays as it is,
+    /// and stays attached once let go.
     Watch,
-    /// Watches it no more; let go unless it's attached in control.
+    /// Watches it no more; let go unless its page shows it.
     Unwatch,
     /// Ends its process and forgets it, whatever runs in it.
     Close,

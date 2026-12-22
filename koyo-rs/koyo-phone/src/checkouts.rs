@@ -14,7 +14,7 @@ use koyo_workspace_api::{self as workspace, Following, PullRequestState, Standin
 use serde::{Deserialize, Serialize};
 
 use crate::error::PhoneError;
-use crate::follows::{self, Followed, Watching};
+use crate::follows::{self, Followed, Over, Watching};
 use crate::lists;
 use crate::shared::Shared;
 use crate::update::Update;
@@ -140,7 +140,13 @@ struct Watch {
 }
 
 impl Watching for Watch {
-    fn hand_on(&self, phone: &Shared, followed: &Followed, woken: &Receiver<()>) -> bool {
+    fn hand_on(
+        &self,
+        phone: &Shared,
+        followed: &Followed,
+        woken: &Receiver<()>,
+        _on: Option<u64>,
+    ) -> Over {
         let mut last = None;
         loop {
             select! {
@@ -150,14 +156,14 @@ impl Watching for Watch {
                         worktree: self.worktree.clone(),
                         checkout: checkout.map(Into::into),
                     }),
-                    Err(_ended) => return true,
+                    Err(_ended) => return Over::Ended,
                 },
                 recv(woken) -> _ => {
                     if !phone.follows.follows(followed) {
-                        return false;
+                        return Over::Stopped;
                     }
                 }
-                recv(phone.stop) -> _ => return false,
+                recv(phone.stop) -> _ => return Over::Stopped,
             }
             if let Some(update) = last.clone() {
                 phone.feed.update(update);

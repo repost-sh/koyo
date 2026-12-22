@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use koyo_host::blocking::Blocking;
 use koyo_host::remote::{Asked, Remote};
-use koyo_term_control::{Naming, OpenRequest, Place, Program, Selector};
+use koyo_term_control::{OpenRequest, Place, Program, Selector};
 
 use super::terminals::{connection, running};
 use super::{Host, RELEASE, WAIT};
@@ -50,7 +50,6 @@ fn a_switch_typed_in_a_terminal_leaves_it_running() {
     };
     let mut request = OpenRequest::new(
         place,
-        Naming::Exactly("switch".into()),
         Program::Argv {
             program: "/bin/sh".into(),
             args: typed.iter().map(|word| (*word).to_owned()).collect(),
@@ -66,8 +65,7 @@ fn a_switch_typed_in_a_terminal_leaves_it_running() {
             .env
             .insert(name.into(), value.to_string_lossy().into_owned());
     }
-    let opened = connection(&terminals).open(&request);
-    assert!(opened.is_ok(), "{opened:?}");
+    let switch = connection(&terminals).open(&request).unwrap().handle;
 
     let switched = alpha.root.join(SWITCHED);
     let until = Instant::now() + WAIT;
@@ -81,7 +79,7 @@ fn a_switch_typed_in_a_terminal_leaves_it_running() {
     assert_eq!(std::fs::read_to_string(&switched).unwrap(), "Ok(Kept)");
     assert_eq!(alpha.registered(), 4);
     assert!(alpha.gateway_listens());
-    assert_eq!(running(&terminals), ["switch"], "the terminal outlived the switch");
+    assert_eq!(running(&terminals), [switch], "the terminal outlived the switch");
 }
 
 /// Inside the terminal: turns remote access on for the host in `root`, saying what it did on

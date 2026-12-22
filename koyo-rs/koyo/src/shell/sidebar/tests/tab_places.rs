@@ -1,8 +1,8 @@
 //! **Tabs** in a test window (`docs/layout.md`, Tabs and Sidebar): every tab moving between the
 //! top rail and the sidebar together, the rail going with them; a branch's tabs a step further in
 //! than its row, every row as wide as the sidebar; a branch's row collapsing its tabs in the
-//! sidebar and selecting it with them on the rail; ⌥↑ and ⌥↓ along the tabs where they are; the
-//! Changes button in each pane's header, open panel or not; and the unpinned pages'
+//! sidebar and selecting it with them on the rail; ⌥↑ and ⌥↓ along the tabs where they are; a
+//! pane's title in its header, cut only once there's no room for it; and the unpinned pages'
 //! rows in the one scroll area with the projects, under the address bar and the pinned tiles.
 
 use std::path::PathBuf;
@@ -180,11 +180,11 @@ fn new_tab_is_a_row_as_the_unpinned_pages_are_lit_only_under_the_pointer(cx: &mu
         let there = super::painted(new_tab.center(), window, cx);
         there.last().map(|(fill, _)| *fill)
     };
-    assert_ne!(fill(cx), Some(look.row_hover.into()), "nothing behind it at rest");
+    assert_ne!(fill(cx), Some(look.p.hover.into()), "nothing behind it at rest");
     hover(window, new_tab.center(), cx);
-    assert_eq!(fill(cx), Some(look.row_hover.into()), "lit under the pointer");
+    assert_eq!(fill(cx), Some(look.p.hover.into()), "lit under the pointer");
     hover(window, point(px(1000.), px(500.)), cx);
-    assert_ne!(fill(cx), Some(look.row_hover.into()), "nothing once the pointer is off it");
+    assert_ne!(fill(cx), Some(look.p.hover.into()), "nothing once the pointer is off it");
 
     let key = cx.read(|cx| shell.read(cx).shared.read(cx).workspace.loose(Win::Main)[0].key());
     cx.update_window(window, |_, window, cx| {
@@ -293,7 +293,7 @@ fn the_selected_branchs_row_is_lit_only_while_its_tabs_arent_listed(cx: &mut Tes
             cx.notify();
         });
     });
-    let pill = cx.read(super::super::Look::of).pill;
+    let pill = cx.read(super::super::Look::of).p.selected;
     let lit = |selector: &'static str, cx: &mut TestAppContext| {
         hover(window, point(px(1000.), px(500.)), cx);
         let at = bounds(window, selector, cx).center();
@@ -309,29 +309,27 @@ fn the_selected_branchs_row_is_lit_only_while_its_tabs_arent_listed(cx: &mut Tes
     assert!(lit("sidebar-branch-0-0", cx), "collapsed");
 }
 
-/// The Changes button is never in the top rail, the sidebar nor on a branch's row: it's at the
-/// right of each pane's header, wherever the tabs are.
+/// A pane's title in its header takes the room it needs beside what the pane's content shows
+/// there: a chat's long title is whole while the header has room for it, and the chat's buttons
+/// stay in the header after it.
 #[gpui_kit::test]
-fn changes_is_in_the_panes_header(cx: &mut TestAppContext) {
-    let (window, shell) = shell_on_chat("sidebar-tabs-panel-buttons", cx);
-    cx.update(|cx| cx.set_reduce_motion(true));
-    draw(window, cx);
-    let pane = cx.read(|cx| {
-        (shell.read(cx).shared.read(cx).workspace)
-            .tab_shown(Win::Main)
-            .expect("the chat's tab")
-            .first()
-            .id
+fn a_panes_title_takes_the_room_its_header_has(cx: &mut TestAppContext) {
+    let (window, shell) = shell_on_chat("sidebar-tabs-header-title", cx);
+    let pane = shell.update(cx, |shell, cx| {
+        let by = shell.win;
+        shell.shared.update(cx, |shared, cx| {
+            let tab = shared.workspace.tab_shown_mut(by).expect("the chat's tab");
+            let pane = tab.panes_mut().into_iter().next().expect("the chat's pane");
+            pane.title = "Grouped terminals per worktree with a list beside the one shown".into();
+            cx.notify();
+            pane.id
+        })
     });
-    let header = format!("pane-header-{pane}");
-    for tabs in [Tabs::TopRail, Tabs::Sidebar] {
-        act(window, SetTabs(tabs), cx);
-        let bar = bounds(window, &header, cx);
-        let changes = bounds(window, "show-changes-0-0", cx);
-        assert!(within(changes, bar), "{tabs:?}: in the pane's header: {changes:?} in {bar:?}");
-        assert!(
-            changes.right() > bar.right() - px(120.),
-            "{tabs:?}: at its right: {changes:?}"
-        );
-    }
+    draw(window, cx);
+    let header = bounds(window, &format!("pane-header-{pane}"), cx);
+    let title = bounds(window, &format!("pane-header-title-{pane}"), cx);
+    let details = bounds(window, "chat-details-toggle", cx);
+    assert!(title.size.width > px(300.), "the title whole: {title:?} in {header:?}");
+    assert!(title.right() <= details.left(), "{title:?} before {details:?}");
+    assert!(within(details, header), "the chat's buttons in the header: {details:?}");
 }

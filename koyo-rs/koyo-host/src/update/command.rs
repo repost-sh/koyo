@@ -127,7 +127,7 @@ pub(super) fn held(terminals: &[Terminal], chats: &[String]) -> String {
     let mut said = String::from("Updating Koyo ends ");
     if !terminals.is_empty() {
         said.push_str("the terminals running here:\n");
-        let rows = (terminals.iter()).map(|terminal| (terminal.name.as_str(), &terminal.folder));
+        let rows = (terminals.iter()).map(|terminal| (terminal.title.as_str(), &terminal.folder));
         said.push_str(&columns("  ", rows));
     }
     if !chats.is_empty() {

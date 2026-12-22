@@ -1,6 +1,5 @@
 //! What the islands beside the sidebar show: the Settings tab's pages while that tab is in front,
-//! else the tab shown, coming into focus as it takes another's place (`into_focus`), with the
-//! bottom panel under it while that's open. Where a project, a worktree or the tab shown is held
+//! else the tab shown, with the bottom panel under it while that's open. Where a project, a worktree or the tab shown is held
 //! by another window, they say so instead (`torn`), and where there's no tab to show, why.
 
 use gpui_kit::prelude::FluentBuilder as _;
@@ -9,7 +8,7 @@ use gpui_kit::{
 };
 
 use super::torn::{open_elsewhere, project_elsewhere, worktree_elsewhere};
-use super::{Shell, into_focus, pictures};
+use super::{Shell, pictures};
 use crate::model::Front;
 use crate::settings_view;
 use crate::theme::Palette;
@@ -18,7 +17,7 @@ use crate::{bottom, theme};
 
 impl Shell {
     /// What the islands beside the sidebar show: the Settings tab while it's in front, else the
-    /// tab shown, coming into focus as it takes another's place (`into_focus`).
+    /// tab shown.
     pub(super) fn main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = theme::palette(cx);
         let column = div()
@@ -35,13 +34,11 @@ impl Shell {
                 .flex_1()
                 .min_h_0()
                 .child(island(p).size_full().child(settings));
-            return column
-                .child(into_focus::over(area, self.into_focus.clone()))
-                .into_any_element();
+            return column.child(area).into_any_element();
         }
         let content = self.workspace_content(p, window, cx);
         column
-            .child(into_focus::over(content, self.into_focus.clone()))
+            .child(content)
             .when(self.bottom_panel_open, |main| {
                 main.child(island(p).flex_shrink_0().child(bottom::panel(p)))
             })

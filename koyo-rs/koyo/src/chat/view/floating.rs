@@ -19,8 +19,7 @@ use super::ChatView;
 use crate::chat::composer::ChatComposer;
 use crate::chat::message::longer_than;
 use crate::chat::rows::{
-    earlier_folders,
-    BUBBLE_RADIUS, PROMPT_ROOM, bubble, markdown, message_of, room_over, show_more,
+    PROMPT_ROOM, bubble, earlier_folders, markdown, message_of, room_over, show_more,
 };
 use crate::chat::links::ChatFolders;
 use crate::pane::tab_button;
@@ -299,7 +298,7 @@ impl ChatView {
             .max_h_full()
             .occlude()
             .text_color(p.text);
-        let card = theme::frosted::card(card, px(BUBBLE_RADIUS), p)
+        let card = theme::card::floating(card, p)
             .child(
                 div()
                     .id("chat-floating-words")
@@ -377,9 +376,10 @@ impl ChatView {
             .px_3()
             .occlude()
             .cursor_pointer()
+            .rounded_full()
             .text_xs()
             .text_color(p.text);
-        let pill = theme::frosted::card(pill, theme::frosted::ROUND, p)
+        let pill = theme::card::floating(pill, p)
             .child(icon(IconName::ChevronDown, 13.))
             .child("Scroll to end")
             .when(queued > 0, |pill| pill.child(format!("· {queued} queued")))

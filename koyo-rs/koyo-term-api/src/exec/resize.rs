@@ -1,12 +1,11 @@
 //! Sizing a terminal for every viewer: `terminal_resize` pins
-//! its cells or unpins it, then, as agent-terminal's `resize` does, waits for the program to
-//! redraw and reads the screen; and the size `terminal_open` was given, pinned for the agent
+//! its cells or unpins it, then waits for the program to redraw and reads the screen; and the size `terminal_open` was given, pinned for the agent
 //! that asked for it.
 
 use serde_json::{Value, json};
 
 use super::{Done, Executor, invalid, shape};
-use crate::catalog::args::{CellsArg, ReadSpec, ResizeArgs, Then, WaitFor, WaitSpec};
+use crate::catalog::args::{CellsArg, ReadSpec, ResizeArgs, WaitFor, WaitSpec};
 use crate::{
     Handle, Pinned, ProtocolError, Size, TerminalRecord, pin_cells_error,
 };
@@ -17,53 +16,35 @@ const SETTLE_MS: u64 = 300;
 const SETTLE_TIMEOUT_MS: u64 = 25_000;
 
 impl Executor {
-    pub(super) fn resize(&self, args: ResizeArgs) -> Result<Done, ProtocolError> {
-        let cells = cells(&args)?;
-        let terminal = self.terminal(args.terminal.as_deref())?;
-        let handle = terminal.record.handle.clone();
-        let free = terminal.record.control.holder.is_none();
-        let (size, pinned) = self.pin(&handle, cells, free)?;
-        self.remember(&handle);
-        let then = args.then.unwrap_or_else(settle);
-        let waited = (then.wait.as_ref())
-            .map(|spec| self.wait_for(&handle, spec, None))
-            .transpose()?;
-        let read = (then.read.as_ref())
-            .map(|spec| self.read_spec(&handle, spec))
-            .transpose()?;
-        let name = &terminal.record.name;
-        let mut summary = match &pinned {
-            Some(pinned) => format!("pinned {name} at {}x{}", pinned.cols, pinned.rows),
-            None => format!("{name} fills its views again, {}x{}", size.cols, size.rows),
+    pub(super) fn resize(&self, args: &ResizeArgs) -> Result<Done, ProtocolError> {
+        let cells = cells(args)?;
+        let handle = &args.terminal;
+        let (size, pinned) = self.pin(handle, cells)?;
+        let waited = self.wait_for(handle, &settle(), None)?;
+        let (read, _) = self.read_spec(handle, ReadSpec::default())?;
+        let title = waited.title();
+        let sized = match &pinned {
+            Some(pinned) => format!("pinned {title} at {}x{}", pinned.cols, pinned.rows),
+            None => format!("{title} fills its views again, {}x{}", size.cols, size.rows),
         };
-        if let Some(waited) = &waited {
-            summary = format!("{summary}; {}", waited.words());
-        }
-        let mut structured = json!({
-            "size": { "cols": size.cols, "rows": size.rows },
-            "pinned": pinned.as_ref().map(shape::pinned),
-        });
-        if let Some(waited) = &waited {
-            structured["wait"] = waited.json();
-        }
-        if let Some((read, _)) = read {
-            structured["read"] = read;
-        }
         Ok(Done {
-            structured,
-            summary,
+            summary: format!("{sized}; {}", waited.words()),
+            structured: json!({
+                "size": { "cols": size.cols, "rows": size.rows },
+                "pinned": pinned.as_ref().map(shape::pinned),
+                "wait": waited.json(),
+                "read": read,
+            }),
         })
     }
 
-    /// Pins `handle` at `cells`, or unpins it with `None`; a terminal no one holds is claimed
-    /// first when `free`, as an agent takes one to write to it.
+    /// Pins `handle` at `cells`, or unpins it with `None`.
     fn pin(
         &self,
         handle: &Handle,
         cells: Option<(u16, u16)>,
-        free: bool,
     ) -> Result<(Size, Option<Pinned>), ProtocolError> {
-        self.claiming(handle, free, || self.connection.pin(handle, cells))
+        self.claiming(handle, || self.connection.pin(handle, cells))
     }
 
     /// Pins the size `terminal_open` was given, so the first view attaching doesn't size it
@@ -74,7 +55,7 @@ impl Executor {
         size: CellsArg,
     ) -> Result<(), ProtocolError> {
         within(size.cols, size.rows)?;
-        let (now, pinned) = self.pin(&record.handle, Some((size.cols, size.rows)), false)?;
+        let (now, pinned) = self.pin(&record.handle, Some((size.cols, size.rows)))?;
         record.size = now;
         record.pinned = pinned;
         Ok(())
@@ -96,7 +77,8 @@ pub(super) fn opened(
         }
         Err(error) => {
             structured["pinned"] = Value::Null;
-            structured["pinRefused"] = json!({ "code": error.code, "message": error.message });
+            structured["pinRefused"] =
+                json!({ "code": error.code.word(), "message": error.message });
             format!("; not pinned: {}", error.message)
         }
     }
@@ -116,17 +98,13 @@ fn within(cols: u16, rows: u16) -> Result<(), ProtocolError> {
     pin_cells_error(cols, rows).map_or(Ok(()), |message| Err(invalid(message)))
 }
 
-/// What a resize does after without `then`: waits for the screen to hold still, and reads it.
-fn settle() -> Then {
-    Then {
-        wait: Some(WaitSpec {
-            until: WaitFor::Stable,
-            pattern: None,
-            rows: None,
-            stable_ms: Some(SETTLE_MS),
-            timeout_ms: Some(SETTLE_TIMEOUT_MS),
-        }),
-        read: Some(ReadSpec::default()),
+/// What a resize waits for before it reads the screen: that it holds still.
+fn settle() -> WaitSpec {
+    WaitSpec {
+        until: WaitFor::Stable,
+        pattern: None,
+        stable_ms: Some(SETTLE_MS),
+        timeout_ms: Some(SETTLE_TIMEOUT_MS),
     }
 }
 
@@ -135,8 +113,9 @@ mod tests {
     use super::*;
     use crate::ErrorCode;
 
-    fn args(value: Value) -> ResizeArgs {
-        serde_json::from_value(value).unwrap_or_default()
+    fn args(mut value: Value) -> ResizeArgs {
+        value["terminal"] = json!("term_x");
+        serde_json::from_value(value).unwrap()
     }
 
     #[test]
@@ -155,14 +134,5 @@ mod tests {
             ask(json!({ "fill": true, "cols": 80, "rows": 24 })),
             refused
         );
-    }
-
-    #[test]
-    fn without_then_a_resize_waits_for_a_still_screen_and_reads_it() {
-        let then = settle();
-        let wait = then.wait.unwrap();
-        assert_eq!(wait.until, WaitFor::Stable);
-        assert_eq!((wait.stable_ms, wait.timeout_ms), (Some(300), Some(25_000)));
-        assert!(then.read.is_some());
     }
 }

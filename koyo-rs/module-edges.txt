@@ -40,9 +40,6 @@ chat settings_view
 chat shell
 chat theme
 chat viewer
-chat_backdrop model
-chat_backdrop settings
-chat_backdrop viewer
 control accounts
 control agent_desktop
 control browser
@@ -102,7 +99,6 @@ main accounts
 main agent_desktop
 main browser
 main chat
-main chat_backdrop
 main control
 main devices
 main go_to_file
@@ -165,7 +161,6 @@ right_panel settings
 right_panel shell
 right_panel theme
 settings browser
-settings chat_backdrop
 settings control
 settings key_repeat
 settings quitting
@@ -175,7 +170,6 @@ settings_view accounts
 settings_view agent_desktop
 settings_view browser
 settings_view chat
-settings_view chat_backdrop
 settings_view control
 settings_view devices
 settings_view go_to_file
@@ -194,7 +188,6 @@ shell agent_desktop
 shell bottom
 shell browser
 shell chat
-shell chat_backdrop
 shell devices
 shell history
 shell key_repeat

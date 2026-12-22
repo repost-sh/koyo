@@ -2,7 +2,7 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// One capsule of glass in the middle of the home's bar while this phone calls hosts again, as
+/// One capsule of glass in or over the middle of the home's bar while this phone calls hosts again, as
 /// Mail's bar says it's updating: a spinner and "Reconnecting", the hosts' names said aloud. It's
 /// said once for the whole list, not under each repository a host holds (`RepoTitle`), and the
 /// rows of a host out of reach say whose they are, their badges dimmed (`HostBadge`). Nothing

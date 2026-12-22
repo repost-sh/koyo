@@ -13,6 +13,7 @@ use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use koyo_desk_wire::link::{Answer, Refusal, RefusalCode, RequestId, Window};
 use koyo_desk_wire::{Point, Rect, Size};
 
+use crate::asks::recording_refused;
 use crate::ns::{self, Obj};
 use crate::sys;
 
@@ -25,10 +26,45 @@ const BGRA: u32 = 2 | (2 << 12);
 pub struct Handed(Obj);
 // SAFETY: shareable content and images are immutable once made, and only passed on.
 unsafe impl Send for Handed {}
-pub type Slot = Arc<Mutex<Option<Handed>>>;
 
-pub fn take(slot: &Slot) -> Option<Obj> {
-    (slot.lock().unwrap_or_else(PoisonError::into_inner).take()).map(|handed| handed.0)
+/// Why `ScreenCaptureKit` gave nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// macOS doesn't let this process record the screen, and said so to the person: asked
+    /// again, it refuses and says so again.
+    Refused,
+    /// Anything else, as it words it.
+    Other(String),
+}
+
+/// `SCStreamErrorDomain`, and the code in it that says recording was declined.
+const CAPTURE_ERRORS: &str = "com.apple.ScreenCaptureKit.SCStreamErrorDomain";
+const DECLINED: isize = -3801;
+
+impl Failure {
+    /// What `error`, an `NSError`, says.
+    fn of(error: &AnyObject) -> Failure {
+        // SAFETY: an `NSError` answers its domain and description with strings, and its code.
+        let (domain, code, words): (Obj, isize, Obj) = unsafe {
+            (
+                msg_send![error, domain],
+                msg_send![error, code],
+                msg_send![error, localizedDescription],
+            )
+        };
+        if code == DECLINED && ns::text(&domain).as_deref() == Some(CAPTURE_ERRORS) {
+            Failure::Refused
+        } else {
+            Failure::Other(ns::text(&words).unwrap_or_default())
+        }
+    }
+}
+
+pub type Slot = Arc<Mutex<Option<Result<Handed, Failure>>>>;
+
+pub fn take(slot: &Slot) -> Option<Result<Obj, Failure>> {
+    let handed = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+    handed.map(|handed| handed.map(|handed| handed.0))
 }
 
 /// The windows `content` (shareable content) lists, and the one among such with this number.
@@ -46,14 +82,19 @@ pub fn numbered(shareable: &[Obj], id: u32) -> Option<&Obj> {
     })
 }
 
-/// A block that puts what it's handed into `slot` and wakes the main thread.
+/// A block that puts what it's handed, or why it's handed nothing, into `slot` and wakes the
+/// main thread.
 pub fn into(slot: &Slot) -> RcBlock<dyn Fn(*mut AnyObject, *mut AnyObject)> {
     let slot = Arc::clone(slot);
-    RcBlock::new(move |object: *mut AnyObject, _error: *mut AnyObject| {
-        // SAFETY: an object or nil; a `CGImage` is an object too.
-        if let Some(object) = unsafe { Retained::retain(object) } {
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Handed(object));
-        }
+    RcBlock::new(move |object: *mut AnyObject, error: *mut AnyObject| {
+        // SAFETY: an object or nil, and an `NSError` or nil; a `CGImage` is an object too.
+        let (object, error) = unsafe { (Retained::retain(object), error.as_ref()) };
+        let handed = match (object, error) {
+            (Some(object), _) => Ok(Handed(object)),
+            (None, Some(error)) => Err(Failure::of(error)),
+            (None, None) => Err(Failure::Other("ScreenCaptureKit gave nothing".into())),
+        };
+        *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(handed);
         ns::wake();
     })
 }
@@ -75,6 +116,13 @@ struct Shot {
     scale: u8,
     started: Instant,
     stage: Stage,
+}
+
+/// The screenshots that are done, each with its answer, and whether macOS refused one of them.
+#[derive(Default)]
+pub struct Done {
+    pub answers: Vec<(RequestId, Result<Answer, Refusal>)>,
+    pub refused: bool,
 }
 
 /// The screenshots under way.
@@ -119,31 +167,48 @@ impl Shots {
         self.shots.retain(|shot| shot.request != request);
     }
 
-    /// The screenshots that are done, each with its answer.
-    pub fn poll(&mut self) -> Vec<(RequestId, Result<Answer, Refusal>)> {
-        let mut done = Vec::new();
+    /// Moves the screenshots along: what became of those that are done.
+    pub fn poll(&mut self) -> Done {
+        let mut done = Done::default();
         self.shots.retain_mut(|shot| match shot.advance() {
-            Some(answer) => {
-                done.push((shot.request, answer));
+            Ok(None) => true,
+            Ok(Some(answer)) => {
+                done.answers.push((shot.request, answer));
                 false
             }
-            None => true,
+            Err(failure) => {
+                done.refused |= failure == Failure::Refused;
+                done.answers.push((shot.request, Err(failure.into())));
+                false
+            }
         });
         done
     }
 }
 
+impl From<Failure> for Refusal {
+    fn from(failure: Failure) -> Refusal {
+        match failure {
+            Failure::Refused => recording_refused(),
+            Failure::Other(words) => Refusal::new(RefusalCode::Failed, words),
+        }
+    }
+}
+
 impl Shot {
-    fn advance(&mut self) -> Option<Result<Answer, Refusal>> {
+    /// Goes on as far as it can: its answer once it's done, or why it has none.
+    fn advance(&mut self) -> Result<Option<Result<Answer, Refusal>>, Failure> {
         if self.started.elapsed() > WITHIN {
-            return Some(Err(Refusal::new(
+            return Ok(Some(Err(Refusal::new(
                 RefusalCode::TimedOut,
-                "the screenshot took too long: is Screen Recording granted?",
-            )));
+                "the screenshot took too long",
+            ))));
         }
         match &mut self.stage {
             Stage::Listing(listed) => {
-                let content = take(listed)?;
+                let Some(content) = take(listed).transpose()? else {
+                    return Ok(None);
+                };
                 let shareable = shareable(&content);
                 let scale = usize::from(self.scale);
                 let parts = (self.windows.iter())
@@ -155,19 +220,19 @@ impl Shot {
                     })
                     .collect();
                 self.stage = Stage::Capturing(parts);
-                None
+                Ok(None)
             }
             Stage::Capturing(parts) => {
                 for (_, slot, image) in parts.iter_mut() {
                     if image.is_none() {
-                        *image = take(slot);
+                        *image = take(slot).transpose()?;
                     }
                 }
                 if parts.iter().any(|(_, _, image)| image.is_none()) {
-                    return None;
+                    return Ok(None);
                 }
                 let png = compose(parts, self.area, f64::from(self.scale));
-                Some(png.map_or_else(
+                Ok(Some(png.map_or_else(
                     || {
                         Err(Refusal::new(
                             RefusalCode::Failed,
@@ -185,7 +250,7 @@ impl Shot {
                             scale: self.scale,
                         })
                     },
-                ))
+                )))
             }
         }
     }
@@ -269,5 +334,46 @@ fn compose(parts: &[(Rect, Slot, Option<Obj>)], area: Rect, scale: f64) -> Optio
         }
         let length = usize::try_from(sys::CFDataGetLength(ns::raw(&data))).ok()?;
         Some(std::slice::from_raw_parts(sys::CFDataGetBytePtr(ns::raw(&data)), length).to_vec())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `code` in `domain`, as `ScreenCaptureKit` hands an error.
+    fn error(domain: &str, code: isize) -> Obj {
+        // SAFETY: `NSError`'s own constructor, which takes no user info.
+        unsafe {
+            msg_send![
+                class!(NSError),
+                errorWithDomain: &*ns::string(domain),
+                code: code,
+                userInfo: std::ptr::null::<AnyObject>()
+            ]
+        }
+    }
+
+    #[test]
+    fn a_declined_capture_is_told_from_any_other_failure() {
+        assert_eq!(Failure::of(&error(CAPTURE_ERRORS, DECLINED)), Failure::Refused);
+        for other in [error(CAPTURE_ERRORS, -3802), error("NSCocoaErrorDomain", DECLINED)] {
+            assert!(matches!(Failure::of(&other), Failure::Other(_)));
+        }
+        let refusal = Refusal::from(Failure::Refused);
+        assert_eq!(
+            refusal.code,
+            RefusalCode::NotPermitted,
+            "the agent is told the person mends it"
+        );
+    }
+
+    #[test]
+    fn what_a_capture_was_handed_comes_to_its_slot_an_error_too() {
+        let slot = Slot::default();
+        let declined = error(CAPTURE_ERRORS, DECLINED);
+        into(&slot).call((std::ptr::null_mut(), ns::raw(&declined).cast_mut().cast()));
+        assert_eq!(take(&slot).map(|handed| handed.map(drop)), Some(Err(Failure::Refused)));
+        assert!(take(&slot).is_none(), "handed once");
     }
 }

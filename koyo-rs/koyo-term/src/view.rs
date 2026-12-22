@@ -15,9 +15,7 @@ use gpui_kit::{
     Styled as _, Task, Window, actions, div, point, size,
 };
 use koyo_frame::Behind;
-use koyo_term_control::{
-    Exit, Handle, NameFrom, Naming, OpenRequest, Pinned, Size, TerminalRecord,
-};
+use koyo_term_control::{CloseAfterExit, Exit, Handle, Pinned, Size, TerminalRecord};
 use koyo_term_engine::{Cursor, Frame, OptionAsAlt};
 
 use crate::element::{Grid, PinnedLook, TerminalElement};
@@ -85,25 +83,20 @@ pub fn bind_keys(cx: &mut App) {
 /// Half a blink.
 const BLINK: Duration = Duration::from_millis(530);
 
-/// The terminal a view shows: one the daemon keeps already, by its handle, its name and where
-/// its name came from, or one to open, named as its request says.
+/// The terminal a view shows, which its daemon opened for whoever shows it: one the daemon
+/// keeps, by its handle; or one the daemon keeps whose program ended, run again by its handle,
+/// closed as its `CloseAfterExit` says once it ends again.
 #[derive(Clone, Debug)]
 pub enum Source {
-    Existing {
-        handle: Handle,
-        name: String,
-        name_from: NameFrom,
-    },
-    Open(Box<OpenRequest>),
+    Existing { handle: Handle },
+    Respawn(Handle, CloseAfterExit),
 }
 
 /// What the view tells whoever shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TerminalEvent {
-    /// The terminal it opened, or found under its name.
+    /// The terminal it opened, found, or ran again.
     Opened(Box<TerminalRecord>),
-    Title(String),
-    Bell,
     Exited(Exit),
     /// The terminal was closed and forgotten.
     Closed,
@@ -123,7 +116,7 @@ pub enum TerminalEvent {
 }
 
 pub(crate) enum Link {
-    /// Asking the daemon for the terminal.
+    /// Asking the daemon to run the terminal again.
     Opening,
     /// Waiting for the first layout, which gives the size to attach with.
     Waiting,
@@ -158,11 +151,10 @@ pub(crate) enum Link {
 
 pub struct TerminalView {
     pub(crate) client: Arc<TermClient>,
-    /// `None` while the terminal is being opened.
-    pub(crate) handle: Option<Handle>,
-    /// What opens the terminal, kept until it's open so it can be asked again.
-    request: Option<Box<OpenRequest>>,
-    name: String,
+    handle: Handle,
+    /// While its terminal, which ended with the daemon it ran under, is yet to run again by its
+    /// handle, which the view asks for before it can attach: when it's closed once it ends again.
+    respawn: Option<CloseAfterExit>,
     /// What's said while its daemon can't be reached, as whoever shows the view words it: a
     /// host's name and how its link stands. None says it of the terminals, as of the app's own.
     unreached: Option<SharedString>,
@@ -190,8 +182,6 @@ pub struct TerminalView {
     /// Waits for what has the view attach again: a session to attach in, while the daemon can't
     /// be reached; its terminal run again, while it ended with its daemon.
     waiting: Option<Task<()>>,
-    /// The title the view last said the terminal has, since it last said it opened.
-    told_title: Option<String>,
     seen: bool,
     /// Focus was received before the view attached; claim lead once the attach lands.
     pub(crate) pending_lead: bool,
@@ -227,24 +217,16 @@ impl TerminalView {
             cx.on_focus(&focus, |this, _, cx| this.focused(true, cx)),
             cx.on_blur(&focus, |this, _, cx| this.focused(false, cx)),
         ];
-        let (handle, name, link, request) = match source {
-            Source::Existing { handle, name, .. } => (Some(handle), name, Link::Waiting, None),
-            Source::Open(request) => {
-                let name = match &request.name {
-                    Naming::Exactly(name) | Naming::After(name) => name.clone(),
-                    Naming::Shell => String::new(),
-                };
-                Self::open(Arc::clone(&client), (*request).clone(), cx);
-                (None, name, Link::Opening, Some(request))
-            }
+        let (handle, respawn) = match source {
+            Source::Existing { handle } => (handle, None),
+            Source::Respawn(handle, close_after_exit) => (handle, Some(close_after_exit)),
         };
-        TerminalView {
+        let mut view = TerminalView {
             client,
             handle,
-            request,
-            name,
+            respawn,
             unreached: None,
-            link,
+            link: Link::Waiting,
             frame: None,
             look: Rc::new(look),
             glyphs: Rc::default(),
@@ -260,7 +242,6 @@ impl TerminalView {
             focus,
             updates: None,
             waiting: None,
-            told_title: None,
             seen: true,
             pending_lead: false,
             blink: None,
@@ -272,22 +253,11 @@ impl TerminalView {
             links: Links::default(),
             exited: None,
             _subscriptions: subscriptions,
+        };
+        if let Some(close_after_exit) = respawn {
+            view.respawn(close_after_exit, cx);
         }
-    }
-
-    pub fn handle(&self) -> Option<&Handle> {
-        self.handle.as_ref()
-    }
-
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    pub fn title(&self) -> Option<&str> {
-        self.frame
-            .as_ref()
-            .map(|frame| frame.title.as_str())
-            .filter(|title| !title.is_empty())
+        view
     }
 
     /// The screen's text as last drawn, a line per row, trailing blanks trimmed.
@@ -400,8 +370,8 @@ impl TerminalView {
 
 impl Drop for TerminalView {
     fn drop(&mut self) {
-        if let (Link::Attached { view, .. }, Some(handle)) = (&self.link, &self.handle) {
-            self.client.detach(handle, *view);
+        if let Link::Attached { view, .. } = &self.link {
+            self.client.detach(&self.handle, *view);
         }
     }
 }

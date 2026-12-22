@@ -46,9 +46,9 @@ fn a_removal_stops_what_runs_in_the_worktree_removes_it_and_tells_its_followers(
     assert_eq!(
         inspected.terminals,
         vec![Terminal {
-            name: "server".into(),
-            status: Status::Idle,
-            reason: "prompt".into(),
+            title: "server".into(),
+            status: Status::Prompt,
+            reason: String::new(),
             chat: None,
         }],
         "only what runs in the worktree"

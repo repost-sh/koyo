@@ -1,21 +1,21 @@
 //! What a session is told to do, and how it answers: a command that asks holds the reply its
 //! call waits on (`request::Reply`).
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
 use koyo_term_control::{
-    Actor, ActorKind, AttachMode, AttachOptions, CliChat, Control, ErrorCode, EventKind, Pinned,
-    ProtocolError, ScreenRead, SendRequest, Signal, Size, StreamRead,
+    Actor, ActorKind, AttachOptions, CloseAfterExit, Control, ErrorCode, Pinned, ProtocolError,
+    ScreenRead, SendRequest, Size, StreamRead, TerminalRecord, WaitRequest, Waited,
 };
 
 use super::spawning::Launch;
-use super::{CLOSE_GRACE, Ended, Session};
+use super::{Ended, Session};
 use crate::connection::Client;
+use crate::host::Built;
 use crate::outbound::Lane;
-use crate::request::{Opened, Reply};
+use crate::request::Reply;
 
 pub enum Cmd {
     /// Shows the terminal in a view of the client's, on `lane`.
@@ -57,25 +57,15 @@ pub enum Cmd {
         reply: Reply<(Size, Option<Pinned>)>,
         cells: Option<(u16, u16)>,
     },
-    Rename {
-        reply: Reply<()>,
-        name: Option<String>,
-        title: Option<String>,
-        labels: Option<BTreeSet<String>>,
-    },
-    Signal {
-        reply: Reply<()>,
-        signal: Signal,
+    /// Answers once the terminal is as `wait` asks, or its time ran out.
+    Wait {
+        reply: Reply<Waited>,
+        wait: WaitRequest,
     },
     Claim {
         reply: Reply<Control>,
-        takeover: bool,
-        reason: Option<String>,
     },
     Release {
-        reply: Reply<Control>,
-    },
-    Renew {
         reply: Reply<Control>,
     },
     ReadStream {
@@ -91,11 +81,12 @@ pub enum Cmd {
         reply: Reply<ScreenRead>,
     },
     /// Start the program again after it exited, as `launch` starts it, unless it runs again
-    /// already: `runs`, its command and the chat it runs, if any, from then on.
+    /// already: `built`, what it runs, from then on, closed `close_after_exit` once it ends.
     Respawn {
         launch: Launch,
-        runs: (Vec<String>, Option<CliChat>),
-        reply: Reply<Opened>,
+        built: Built,
+        close_after_exit: CloseAfterExit,
+        reply: Reply<TerminalRecord>,
     },
     Close {
         reply: Reply<()>,
@@ -105,6 +96,32 @@ pub enum Cmd {
     /// The daemon is going down: the thread ends, and the program with it or not, as `Programs`
     /// says.
     Shutdown(Programs),
+}
+
+impl Cmd {
+    /// Refuses what it asks, saying why; what asks nothing is let go.
+    pub fn refuse(self, error: ProtocolError) {
+        match self {
+            Cmd::Attach { reply, .. } | Cmd::Close { reply } => {
+                reply.err(error);
+            }
+            Cmd::Pin { reply, .. } => reply.err(error),
+            Cmd::Claim { reply, .. } | Cmd::Release { reply } => reply.err(error),
+            Cmd::ReadStream { reply, .. } => reply.err(error),
+            Cmd::Send { reply, .. } => reply.err(error),
+            Cmd::ReadScreen { reply } => reply.err(error),
+            Cmd::Wait { reply, .. } => reply.err(error),
+            Cmd::Respawn { reply, .. } => reply.err(error),
+            Cmd::Detached { .. }
+            | Cmd::ClientGone { .. }
+            | Cmd::Input { .. }
+            | Cmd::Paste { .. }
+            | Cmd::Resize { .. }
+            | Cmd::Lead { .. }
+            | Cmd::FollowTheme
+            | Cmd::Shutdown(_) => {}
+        }
+    }
 }
 
 /// What a daemon going down does with its terminals' programs.
@@ -121,7 +138,6 @@ pub enum Programs {
 pub struct Attached {
     pub client: Arc<Client>,
     pub lane: Arc<Lane>,
-    pub mode: AttachMode,
     pub size: Option<Size>,
     /// Behind by more than the queue allows; waiting to be resumed with a snapshot.
     pub lagging: bool,
@@ -141,21 +157,12 @@ impl Session {
                 self.client_gone(&actor);
                 self.pin_gone(client_id);
             }
-            Cmd::Claim {
-                reply,
-                takeover,
-                reason,
-            } => match self.claim(&reply.client.actor, takeover, reason) {
+            Cmd::Claim { reply } => match self.claim(&reply.client.actor) {
                 Ok(()) => reply.ok(self.record.control.clone()),
                 Err(error) => {
-                    let command = if takeover {
-                        "claim --takeover"
-                    } else {
-                        "claim"
-                    };
                     let action = "tried to take control".to_owned();
                     let actor = reply.client.actor.clone();
-                    self.log(&actor, command.into(), action, Err(&error));
+                    self.log(&actor, "claim".into(), action, Err(&error));
                     reply.err(error);
                 }
             },
@@ -163,29 +170,19 @@ impl Session {
                 self.release(&reply.client.actor);
                 reply.ok(self.record.control.clone());
             }
-            Cmd::Renew { reply } => {
-                self.expire_lease();
-                let renewed = self.renew(&reply.client.actor);
-                reply.send(renewed.map(|()| self.record.control.clone()));
-            }
             Cmd::Input { lane, bytes } => self.input(lane, &bytes),
             Cmd::FollowTheme => self.follow_theme(),
             Cmd::Paste { lane, text } => self.paste(lane, &text),
             Cmd::Resize { lane, size } => self.resize(lane, size),
             Cmd::Lead { lane } => self.take_lead(lane),
             Cmd::Pin { reply, cells } => self.pin(reply, cells),
-            Cmd::Rename {
-                reply,
-                name,
-                title,
-                labels,
-            } => self.rename(reply, name, title, labels),
-            Cmd::Signal { reply, signal } => self.signal(reply, signal),
+            Cmd::Wait { reply, wait } => self.wait(reply, &wait),
             Cmd::Respawn {
                 launch,
-                runs,
+                built,
+                close_after_exit,
                 reply,
-            } => self.respawn(launch, runs, reply),
+            } => self.respawn(launch, (built, close_after_exit), reply),
             Cmd::ReadStream {
                 reply,
                 since,
@@ -196,7 +193,7 @@ impl Session {
             Cmd::Close { reply } => return self.close(reply),
             Cmd::Shutdown(Programs::End) => {
                 self.keep();
-                self.end_program(CLOSE_GRACE);
+                self.end_program();
                 return Some(Ended::Shutdown);
             }
             Cmd::Shutdown(Programs::Keep) => {
@@ -224,104 +221,36 @@ impl Session {
         self.log(&actor, "close".into(), action, Ok(()));
         reply.ok(());
         if self.pty.is_none() {
-            return Some(Ended::Closed);
+            return Some(self.closed());
         }
         self.hangup();
         self.closing = Some(Instant::now());
         None
     }
 
-    fn rename(
-        &mut self,
-        reply: Reply<()>,
-        name: Option<String>,
-        title: Option<String>,
-        labels: Option<BTreeSet<String>>,
-    ) {
-        if let Some(name) = name {
-            self.record.give_name(name);
-        }
-        if let Some(title) = title {
-            self.record.title = Some(title);
-        }
-        if let Some(labels) = labels {
-            self.record.labels = labels;
-        }
-        self.publish(true);
-        self.daemon.broadcast(
-            &self.record,
-            &EventKind::Renamed {
-                name: self.record.name.clone(),
-                title: self.record.title.clone(),
-                labels: self.record.labels.clone(),
-            },
-        );
-        reply.ok(());
-    }
-
-    /// A signal is writing to the terminal: a person's is refused while an agent holds it, an
-    /// agent's needs its lease.
-    fn signal(&mut self, reply: Reply<()>, signal: Signal) {
-        let actor = reply.client.actor.clone();
-        let outcome = self.may_act(&actor);
-        let command = format!(
-            "signal {}",
-            signal.name().trim_start_matches("SIG").to_lowercase()
-        );
-        let action = format!("sent {}", signal.name());
-        self.log(&actor, command, action, outcome.as_ref().copied());
-        if let Err(error) = outcome {
-            return reply.err(error);
-        }
-        match self.pty.as_ref() {
-            Some(pty) => match pty.signal(signal.number()) {
-                Ok(()) => reply.ok(()),
-                Err(error) => reply.err(ProtocolError::new(
-                    ErrorCode::Internal,
-                    format!("couldn't send {}: {error}", signal.name()),
-                )),
-            },
-            None => reply.err(exited()),
-        }
-    }
-
     fn read_stream(&self, reply: Reply<StreamRead>, since: Option<u64>, max_bytes: Option<u32>) {
-        let max = max_bytes.map_or(STREAM_READ, |max| max as usize);
-        match self.ring.read_text(since, max.clamp(1, MAX_STREAM_READ)) {
-            Some(read) => reply.ok(StreamRead {
-                text: read.text,
-                next: read.next,
-                oldest: self.ring.start(),
-                truncated: read.truncated,
-            }),
-            None => reply.err(ProtocolError::new(
-                ErrorCode::InvalidArgument,
-                format!("the output ends at {}", self.ring.end()),
-            )),
-        }
+        reply.send(self.ring.stream(since, max_bytes));
     }
 
     /// Starts the program again as `launch` starts it, unless it runs already, as when two
-    /// clients asked for it again at once, the terminal running `command`, and `chat` where it
-    /// runs one, from then on: either way the terminal is answered as it is then.
+    /// clients asked for it again at once, the terminal running what's `built` from then on,
+    /// closed `close_after_exit` once it ends: either way the terminal is answered as it is then.
     fn respawn(
         &mut self,
         launch: Launch,
-        (command, chat): (Vec<String>, Option<CliChat>),
-        reply: Reply<Opened>,
+        (built, close_after_exit): (Built, CloseAfterExit),
+        reply: Reply<TerminalRecord>,
     ) {
         if self.pty.is_none() {
+            self.typed.clone_from(&built.typed);
+            self.record = built.onto(self.record.clone());
+            self.record.close_after_exit = close_after_exit;
             self.record.incarnation += 1;
-            self.record.command = command;
-            self.record.chat = chat;
             if let Err(error) = self.spawn_with(launch) {
                 return reply.err(error);
             }
         }
-        reply.ok(Opened {
-            terminal: self.record.clone(),
-            existed: true,
-        });
+        reply.ok(self.record.clone());
     }
 
     /// An agent writes under its lease; a person's resize or close takes nothing from it.
@@ -334,14 +263,10 @@ impl Session {
     }
 }
 
-/// A stream read's bytes when the caller doesn't say, and the most.
-const STREAM_READ: usize = 64 * 1024;
-const MAX_STREAM_READ: usize = 1 << 20;
-
 pub(super) fn exited() -> ProtocolError {
     ProtocolError::new(
         ErrorCode::Exited,
-        "the program has exited; open the terminal again with respawn",
+        "the program has exited; run the terminal again with respawn",
     )
 }
 

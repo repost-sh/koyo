@@ -25,11 +25,11 @@ and closes them with ⌘W.
 - `shell-launcher`: ⌘T opens the launcher. Tab and ⇧Tab change its kind (chat, page, terminal,
   Editor…); its Editor shows the worktree's one Editor tab.
 - `shell-editor`: ⌘⇧E, View › Editor and the launcher's Editor show the worktree's one Editor
-  with the keyboard; a chat's or a terminal's Changes button, View › Changes and the chat
-  information's changes row show the worktree's changes in its Source Control. Asked for in a
-  chat or a terminal (its header's Editor and Changes buttons, a file link in it, ⌘⇧E), the
-  Editor is at that pane's right in its tab, brought there if it was elsewhere; asked for
-  anywhere else it's in a tab of its own.
+  with the keyboard; View › Changes and the chat information's changes row show the worktree's
+  changes in its Source Control. Asked for in a chat or a terminal (a file link in it, ⌘⇧E,
+  View › Changes), the Editor is at that pane's right in its tab, brought there if it was
+  elsewhere; asked for anywhere else, or from the chat information's changes row, it's in a
+  tab of its own. A pane's header has no Editor or Changes button.
 - `shell-kept`: tabs and panes come back after a relaunch (`window.json`).
 
 ## How to get to it (user POV)
@@ -41,7 +41,7 @@ and closes them with ⌘W.
 - The menu bar's View and Window menus. These are native menus, and they would show on the
   owner's desktop: don't open them.
 - App control: `app_status`, `project_add`, `project_list`, `tab_open`, `tab_list`,
-  `tab_select`, `tab_close`, `pane_split`, `pane_focus`, `layout_set`, `changes_open`.
+  `tab_select`, `tab_close`, `pane_split`, `changes_open`.
 
 ## Driving it with koyo-verify
 
@@ -49,7 +49,8 @@ Preconditions: the baseline. `$B app tab_list '{}'` lists no tab yet.
 
 - **Status.** Read what the window shows with `$B app app_status '{}'`. `dataDir` is
   `.superpowers/v/d`, and the fixture repository is the selected project.
-- **Open a tab of each kind.** Run `$B app tab_open '{"kind":"terminal","command":["/bin/zsh","-f"],"select":true}'`,
+- **Open a tab of each kind.** Run `$B mcp terminal_open '{"command":["/bin/zsh","-f"]}'` and
+  `$B app tab_open '{"kind":"terminal","terminal":"<its handle>","select":true}'`,
   `$B app tab_open '{"kind":"chat","select":true}'` and
   `$B app tab_open '{"kind":"browser","url":"file://'$PWD'/.superpowers/v/fixture/focus.html","viewport":{"fill":true},"select":true}'`.
   Each answers `{pane, tab, worktree}`. `$B app tab_list '{}'` lists all three, and within about
@@ -59,13 +60,12 @@ Preconditions: the baseline. `$B app tab_list '{}'` lists no tab yet.
   the selected one. Take a shot to see the highlighted row.
 - **Close and reopen.** `$B probe 'key 13 w cmd' 'wait 300'` closes the shown tab, which
   leaves `tab_list`. `$B probe 'key 17 t cmd shift' 'wait 500'` brings it back.
-- **Split.** `$B app pane_split '{"pane":<pane>,"edge":"right","kind":"terminal","command":["/bin/zsh","-f"]}'`.
-  A shot shows two panes. `$B app pane_focus '{"pane":<new pane>}'` moves the focus.
+- **Split.** `$B app tab_open '{"kind":"terminal","terminal":"<handle>","split":{"pane":<pane>,"edge":"right"}}'`.
+  A shot shows two panes. `$B app tab_select '{"pane":<new pane>}'` moves the focus.
 - **Layout.** Write `tabs` in the settings file with `jq` (`.tabs = "TopRail"`, as in
   [settings.md](./settings.md), `settings-file`): within 2 s the shot shows the rail, with the
   pinned and unpinned pages and the selected worktree's tabs on it. `.address_bar = "Page"` moves the address into
-  each page's toolbar. `$B app layout_set '{"sidebar":false}'` hides the sidebar, as ⌘B does
-  (`$B probe 'key 11 b cmd'`). A fresh start with the choice already made is
+  each page's toolbar. ⌘B hides the sidebar (`$B probe 'key 11 b cmd'`). A fresh start with the choice already made is
   `$B prepare --tabs Sidebar --address-bar Page`.
 - **Switcher** (a floating panel: SKILL.md, rule 5, so close it at
   once). Hold ⌃ and press ⇥ with `$B probe 'key 48 "\t" ctrl'`, then take

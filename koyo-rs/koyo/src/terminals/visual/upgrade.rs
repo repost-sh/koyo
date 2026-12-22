@@ -65,7 +65,7 @@ pub(super) fn other_build(drawn: &mut Drawn, said: &mut Vec<String>) -> Result<(
     control::holds(
         drawn,
         "the shell back on this build's daemon, at its prompt",
-        |state| state.status == Status::Idle && state.reason == "prompt",
+        |state| state.status == Status::Prompt,
     )?;
     said.push(format!("{}", drawn.save("replaced.png")?.display()));
     said.push(

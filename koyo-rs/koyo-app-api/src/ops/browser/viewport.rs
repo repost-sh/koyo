@@ -193,7 +193,7 @@ pub struct BrowserViewportInput {
     pub screenshot: Option<bool>,
 }
 
-/// The viewport a browser page opens at (`tab_open`, `pane_split`), as `browser_viewport`
+/// The viewport a browser page opens at (`tab_open`), as `browser_viewport`
 /// sets one: a free size, a preset, or filling the pane. Left out, the person's default for
 /// pages agents open applies (Settings → MCP server: responsive mode at 1440 × 900 unless
 /// they changed it).

@@ -160,9 +160,10 @@ mod tests {
     /// A daemon at `name` under the target folder, whose stop no one asks for.
     fn daemon(name: &str) -> Daemon {
         let dir = TermDir::at(Path::new(env!("KOYO_TARGET_DIR")).join("test-daemons").join(name));
-        let registry = Registry::load(dir.registry());
+        let host = host("/bin/sh");
+        let registry = Registry::load(dir.registry(), &host);
         let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
-        Daemon::new(dir, registry, stopper, host("/bin/sh"))
+        Daemon::new(dir, registry, stopper, host)
     }
 
     #[test]

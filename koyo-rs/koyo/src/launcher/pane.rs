@@ -13,7 +13,7 @@ use super::here::Here;
 use super::view::{self, Launcher, WIDTH};
 use super::Opens;
 use crate::keyboard::Intent;
-use crate::model::{Content, NewPane, Pane, Tab, Win, Workspace};
+use crate::model::{Content, Pane, Tab, Win, Workspace};
 use crate::shell::{Shared, Shell};
 
 /// How far down its pane the launcher sits.
@@ -139,7 +139,7 @@ impl Shared {
     pub(crate) fn launcher_on_empty_branch(&mut self, by: Win, cx: &mut Context<Self>) {
         if self.lacks_launcher(by) {
             self.workspace
-                .push_tab(by, Tab::Single(Pane::new(NewPane::Launcher)));
+                .push_tab(by, Tab::Single(Pane::of(Content::Launcher)));
             cx.notify();
         }
     }

@@ -53,6 +53,10 @@ pub struct Update {
     pub git: Git,
     /// The first scan is done: everything git doesn't ignore is listed.
     pub scanned: Option<Scanned>,
+    /// The checkout is watched: whatever is written from now on is told. Said once, first of all
+    /// where it's watched already, so a consumer that reads what it needs only then misses
+    /// nothing written while the watch was starting.
+    pub watched: bool,
     /// Why writes aren't followed, if the platform couldn't watch the checkout.
     pub unwatched: Option<String>,
 }
@@ -104,6 +108,7 @@ impl Update {
             && self.written.is_empty()
             && self.git.is_empty()
             && self.scanned.is_none()
+            && !self.watched
             && self.unwatched.is_none()
     }
 
@@ -123,6 +128,7 @@ impl Update {
             },
             git: if written { self.git } else { Git::default() },
             scanned: self.scanned.filter(|_| listed),
+            watched: self.watched && written,
             unwatched: self.unwatched.clone(),
         }
     }
@@ -135,7 +141,8 @@ impl Update {
         }
         let mut added = false;
         if feed.written() {
-            added = !other.written.is_empty() || !other.git.is_empty();
+            added = !other.written.is_empty() || !other.git.is_empty() || other.watched;
+            self.watched |= other.watched;
             self.written.merge(&other.written, most);
             self.git.merge(other.git);
         }

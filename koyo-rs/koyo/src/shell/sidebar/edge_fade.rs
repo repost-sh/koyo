@@ -1,7 +1,6 @@
 //! The sidebar's scrolling rows fading as they reach an edge there's more past, so none is cut off:
 //! whole at an end they're scrolled to, and the further from it the more of the fade there is. The
-//! rows themselves fade, as they're on a card the window's blur shows through, which no colour
-//! could be laid over.
+//! rows themselves fade, to whatever is under them.
 
 use gpui_kit::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,

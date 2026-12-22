@@ -233,12 +233,6 @@ impl TermClient {
             .read_log(handle, kind, from, max_bytes)
     }
 
-    /// The PNG of terminal `handle`'s screenshot at `path`, as its screenshots log names it.
-    /// Blocks like a call.
-    pub fn screenshot(&self, handle: &Handle, path: &str) -> Result<Vec<u8>, ClientError> {
-        self.connection_now()?.read_screenshot(handle, path)
-    }
-
     /// Keeps `theme` for the daemon to tell every terminal's program, in every session from
     /// now on; whether it changed, when `send_theme` tells the daemon connected now.
     pub fn keep_theme(&self, theme: Theme) -> bool {
@@ -268,8 +262,8 @@ impl TermClient {
 
     /// Attaches `handle` as `options` says, on a stream of the view's own: it starts with a
     /// snapshot, or with the output from `since` on when it's a view that showed the terminal
-    /// up to there and the daemon still holds it. An observer, which never sizes the terminal,
-    /// says no size. Blocks like a call.
+    /// up to there and the daemon still holds it. A view that only watches says no size. Blocks
+    /// like a call.
     pub fn attach(
         &self,
         handle: &Handle,

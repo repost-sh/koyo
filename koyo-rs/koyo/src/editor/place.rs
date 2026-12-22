@@ -1,5 +1,5 @@
 //! A place in a file to show in the Editor: what a link in a chat or a terminal, Go to File
-//! and an agent's `file_open` each turn what they were given into.
+//! and an agent's `tab_open` each turn what they were given into.
 
 use std::path::PathBuf;
 

@@ -10,15 +10,14 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, TestAppContext};
 use koyo_git::{Head, Worktree};
 
 use super::{chat, drag, drawn, sidebar_shell};
-use crate::editor::Show;
+use crate::model::BranchUnit;
 use crate::model::Win;
-use crate::model::{BranchUnit, NewPane};
 use crate::place::{HostId, Seat};
-use crate::test_support::{editors_asked, tabs};
 use crate::projects::read_worktrees;
 use crate::settings::{self, BranchPrefix, Tabs};
 use crate::shell::Shell;
-use crate::test_support::{center_of, click, close_shown, draw, git, hover, press, reopened};
+use crate::test_support::tabs;
+use crate::test_support::{click, close_shown, draw, git, press, reopened};
 
 /// The sidebar with the tabs in it on a project `name` with worktrees `feat` and `fix` beside its
 /// main checkout, listed in that order: the window, the shell and the main checkout.
@@ -220,42 +219,6 @@ fn with_the_tabs_in_the_sidebar_a_tabless_branchs_row_selects_it_for_cmd_t(
     cx: &mut TestAppContext,
 ) {
     a_click_on_a_tabless_branchs_row_selects_it_for_cmd_t("sidebar-tabless-side", Tabs::Sidebar, cx);
-}
-
-/// The Changes button in a pane's header is the selected branch's: it shows that branch's
-/// changes in its Editor, and once another branch is selected, it's that one's. A branch's row
-/// has none.
-#[gpui_kit::test]
-fn the_changes_button_is_the_selected_branchs(cx: &mut TestAppContext) {
-    let (window, shell, _) = with_worktrees("sidebar-panel-buttons", cx);
-    let with_a_tab = |cx: &mut TestAppContext| {
-        shell.update(cx, |shell, cx| {
-            let by = shell.win;
-            shell.shared.update(cx, |shared, cx| {
-                shared.workspace.new_tab(by, NewPane::Chat);
-                cx.notify();
-            });
-        });
-    };
-    with_a_tab(cx);
-    let feat = cx.read(|cx| folder_of(shell.read(cx), "feat", cx));
-    hover(window, center_of(window, "sidebar-branch-0-1", cx), cx);
-    draw(window, cx);
-    let row = drawn(window, "sidebar-branch-0-1", cx).expect("feat's row");
-    let changes = drawn(window, "show-changes-0-0", cx).expect("main's Changes");
-    assert!(!row.contains(&changes.center()), "none on a branch's row");
-
-    click(window, "sidebar-branch-0-1", cx);
-    with_a_tab(cx);
-    draw(window, cx);
-    assert!(drawn(window, "show-changes-0-0", cx).is_none(), "main's is gone");
-    click(window, "show-changes-0-1", cx);
-    let selected = cx.read(|cx| {
-        let workspace = &shell.read(cx).shared.read(cx).workspace;
-        workspace.branch(Win::Main).unwrap().worktree.path.clone()
-    });
-    assert_eq!(selected, feat, "feat stays selected");
-    assert_eq!(editors_asked(&shell, cx), [[Show::Changes]], "feat's Editor shows its changes");
 }
 
 #[gpui_kit::test]

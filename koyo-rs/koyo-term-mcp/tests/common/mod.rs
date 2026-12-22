@@ -20,21 +20,18 @@ use koyo_app_api::ops::settings::{
 };
 use koyo_app_api::ops::tab::{PersonsTabs, TabListOutput};
 use koyo_app_api::rpc::control_folder;
-use koyo_app_api::rpc::Follow;
 use koyo_app_api::stand_in::{Answer, Call, Heard, StandIn};
 use koyo_daemon::DaemonDir;
 use koyo_term_control::catalog::Scope;
 use koyo_term_control::{DaemonCommand, OwnDaemon, TermDir};
 use koyo_term_mcp::{AppSide, Config, Launcher, Lists, Reach, Server, on_socket, serve};
+use rmcp::ServiceExt as _;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, ClientRequest,
-    Implementation, ProtocolVersion, Request, ResourceUpdatedNotificationParam,
-    SubscribeRequestParams, UnsubscribeRequestParams,
+    CallToolRequestParams, CallToolResult, ClientCapabilities, ClientConfig, Implementation,
+    ProtocolVersion,
 };
-use rmcp::service::{ClientServiceExt as _, NotificationContext, RoleClient, RunningService};
-use rmcp::{ClientHandler, ClientLifecycleMode};
+use rmcp::service::{RoleClient, RunningService};
 use serde_json::{Value, json};
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// How long a test waits for something the app or the client should hear.
 pub const HEARING: Duration = Duration::from_secs(20);
@@ -70,7 +67,6 @@ pub fn config(dir: &Path) -> Config {
         daemon: Reach::Own(OwnDaemon::new(TermDir::at(dir.join("term")), command)),
         grants: Scope::AGENT.to_vec(),
         cwd: None,
-        session: None,
         client: None,
         release: "0",
     }
@@ -98,9 +94,7 @@ pub fn relay(dir: &Path, folder: &DaemonDir, launcher: Option<Launcher>) -> Serv
 /// Never: the states are the app's own types.
 pub fn answers(call: &Call) -> Value {
     match call.operation {
-        "app_status" | "app_focus" | "settings_open" | "settings_close" => {
-            serde_json::to_value(status()).unwrap()
-        }
+        "app_status" => serde_json::to_value(status()).unwrap(),
         "project_list" => serde_json::to_value(ProjectListOutput {
             projects: Vec::new(),
             spaces: Vec::new(),
@@ -199,29 +193,9 @@ impl App {
         }
     }
 
-    /// The read whose states the next follow the app is asked for are, after the session when
-    /// one opens first.
-    ///
-    /// # Panics
-    /// When nothing comes within [`HEARING`], or something else does.
-    pub fn next_follow(&self) -> &'static str {
-        loop {
-            match self.next() {
-                Heard::Follow(read) => return read,
-                Heard::Open(_) => {}
-                Heard::Call(call) => panic!("expected a follow, heard {call:?}"),
-            }
-        }
-    }
-
     /// Whether the app is asked nothing more for a moment.
     pub fn nothing_asked(&self) -> bool {
         self.0.next_within(Duration::from_millis(300)).is_none()
-    }
-
-    /// Has every follow of `Op` sent its state again, as the app does when it changed.
-    pub fn push<Op: Follow>(&self) {
-        self.0.push::<Op>();
     }
 
     /// Stops it: it lets the folder go and ends every connection, as a quitting app does.
@@ -230,68 +204,21 @@ impl App {
     }
 }
 
-/// An MCP client that hands over the URIs of `notifications/resources/updated`.
-pub struct Recorder {
-    config: ClientConfig,
-    updates: UnboundedSender<String>,
-}
+pub type Session = RunningService<RoleClient, ClientConfig>;
 
-impl ClientHandler for Recorder {
-    fn get_info(&self) -> ClientConfig {
-        self.config.clone()
-    }
-
-    async fn on_resource_updated(
-        &self,
-        params: ResourceUpdatedNotificationParam,
-        _context: NotificationContext<RoleClient>,
-    ) {
-        let _ = self.updates.send(params.uri);
-    }
-}
-
-pub type Session = RunningService<RoleClient, Recorder>;
-
-/// A client named [`CLIENT`] on `version` (`initialize` up to 2025-11-25, `server/discover`
-/// from 2026-07-28 on) in a session with `server`, and the resource updates it hears.
+/// A client named [`CLIENT`] in a session with `server`.
 ///
 /// # Panics
 /// When the session doesn't start.
-pub async fn connect(
-    server: Server,
-    version: ProtocolVersion,
-) -> (Session, UnboundedReceiver<String>) {
+pub async fn connect(server: Server) -> Session {
     let (server_io, client_io) = tokio::io::duplex(1 << 16);
     tokio::spawn(async move { serve(server, server_io).await });
-    let (updates, heard) = unbounded_channel();
     let config = ClientConfig::new(
         ClientCapabilities::default(),
         Implementation::new(CLIENT, "9.9"),
     )
-    .with_protocol_version(version.clone());
-    let lifecycle = if version.has_initialize() {
-        ClientLifecycleMode::Initialize
-    } else {
-        ClientLifecycleMode::Discover {
-            preferred_versions: vec![version],
-        }
-    };
-    let session = Recorder { config, updates }
-        .serve_with_lifecycle(client_io, lifecycle)
-        .await
-        .unwrap();
-    (session, heard)
-}
-
-/// The next thing `heard` hears.
-///
-/// # Panics
-/// When nothing comes within [`HEARING`].
-pub async fn next<T>(heard: &mut UnboundedReceiver<T>) -> T {
-    tokio::time::timeout(HEARING, heard.recv())
-        .await
-        .unwrap()
-        .unwrap()
+    .with_protocol_version(ProtocolVersion::V_2025_11_25);
+    config.serve(client_io).await.unwrap()
 }
 
 /// Calls tool `name` with `arguments`, an object.
@@ -320,17 +247,4 @@ pub fn texts(result: &CallToolResult) -> Vec<String> {
 pub fn failure(result: &CallToolResult) -> Value {
     assert_eq!(result.is_error, Some(true), "{result:?}");
     result.structured_content.clone().unwrap()
-}
-
-/// `resources/subscribe`, or `resources/unsubscribe` when not `on`.
-///
-/// # Panics
-/// When the server refuses.
-pub async fn legacy(session: &Session, uri: &str, on: bool) {
-    let request = if on {
-        ClientRequest::SubscribeRequest(Request::new(SubscribeRequestParams::new(uri)))
-    } else {
-        ClientRequest::UnsubscribeRequest(Request::new(UnsubscribeRequestParams::new(uri)))
-    };
-    session.peer().send_request(request).await.unwrap();
 }

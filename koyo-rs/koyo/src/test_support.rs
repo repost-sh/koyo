@@ -14,8 +14,8 @@ use gpui_kit::{
 };
 #[cfg(test)]
 use koyo_term_control::{
-    Account, Actor, Control, Event, EventKind, Handle, NameFrom, Status, TerminalRecord,
-    TerminalSummary, WorktreeRef,
+    Account, Actor, Control, Event, EventKind, Handle, Status, TerminalRecord, TerminalSummary,
+    WorktreeRef,
 };
 
 #[cfg(test)]
@@ -40,7 +40,7 @@ mod tabs;
 #[cfg(test)]
 pub use keys::{act, frames, press, pressed};
 #[cfg(test)]
-pub use panes::{iphone, launcher_in, terminals_listed};
+pub use panes::{grouped, iphone, launcher_in, term, terminal_pane, terminals_listed};
 #[cfg(test)]
 pub use pinned::{loose, pin, pinned, shown};
 #[cfg(test)]
@@ -391,18 +391,25 @@ pub fn press_prompt(window: AnyWindowHandle, cx: &mut TestAppContext) {
     draw(window, cx);
 }
 
-/// Terminal `handle` as the daemon lists it: called `name`, at its prompt in the checkout at
-/// `worktree`.
+/// Terminal `handle` as the daemon lists it: running what's called `runs`, at its prompt in the
+/// checkout at `worktree`.
 #[cfg(test)]
-pub fn terminal_listed(handle: &str, name: &str, worktree: &Path) -> TerminalSummary {
+pub fn terminal_listed(handle: &str, runs: &str, worktree: &Path) -> TerminalSummary {
     let at = worktree.to_str().expect("a path that's text");
     TerminalSummary {
         record: TerminalRecord {
-            name: name.into(),
-            ..terminal_record(handle, at, Status::Idle, "prompt")
+            runs: runs.into(),
+            ..terminal_record(handle, at, Status::Prompt, "")
         },
         preview: String::new(),
     }
+}
+
+/// The version the daemon's next event takes, a test's as a daemon's: one past every one before.
+#[cfg(test)]
+pub fn next_version() -> u64 {
+    static SAID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }
 
 /// What the daemon says of terminal `handle` going to `status` for `reason`.
@@ -410,6 +417,7 @@ pub fn terminal_listed(handle: &str, name: &str, worktree: &Path) -> TerminalSum
 pub fn status_event(handle: &str, status: Status, reason: &str) -> Event {
     Event {
         handle: Handle(handle.into()),
+        version: next_version(),
         kind: EventKind::Status {
             status,
             reason: reason.into(),
@@ -418,8 +426,8 @@ pub fn status_event(handle: &str, status: Status, reason: &str) -> Event {
     }
 }
 
-/// A terminal as the daemon tells of it: `handle`, named after it, in the checkout at
-/// `worktree`, at `status` for `reason`.
+/// A terminal as the daemon tells of it: `handle`, running what's called after it, in the
+/// checkout at `worktree`, at `status` for `reason`.
 #[cfg(test)]
 pub fn terminal_record(
     handle: &str,
@@ -434,7 +442,6 @@ pub fn terminal_record(
             repo_main: worktree.into(),
             branch: None,
         }),
-        name: handle.into(),
         title: None,
         cwd: worktree.into(),
         runs_in: worktree.into(),
@@ -442,7 +449,6 @@ pub fn terminal_record(
         env: std::collections::BTreeMap::new(),
         account: Account::InUse,
         size: koyo_term_control::Size::default(),
-        labels: std::collections::BTreeSet::new(),
         created_ms: 1,
         created_by: Actor::system(),
         incarnation: 1,
@@ -457,7 +463,9 @@ pub fn terminal_record(
         last_output_ms: 1,
         pinned: None,
         chat: None,
-        name_from: NameFrom::Given,
-        lead: None,
+        runs: handle.into(),
+        process: None,
+        close_after_exit: koyo_term_control::CloseAfterExit::Never,
+        version: 0,
     }
 }

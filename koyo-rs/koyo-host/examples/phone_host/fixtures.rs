@@ -1,6 +1,6 @@
 //! What the phone's core says, captured for the app's unit tests (`phone_host fixtures`): a
-//! phone of the core's own joins a host and works its projects, chats, terminals and its Mac's
-//! layout, and each
+//! phone of the core's own joins a host and works its home, its projects, chats, terminals and its
+//! Mac's layout, and each
 //! answer, error and update it gives is kept as the C boundary carries it, JSON as serde writes
 //! it, and each terminal screen as the frames packed since the terminal was attached, beside the
 //! core's own reading of them (`packed::unpack`).
@@ -21,9 +21,11 @@ use koyo_term_control::Handle;
 use crate::host::{Failed, Host};
 
 mod chats;
+mod home;
 mod layouts;
 mod lost;
 mod made;
+mod made_home;
 mod projects;
 mod terminals;
 mod worktrees;
@@ -175,14 +177,15 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
     let main = |listed: &&koyo_phone::Project| {
         (listed.worktrees.iter()).any(|worktree| worktree.checkout.path == project)
     };
-    let listed = listed.iter().find(main).ok_or("the pool's list hasn't the host's project")?;
+    let listed = listed.iter().find(main).ok_or("the home hasn't the host's project")?;
     worktrees::capture(&phone, out, device, (&project, listed))?;
-    chats::capture(&phone, out, device, &project)?;
-    terminals::capture(host, &phone, out, device, &project)?;
+    let (thread, terminal, alone) = home::capture(&phone, out, device, &project)?;
+    chats::capture(&phone, out, device, (&project, thread))?;
+    terminals::capture(host, &phone, out, device, &terminal.handle)?;
     let checkout = (listed.worktrees.iter())
         .find(|worktree| worktree.checkout.path == project)
         .map(|worktree| worktree.checkout.id.clone())
-        .ok_or("the pool's list hasn't the project's main checkout")?;
+        .ok_or("the home hasn't the project's main checkout")?;
     let placed = (project.as_path(), &checkout, &listed.key);
     errors.extend(layouts::capture(host, &phone, out, device, placed)?);
     errors.extend(live_errors(&phone, device));
@@ -194,6 +197,7 @@ pub fn capture(host: &Host, out: &Path) -> Result<(), Failed> {
         format!("[{}]", errors.join(",")).into_bytes(),
     )?;
     put(out, "update-checkout.json", serde_json::to_vec(&made::checkout())?)?;
+    put(out, "update-home-made.json", serde_json::to_vec(&made_home::home(&alone)?)?)?;
     put(out, "requests.json", serde_json::to_vec(&made::requests())?)?;
     put(
         out,
@@ -234,7 +238,7 @@ fn live_errors(phone: &Recorder, host: DeviceId) -> Vec<Result<Answer, PhoneErro
     let nobody = DeviceId::from_bytes([9; 32]);
     let elsewhere = Handle("term_not_attached".to_owned());
     vec![
-        phone.ask(Request::Projects { host: nobody }),
+        phone.ask(Request::Home { host: nobody }),
         phone.ask(Request::Terminal {
             host,
             terminal: elsewhere.clone(),

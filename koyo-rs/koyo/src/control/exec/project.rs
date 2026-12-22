@@ -10,7 +10,7 @@ use koyo_app_api::ops::project::{
     ProjectRemoveOutput, SpaceInfo,
 };
 
-use super::super::{Caller, policy};
+use super::super::Caller;
 use crate::place::Key;
 use crate::settings;
 use crate::shell::Shell;
@@ -41,8 +41,8 @@ pub(crate) fn list(cx: &mut App) -> Result<ProjectListOutput, ControlError> {
 }
 
 /// Adds the repository the folder at `input`'s path is in, by its main checkout; a relative
-/// path is the caller's working folder's, and refused from a caller with none. Selected when
-/// `select` says, or as the person set what agents open to show.
+/// path is the caller's working folder's, and refused from a caller with none. Selected only when
+/// `select` says.
 pub(crate) fn add(
     caller: &Caller,
     input: &ProjectAddInput,
@@ -59,7 +59,7 @@ pub(crate) fn add(
             )));
         }
     };
-    let shown = policy::shows(input.select, cx);
+    let shown = input.select;
     if !folder.is_dir() {
         return Err(ControlError::not_found(format!(
             "No folder is at {}.",

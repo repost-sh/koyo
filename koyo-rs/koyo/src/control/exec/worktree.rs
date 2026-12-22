@@ -15,8 +15,8 @@ use koyo_app_api::ops::worktree::{
 use koyo_git::Ref;
 use koyo_workspace_control::{Head, Inspected, Loss};
 
+use super::super::Caller;
 use super::super::confirm::Question;
-use super::super::{Caller, policy};
 use super::{
     Exec, info, main_shell, select, try_update_shell, update_shell, window_closed,
 };
@@ -89,7 +89,7 @@ pub(crate) fn branches(
 }
 
 /// Makes a worktree as the New Worktree dialog does, and lists it: selected with a chat open on
-/// it when `select` says, or as the person set what agents open to show.
+/// it only when `select` says.
 pub(crate) fn create(
     caller: &Caller,
     input: WorktreeCreateInput,
@@ -102,7 +102,7 @@ pub(crate) fn create(
             "Name the branch to work on as `base` when `existing` is true.",
         ));
     }
-    let select = policy::shows(input.select, cx);
+    let select = input.select;
     let reading = new_worktree::read_branches(project.seat.clone(), cx);
     Ok(Exec::Later(cx.spawn(async move |cx: &mut AsyncApp| {
         let branches = reading.await.map_err(ControlError::git_failed)?;

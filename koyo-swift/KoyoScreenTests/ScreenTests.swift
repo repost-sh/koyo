@@ -31,6 +31,15 @@ struct ScreenTests {
         try await Screen.check("home-reconnecting", HomeView(phone: phone).environment(phone))
     }
 
+    /// The accounts the bar's button opens, a Mac's panel on the phone: two of Claude's, the one
+    /// in use near its week's end and past its 5 hours' line, and a Google profile.
+    @Test func accounts() async throws {
+        let listed = try Given.accounts(Given.claudes + [Given.google])
+        let phone = Given.phone(taking: [try Given.member(), listed])
+        let mac = try Given.macbook()
+        try await Screen.check("accounts", AccountsPanel(mac: mac).environment(phone))
+    }
+
     @Test func devices() async throws {
         let phone = Given.phone(taking: [try Given.pool()])
         try await Screen.check("devices", NavigationStack { DevicesView() }.environment(phone))
@@ -75,8 +84,7 @@ struct ScreenTests {
 
     @Test func terminal() async throws {
         let phone = Given.phone(taking: try Given.home())
-        let host = try Given.macbook()
-        let listed = try #require(phone.terminalLists[host]?.first)
+        let (host, _, listed) = try Given.sessions(of: try Given.listed())
         let screen = try TerminalScreen.frame(
             of: listed.record.handle,
             on: host,
@@ -97,7 +105,7 @@ struct ScreenTests {
 
     @Test func newWorktree() async throws {
         let phone = Given.phone(taking: try Given.home())
-        let project = try #require(phone.projects.first)
+        let project = try #require(Given.projects(of: try Given.listed()).first)
         let checkout = try #require(project.worktrees.first)
         let sheet = NewWorktreeSheet(
             ask: NewWorktreeAsk(phone: phone, project: project, checkout: checkout),
@@ -111,7 +119,7 @@ struct ScreenTests {
 
     @Test func deleteWorktree() async throws {
         let phone = Given.phone(taking: try Given.home())
-        let project = try #require(phone.projects.first)
+        let project = try #require(Given.projects(of: try Given.listed()).first)
         let checkout = try #require(project.worktrees.first)
         let side = try #require(project.worktrees.last)
         let sheet = DeleteWorktreeSheet(
@@ -149,7 +157,7 @@ struct ScreenTests {
             let scroll = try #require(pager)
 
             @MainActor
-            func expectSettled(pane: UInt64, onTerminal: Bool, label: String) async throws {
+            func expectSettled(pane: TabPane, onTerminal: Bool, label: String) async throws {
                 _ = try await Screen.waitUntil {
                     harness.navigator.panes.shown.pane(of: tab) == pane
                         && (onTerminal
@@ -173,16 +181,16 @@ struct ScreenTests {
             }
 
             chatInput.becomeFirstResponder()
-            try await expectSettled(pane: 2, onTerminal: false, label: "initial chat focus")
+            try await expectSettled(pane: .pane(2), onTerminal: false, label: "initial chat focus")
 
             scroll.setContentOffset(.zero, animated: true)
-            try await expectSettled(pane: 1, onTerminal: true, label: "scroll to terminal")
+            try await expectSettled(pane: .pane(1), onTerminal: true, label: "scroll to terminal")
 
-            harness.navigator.panes.show(2, of: harness.layoutKey)
-            try await expectSettled(pane: 2, onTerminal: false, label: "switch back to chat")
+            harness.navigator.panes.show(.pane(2), of: harness.layoutKey)
+            try await expectSettled(pane: .pane(2), onTerminal: false, label: "switch back to chat")
 
-            harness.navigator.panes.show(1, of: harness.layoutKey)
-            try await expectSettled(pane: 1, onTerminal: true, label: "switch to terminal")
+            harness.navigator.panes.show(.pane(1), of: harness.layoutKey)
+            try await expectSettled(pane: .pane(1), onTerminal: true, label: "switch to terminal")
         }
     }
 
@@ -252,7 +260,7 @@ struct ScreenTests {
             }
             #expect(chatReady, "expected chat header blur")
 
-            harness.navigator.panes.show(1, of: harness.layoutKey)
+            harness.navigator.panes.show(.pane(1), of: harness.layoutKey)
             let landed = try await Screen.waitUntil {
                 guard
                     let pager = Screen.firstDescendant(
@@ -299,9 +307,7 @@ struct ScreenTests {
 
     func splitTabHarness(layout name: String, openTerminal: Bool) throws -> SplitTabHarness {
         let phone = Given.phone(taking: try Given.home())
-        let host = try Given.macbook()
-        let listedThread = try #require(phone.threads[host]?.first)
-        let listedTerminal = try #require(phone.terminalLists[host]?.first)
+        let (host, listedThread, listedTerminal) = try Given.sessions(of: try Given.listed())
         let layoutUpdate = try Given.layout(
             name,
             terminal: listedTerminal.record.handle,

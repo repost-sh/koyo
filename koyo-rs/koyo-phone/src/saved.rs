@@ -2,9 +2,10 @@
 //! last list it read to know where to connect"), kept as a device keeps its files
 //! (`koyo_pool_api::kept`).
 
-use std::fs;
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Path, PathBuf};
+
+use koyo_pool_api::kept;
 
 /// Where the pool is kept in `folder`.
 pub fn file(folder: &Path) -> PathBuf {
@@ -13,8 +14,5 @@ pub fn file(folder: &Path) -> PathBuf {
 
 /// Forgets the pool kept in `folder`.
 pub fn forget(folder: &Path) -> io::Result<()> {
-    match fs::remove_file(file(folder)) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
-    }
+    kept::remove(&file(folder))
 }

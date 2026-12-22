@@ -1,12 +1,12 @@
 //! Who may write to the terminal. A person may while no agent
 //! holds it. While one does, their input is refused: only their Take control, a claim, takes
 //! the terminal, and from then on agents stay out until they give it back. An agent writes
-//! under a lease it claims, renews by acting, and loses when it lapses, its session ends, or
-//! another agent takes over.
+//! under a lease it claims, renews by acting, and loses when it lapses or its session ends; no
+//! agent takes a terminal another holds.
 
 use koyo_term_control::{
-    Actor, ActorKind, AttachMode, ControlChange, Controller, ErrorCode, ErrorDetails, EventKind,
-    ProtocolError, now_ms,
+    Actor, ActorKind, ControlChange, Controller, ErrorCode, ErrorDetails, EventKind, ProtocolError,
+    now_ms,
 };
 
 use super::Session;
@@ -61,46 +61,27 @@ impl Session {
     }
 
     /// A person's claim, their Take control, takes the terminal from whoever holds it; an
-    /// agent's takes a free terminal, or with `takeover` another agent's, never a person's.
-    pub(super) fn claim(
-        &mut self,
-        actor: &Actor,
-        takeover: bool,
-        reason: Option<String>,
-    ) -> Result<(), ProtocolError> {
+    /// agent's takes a free terminal, never one another holds.
+    pub(super) fn claim(&mut self, actor: &Actor) -> Result<(), ProtocolError> {
         self.expire_lease();
         if actor.kind != ActorKind::Agent {
             self.human_takes(actor);
             return Ok(());
         }
-        let previous = self.record.control.holder.clone();
-        match &previous {
+        match &self.record.control.holder {
             Some(Controller::Agent { actor: holder, .. }) if holder.id == actor.id => {
                 return self.renew(actor);
             }
-            Some(Controller::Human { .. }) => return Err(self.refusal(actor)),
-            Some(Controller::Agent { .. }) if !takeover => return Err(self.refusal(actor)),
-            _ => {}
+            Some(_) => return Err(self.refusal(actor)),
+            None => {}
         }
         let now = now_ms();
         let controller = Controller::Agent {
             actor: actor.clone(),
             since_ms: now,
             lease_until_ms: now + LEASE_MS,
-            reason: reason.clone(),
         };
-        self.taken.remove(&actor.id);
-        let change = match previous {
-            Some(Controller::Agent { actor: from, .. }) => {
-                self.taken.insert(from.id.clone(), controller.clone());
-                ControlChange::Taken {
-                    by: actor.clone(),
-                    from,
-                    reason,
-                }
-            }
-            _ => ControlChange::Claimed { by: actor.clone() },
-        };
+        let change = ControlChange::Claimed { by: actor.clone() };
         self.set_control(Some(controller), change);
         Ok(())
     }
@@ -108,7 +89,6 @@ impl Session {
     /// Gives up what `actor` holds: a person's "Give back" opens the terminal to agents again.
     /// Releasing what the caller doesn't hold changes nothing.
     pub(super) fn release(&mut self, actor: &Actor) {
-        self.taken.remove(&actor.id);
         let change = match &self.record.control.holder {
             Some(Controller::Human { .. }) if actor.kind == ActorKind::Human => {
                 ControlChange::HumanReleased { by: actor.clone() }
@@ -152,7 +132,6 @@ impl Session {
         if actor.kind != ActorKind::Agent {
             return;
         }
-        self.taken.remove(&actor.id);
         if let Some(Controller::Agent { actor: holder, .. }) = &self.record.control.holder
             && holder.id == actor.id
         {
@@ -175,17 +154,6 @@ impl Session {
         }
     }
 
-    /// Who watches without writing: the clients attached to observe.
-    pub(super) fn refresh_observers(&mut self) {
-        let mut observers: Vec<Actor> = (self.views.values())
-            .filter(|attached| attached.mode == AttachMode::Observe)
-            .map(|attached| attached.client.actor.clone())
-            .collect();
-        observers.sort_by(|a, b| a.id.cmp(&b.id));
-        observers.dedup_by(|a, b| a.id == b.id);
-        self.record.control.observers = observers;
-    }
-
     /// A person takes the terminal, from an agent or from no one, until they give it back.
     fn human_takes(&mut self, actor: &Actor) {
         if matches!(self.record.control.holder, Some(Controller::Human { .. })) {
@@ -203,36 +171,29 @@ impl Session {
     /// does; an agent, while the person or another agent does.
     fn refusal(&self, actor: &Actor) -> ProtocolError {
         let holder = self.record.control.holder.clone();
-        let (code, message, holder) = match (holder, self.taken.get(&actor.id)) {
-            (Some(holder @ Controller::Agent { .. }), _) if actor.kind == ActorKind::Human => (
+        let (code, message, holder) = match holder {
+            Some(holder @ Controller::Agent { .. }) if actor.kind == ActorKind::Human => (
                 ErrorCode::ControlRequired,
                 format!("{} holds this terminal; take control to type in it", holder.actor().label),
                 Some(holder),
             ),
-            (Some(holder @ Controller::Human { .. }), _) => (
+            Some(holder @ Controller::Human { .. }) => (
                 ErrorCode::PersonHasControl,
                 "a person took this terminal over; leave it alone and open another in the \
                  worktree"
                     .to_owned(),
                 Some(holder),
             ),
-            (_, Some(taker)) => (
-                ErrorCode::ControlTakenBy,
-                format!(
-                    "{} took control of this terminal; claim it again to go on",
-                    taker.actor().label
-                ),
-                Some(taker.clone()),
-            ),
-            (Some(holder), None) => (
+            Some(holder) => (
                 ErrorCode::ControlRequired,
                 format!(
-                    "{} holds this terminal; claim it with takeover to displace it",
+                    "{} holds this terminal; open another in the worktree, or wait until it's \
+                     free",
                     holder.actor().label
                 ),
                 Some(holder),
             ),
-            (None, None) => (
+            None => (
                 ErrorCode::ControlRequired,
                 "claim the terminal before writing to it".to_owned(),
                 None,
@@ -250,14 +211,8 @@ impl Session {
         let from = (self.record.control.holder.as_ref()).map(|holder| holder.actor().clone());
         self.log_control(&change, from.as_ref());
         self.record.control.holder = holder;
-        self.publish(false);
-        self.daemon.broadcast(
-            &self.record,
-            &EventKind::Control {
-                change,
-                control: self.record.control.clone(),
-            },
-        );
+        let control = self.record.control.clone();
+        self.tell(&EventKind::Control { change, control }, false);
     }
 }
 

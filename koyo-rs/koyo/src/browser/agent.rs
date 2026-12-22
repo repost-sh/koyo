@@ -213,7 +213,7 @@ impl BrowserView {
             Ok(()) | Err(AgentError::NotOpen(NotOpen::Starting | NotOpen::StartPage)) => {}
             Err(why) => return Err(why),
         }
-        (self.agent_claims(actor.clone(), false, None, cx)).map_err(AgentError::Refused)?;
+        (self.agent_claims(actor.clone(), None, cx)).map_err(AgentError::Refused)?;
         self.navigate(url, cx);
         Ok(())
     }
@@ -227,7 +227,7 @@ impl BrowserView {
         cx: &mut Context<Self>,
     ) -> Result<(), AgentError> {
         self.ready_for_agents(cx)?;
-        (self.agent_claims(actor.clone(), false, None, cx)).map_err(AgentError::Refused)?;
+        (self.agent_claims(actor.clone(), None, cx)).map_err(AgentError::Refused)?;
         let pane = self.pane;
         self.page.loading = true;
         self.send_to_page(AppRequest::Go { pane, to }, cx);
@@ -245,7 +245,7 @@ impl BrowserView {
         (x, y): (f64, f64),
         cx: &mut Context<Self>,
     ) -> Result<Duration, Refused> {
-        self.agent_claims(actor.clone(), false, None, cx)?;
+        self.agent_claims(actor.clone(), None, cx)?;
         if !self.is_open(cx) {
             return Ok(Duration::ZERO);
         }
@@ -288,10 +288,8 @@ pub fn cdp(
 ) -> Result<Task<Answer>, AgentError> {
     view.read(cx).ready_for_agents(cx)?;
     if let Some(actor) = actor {
-        (view.update(cx, |view, cx| {
-            view.agent_claims(actor.clone(), false, None, cx)
-        }))
-        .map_err(AgentError::Refused)?;
+        (view.update(cx, |view, cx| view.agent_claims(actor.clone(), None, cx)))
+            .map_err(AgentError::Refused)?;
     }
     let pane = view.update(cx, |view, cx| {
         view.agent_command_starts(limit, cx);

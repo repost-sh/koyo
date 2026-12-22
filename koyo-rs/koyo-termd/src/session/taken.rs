@@ -9,9 +9,9 @@ use std::sync::Arc;
 use koyo_term_control::{Actor, ErrorCode, ProtocolError, Size, Status, TerminalRecord};
 use koyo_term_engine::Engine;
 
-use super::held::{self, Connected};
 use super::spawning::run;
 use super::{Live, RING_BYTES, Ring, SCROLLBACK_BYTES, Session, engine_size, persist};
+use crate::holder::manager::{self, Connected};
 use crate::server::Daemon;
 
 /// Takes back each terminal of `daemon`'s registry whose program its holder still keeps, as the
@@ -22,12 +22,12 @@ pub fn take_back_all(daemon: &Arc<Daemon>) {
         .cloned()
         .collect();
     for record in ended {
-        let socket = daemon.dir.terminal(&record.handle).join(format!("holder.{}.sock", record.incarnation));
+        let socket = manager::socket(&daemon.dir.terminal(&record.handle), record.incarnation);
         if !socket.exists() {
             continue;
         }
         let handle = record.handle.clone();
-        let connected = match held::connect(&socket) {
+        let connected = match manager::connect(&socket) {
             Ok(connected) => connected,
             Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
                 log::info!("{handle}: its holder is gone");
@@ -53,8 +53,8 @@ fn take_back(
     connected: Connected,
 ) -> Result<TerminalRecord, ProtocolError> {
     let starting = daemon.starting()?;
-    let name = record.name.clone();
-    run(starting, &name, move |daemon, live| {
+    let handle = record.handle.clone();
+    run(starting, &handle, move |daemon, live| {
         Session::taken(daemon, record, live, connected)
     })
 }

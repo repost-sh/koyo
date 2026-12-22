@@ -17,6 +17,11 @@ use crate::theme;
 const SIDE: f32 = 13.;
 const PADDING: f32 = 8.;
 
+/// How wide what's in a sidebar `width` wide may be.
+pub(super) fn inside(width: f32) -> f32 {
+    width - 2. * SIDE - theme::GUTTER
+}
+
 /// A sidebar of the given width on the glass, ending a gutter short of the islands beside it.
 #[derive(IntoElement)]
 pub struct SidebarFrame {

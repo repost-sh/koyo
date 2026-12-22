@@ -5,8 +5,8 @@
 //! the rest.
 //! A message goes with its files, each sent up in pieces as it is sent (`docs/remote.md` 6.4),
 //! and waits in the thread's queue while a turn is on, where the app works it (`queue`).
-//! When the connection to a host ends, each thread open there is opened again from where it
-//! was, which connects again.
+//! The threads open on a host are kept followed (`follows`): as its agent host or its connection
+//! comes back, each is opened again from where it was.
 
 use std::fs::File;
 use std::path::PathBuf;
@@ -31,6 +31,8 @@ mod held;
 pub mod queue;
 
 use crate::error::PhoneError;
+use crate::follows::{self, Followed};
+use crate::home::Part;
 use crate::lists;
 use crate::services::Services;
 use crate::shared::Shared;
@@ -94,6 +96,10 @@ pub fn create(shared: &Arc<Shared>, host: DeviceId, cwd: String) -> Result<Threa
 /// [`leave`] closes the stream cleanly rather than leaking an open thread.
 pub fn open(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
     let services = shared.services(host)?;
+    let kept = Followed::OpenThreads(host);
+    if !shared.follows.follows(&kept) {
+        follows::follow(shared, &kept)?;
+    }
     let key = (host, thread);
     let (generation, since_seq) = shared
         .chats_open
@@ -307,7 +313,10 @@ pub fn follow(
                     },
                     Notice::Disconnected => {
                         lists::terminals::cli_unheard(&shared, host);
-                        recover(&shared, host);
+                        follows::wake(&shared, |followed| {
+                            *followed == Followed::Part(host, Part::Chats)
+                                || *followed == Followed::OpenThreads(host)
+                        });
                     }
                     Notice::Answered(_) => {}
                 }
@@ -359,26 +368,9 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
     }
 }
 
-/// Recovers watched thread lists and open threads on `host` after a disconnect or agent-host
-/// restart, retrying with backoff while `host`'s connection is up.
-pub fn recover(shared: &Arc<Shared>, host: DeviceId) {
-    let mut reopened = false;
-    let mut watched = false;
-    lists::retry_while_connected(shared, host, || {
-        if !reopened {
-            reopened = reopen(shared, host);
-        }
-        if !watched {
-            watched = lists::rewatch_threads(shared, host);
-        }
-        reopened && watched
-    });
-}
-
 /// Opens each thread open on `host` again from where it was, as its follow ended or the host's
-/// connection is back: the request connects again, and the host sends what came since. Returns
-/// `true` when every open thread on `host` caught up cleanly.
-fn reopen(shared: &Arc<Shared>, host: DeviceId) -> bool {
+/// connection is back: the host sends what came since. The first that couldn't be, if any.
+pub fn reopen(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
     let open: Vec<(ThreadId, u64)> = (shared.chats_open.held.lock().threads.iter())
         .filter_map(|((on, thread), slot)| match slot {
             Slot::Open(replica) if *on == host => Some((thread.clone(), replica.seq())),
@@ -386,20 +378,21 @@ fn reopen(shared: &Arc<Shared>, host: DeviceId) -> bool {
         })
         .collect();
     if open.is_empty() {
-        return true;
+        return Ok(());
     }
-    let Ok(services) = shared.services(host) else {
-        return false;
-    };
-    let mut all_ok = true;
+    let services = shared.services(host)?;
+    let mut reopened = Ok(());
     for (thread, seq) in open {
         let params = OpenParams {
             thread_id: thread.clone(),
             since_seq: Some(seq),
         };
-        let Ok(snapshot) = shared.answer(host, services.chats.open_thread(&params)) else {
-            all_ok = false;
-            continue;
+        let snapshot = match shared.answer(host, services.chats.open_thread(&params)) {
+            Ok(snapshot) => snapshot,
+            Err(error) => {
+                reopened = reopened.and(Err(error));
+                continue;
+            }
         };
         let mut held = shared.chats_open.held.lock();
         let verbosity = held.verbosity;
@@ -409,7 +402,7 @@ fn reopen(shared: &Arc<Shared>, host: DeviceId) -> bool {
         replica.catch_up(snapshot);
         publish_thread(&shared.feed, host, replica, verbosity);
     }
-    all_ok
+    reopened
 }
 
 #[cfg(test)]

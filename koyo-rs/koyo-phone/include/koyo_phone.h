@@ -5,15 +5,15 @@
  * A phone is started with its key's seed, a folder of its own, its name and the Koyo build it came
  * with, and a callback. From then on it keeps one TLS connection to every host of the pool it can
  * reach, pinned to the host's key, which carries the pool and every service of the host, and hands
- * the callback each update: its state, the pool's projects as one list with the worktrees of each,
- * a host's threads and terminals, an open thread, a terminal's screen, and what it follows of the
- * pool's Macs: a worktree's layout, a Mac's branch prefix and its look. Whatever the app asks goes
- * through one function, as JSON, and is answered as JSON.
+ * the callback each update: its state, the home as one tree, an open thread, a terminal's screen,
+ * and what it follows of the pool's Macs: a worktree's layout, a Mac's branch prefix, its look and
+ * its accounts; and of a worktree's checkout.
+ * Whatever the app asks goes through one function, as JSON, and is answered as JSON.
  *
  * Requests, answers and updates are koyo-phone's Request, Answer, PhoneError and Update,
  * serialized with serde's defaults: an enum is its variant's name in snake_case, a unit
  * variant as a string ("done"), one with data as an object of one key
- * ({"projects": {"host": "<64 hex digits>"}}). A device's key is 64 hexadecimal digits.
+ * ({"home": {"host": "<64 hex digits>"}}). A device's key is 64 hexadecimal digits.
  *
  * The phone's state is "alone", "removed" (removed by a member, or it left: the app forgets
  * its key and starts again under a new one) or {"member": {"devices": [...]}}, each device with
@@ -41,8 +41,49 @@
  *     one that doesn't is sent the arrow keys, and otherwise the screen scrolls through the
  *     history. A frame doesn't say how far back it is.
  *
+ * The home, one tree the core makes of all it follows, so the app puts nothing of it together.
+ *   {"home": {"host"}} follows what the home is made of on "host", each part asked for again now
+ *     and each time the host's connection is back: its projects and the worktrees of each, in one
+ *     list with every other host's, its threads, its terminals, and of a Mac the spaces of its
+ *     sidebar. It answers "done" once each answered, or the first that failed.
+ *   {"home_host": {"host"}} says the host the person picked on the home, or null for every host,
+ *     answering "done": the home is listed for it, "picked" saying so, in its spaces while it's a
+ *     Mac that has any, else in those of the first Mac, in the order of their keys, that has any.
+ *   The home comes as {"home": {"picked", "spaces", "hosts"}} once the core took something of
+ *     every host of the pool: what each answered last of each part it's made of (those "home"
+ *     followed, and of a Mac its tabs, which the core follows unasked), taken on the connection
+ *     up to the host now once every part of it asked there answered or said it can't be followed
+ *     there, a Mac's tabs and spaces of one session with its app, all of a host at once, and kept,
+ *     whatever happens to the host or its services, until it answers again; a host out of reach
+ *     that never answered counts as having answered nothing. So a Mac whose app quits or that
+ *     sleeps leaves the home as it was. What it took is kept in the core's folder, and a core of
+ *     the same build starting there hands the home it made at once. Then it comes
+ *     again each time it's other than the one before. Each space is {"id", "name", "shown",
+ *     "projects"}, a space of the Mac's sidebar, in the order its marks show, and whether the Mac
+ *     shows it; or, with no Mac's spaces, the one space of every project, "id" and "name" null.
+ *     Each project is {"key", "name", "worktrees"}: its worktrees, every one on a host of the
+ *     pool, in the sidebar's order, the rest after, each {"worktree", "rows", "untold"}, the
+ *     worktree {"host", "id", "path", "head", "main", "moves", "moving", "container", "said"},
+ *     its "host" by its key, how it stands being the state's, and "untold" what goes on in its
+ *     chats no tab shows. Each row is {"tab": {"mac", "place",
+ *     "tabs", "tab", "sessions", "group"}}, a tab of the Mac's layout with several pages or a
+ *     terminal group: the Mac, its place among the worktree's tabs from 0 and how many there are,
+ *     the tab as the home draws it, {"layout", "pages"}, a layout's tab but for the page the
+ *     person at the Mac is in, and the pages' titles, addresses and files, which are empty or left
+ *     out, the sessions it shows in its order, and "group", a terminal group alone's title, or
+ *     null; or
+ *     {"session": {"session", "to_group"}}, a session on a row of its own, and for a terminal
+ *     alone in a tab of the Mac's, in a pane of its own, {"mac", "pane", "terminal"}, the move
+ *     back in its worktree's terminal group, else null. Each host is {"key", "chats_heard",
+ *     "terminals_heard", "loose"}, a host of the pool, whether the home holds what it answered of
+ *     its chats and of its terminals, which it doesn't while the host never answered, and its
+ *     sessions in none of the home's worktrees. Each session is {"chat":
+ *     {"host", "thread"}}, a chat a tab shows, its summary and "activity", or {"terminal":
+ *     {"host", "terminal"}}, a terminal's {"record", "preview", "activity", "title"}, "title" what
+ *     it's called wherever it's shown.
+ *
  * New Worktree and Delete, as the Mac offers them, on a project of a host's, named by the host
- * and its main checkout there (a worktree's "host" and "path" in the projects list). A branch is
+ * and its main checkout there (a worktree's "host" and "path" in the home's projects). A branch is
  * {"kind": "local", "branch": "main"} or {"kind": "remote", "remote": "origin", "branch": "main"};
  * what new branches go under, as the person set it, {"kind": "githubUser"}, {"kind": "custom",
  * "prefix": "me"} or {"kind": "none"}. Every sentence an answer carries is the Mac's own, to show
@@ -69,16 +110,16 @@
  *   {"offered_files": {"host", "project"}} answers {"offered_files": [{"path", "size",
  *     "ticked"}]}: the files git ignores in the project's main checkout, which a worktree made in
  *     Cloud takes along when ticked, each ticked or not at first.
- *   Each worktree of the projects list carries "said", what the Mac's row says of its container
+ *   Each worktree of the home carries "said", what the Mac's row says of its container
  *     in Cloud: the step of its making under way, or the one that failed; null for a folder and
  *     once the container runs, when the worktree is ready.
  *   {"create_worktree": {"host", "project", "key", "project_name", "name", "start", "on"}} makes
  *     one called "name" (what it's for, which names its folder and a new branch) that checks out
- *     as "start", of the project the projects list has as "key" and "name" ("project_name"
+ *     as "start", of the project the home has as "key" and "name" ("project_name"
  *     here). "on" is "host", the project's host, or {"cloud": {"server", "files"}}, the paths of
  *     the offered files ticked. It answers {"created": {"host", ...}}, the worktree as the
- *     projects list has one, once it's made; the list shows it as the host follows it, and in
- *     Cloud each step of its container's making. In Cloud, a base whose "no_environment" isn't
+ *     home has one, once it's made; the home shows it as the host follows it, and in Cloud each
+ *     step of its container's making. In Cloud, a base whose "no_environment" isn't
  *     null is refused by the host as {"service": {"service": "workspace", "detail": "<that
  *     sentence>"}}.
  *   {"inspect_worktree": {"host", "project", "worktree"}} answers {"inspected": {"loss",
@@ -91,8 +132,7 @@
  *   {"delete_worktree": {"host", "project", "worktree", "loss", "delete_branch"}} deletes it, as
  *     long as that loses no more than "loss": a worktree changed since is refused, and asked
  *     about again. It answers {"deleted": {"branch_kept"}}, why its branch stayed when it was to
- *     go and couldn't, or null; the projects list shows the project without it as the host
- *     follows it.
+ *     go and couldn't, or null; the home shows the project without it as the host follows it.
  *
  * A chat's composer, as the Mac's sets a chat: its model, how hard it thinks and what its agent
  * may do without asking. A thread, as {"thread": {...}} answers it, says what it's set to in
@@ -118,24 +158,30 @@
  * do. What the phone shows is its own: nothing tells the Mac which pane it shows, or moves the
  * Mac's focus or what its window shows, and the Mac asks no one before what the phone asks; the
  * phone asks its person.
- *   {"layout": {"host", "worktree"}} follows the layout of the worktree "worktree", by its "id",
- *     current on "host", as the projects list has it: the app of the Mac where its project lives
- *     lays it out, "host" itself on a Mac, else, for a worktree on a server, the first Mac that
- *     holds its project (its projects list followed). It answers "done", and comes as
- *     {"layout": {"host", "worktree", "layout"}} now and each time it changes, until
- *     {"leave_layout": {"host", "worktree"}}. "layout" is {"mac", "tabs"}, the Mac whose app holds
- *     it and its tabs in order, or null while it has none: no Mac holds the project, or the
- *     Mac's app can't be reached (the device's "app" service says how it stands), when the
- *     worktree's sessions stand alone; it's followed again until it comes back. Each tab is
- *     {"index", "selected", "layout", "panes", "current"}: its pane tree, a split {"axis": "row"
- *     or "column", "ratio", the share "first" takes, "first", "second"}, "first" left of or
- *     above "second", or a pane {"pane": <id>}; its panes in layout order, each {"pane", "kind",
- *     "title", "url", "file", "terminal", "chat", "focused"}, "kind" one of "terminal",
- *     "browser", "editor", "viewer", "chat", "desktop", "device", "launcher", a page by its
- *     "url", a viewer by its "file", a terminal by its handle in "terminal", a chat by its
+ *   Unasked, the core follows every worktree's tabs of each Mac whose "home" is followed, and
+ *     says the layout of each worktree of the home from what the home is made of,
+ *     before the home that lists it, then each time it changes: {"layout": {"host", "worktree",
+ *     "layout"}}, of the worktree "worktree", by its "id", current on "host", which the app of the
+ *     Mac where its project lives lays out, "host" itself on a Mac, else, for a worktree on a
+ *     server, the first Mac that holds its project (its projects followed). "layout" is {"mac",
+ *     "tabs"}, the Mac whose app holds it and its tabs in order as it listed them last, kept while
+ *     its app can't be reached (the device's "app" service says how it stands), none where it
+ *     lists none; or null: no Mac holds the project, or the Mac's app never answered, when the
+ *     worktree's sessions stand alone. Nothing is said of a worktree before the home is. Each tab
+ *     is {"layout", "pages", "current"}: its pane tree, a split {"axis": "row" or
+ *     "column", "ratio", the share "first" takes, "first", "second"}, "first" left of or above
+ *     "second", or a pane {"pane": <id>}; its pages as the phone moves through them, in layout
+ *     order, a terminal group's terminals each one in the group's order, any other pane itself,
+ *     each {"pane", "kind", "title", "group", "url", "file", "terminal", "chat", "moves"}: the pane
+ *     it is, or is in, "kind" one of "terminal", "browser", "editor", "viewer", "chat", "desktop",
+ *     "device", "launcher", "group" the title of the terminal group its terminal is of, a page by
+ *     its "url", a viewer by its "file", a terminal by its handle in "terminal", a chat by its
  *     thread's id in "chat" once it has one (a chat in its provider's own CLI has its terminal
- *     too), each left out where it holds none; and "current", the pane the person at the Mac is
- *     in, which the phone doesn't follow.
+ *     too), and "moves" where its menu offers to move its terminal, "new_tab" out of the group by
+ *     "detach" below, "group" back in it by "attach", each left out where it has none; and
+ *     "current", the page the person at the Mac is in, by its place among them, of a terminal group
+ *     the terminal it shows, or null, which the phone doesn't follow. Which tab the Mac shows isn't
+ *     said, so a tab switched to on the Mac says nothing.
  *   {"pane": {"host", "act"}} does "act" to the layout of the Mac "host" (a layout's "mac"):
  *     {"split": {"pane", "edge", "with"}} splits "pane" at "edge", "left", "right", "top" or
  *     "bottom", the new pane showing "with", {"terminal": "<handle>"} or {"chat": "<thread id>"},
@@ -143,8 +189,12 @@
  *     "tab", "worktree"}}, where the new pane is, the layout coming with it;
  *     {"close": {"pane", "discard"}} and {"close_tab": {"pane", "discard"}} close the pane, or
  *     its tab, answered {"closed": {"reopen"}}, the number {"reopen": {"closed"}} takes to bring
- *     it back where it was, answered as a split is; and {"move_tab": {"pane", "to"}} moves the
- *     tab of "pane" to the place "to", from 0, answered as a split is. A close that would stop a
+ *     it back where it was, answered as a split is; {"move_tab": {"pane", "to"}} moves the tab of
+ *     "pane" to the place "to", from 0; {"attach": {"pane"}} puts "pane", a terminal of its own,
+ *     back in its worktree's terminal group; and {"detach": {"pane", "terminal"}} takes the
+ *     terminal "terminal", by its handle, out of "pane", the terminal group that holds it, into a
+ *     tab of its own right after the group's; each answered as a split is, with where the tab, the
+ *     group or the terminal is. A close that would stop a
  *     chat at work is refused as {"app": {"code": "chat_at_work", "message", "retryable",
  *     "details": {"chats": [<their titles>]}}} unless "discard" is true, once the phone's person
  *     said so. {"app": ...} is any refusal of a Mac's app, as it says it.
@@ -156,17 +206,37 @@
  *   {"themes": {}} answers {"themes": [...]}, every colour theme a Mac can be set to, the dark
  *     ones first, each {"id", "name", "family", "variant", "dark"}, from the core's own catalogue.
  *   {"acknowledgements": {}} answers {"acknowledgements": [...]}, whose work the themes are, each
- *     source {"name", "themes", "repo", "licence", "text"}, the licence's text as the source words it.
+ *     source {"name", "themes", "repo", "licence", "text", "note"}, the licence's text as the source
+ *     words it and what else there is to say of it, empty when nothing.
  *   {"pick_theme": {"host", "theme"}} sets the Mac "host" to the theme the id "theme" names, for
  *     the appearance it's a theme of, answering "done": its look and settings then say it.
  *     "request" when no theme has that id.
  *   {"look": {"host"}} follows the theme of the Mac "host", answering "done":
  *     {"look": {"host", "look"}} now and each time its theme changes, "look" as
  *     koyo_phone_own_look gives Koyo's own, {"dark", "light"}, each the theme's terminal colours
- *     {"colors"} and the interface's drawn from them {"ui"}; or null while its app can't be
- *     reached. The core draws the Mac's terminals in it from then on.
+ *     {"colors"} and the interface's drawn from them {"ui"}. The core draws the Mac's terminals in
+ *     it from then on. While its app can't be reached nothing is said, and what it said last
+ *     stays.
+ *   {"accounts": {"host"}} follows the accounts of the Mac "host" and their usage, answering
+ *     "done": {"accounts": {"host", "accounts"}} now and each time one changes, Claude's first,
+ *     each {"id", "provider", "name", "inUse", "plan", "tokenExpiresAt", "windows", "readAt"}:
+ *     "provider" is "claude" or "antigravity", "inUse" whether its provider's chats run as it,
+ *     "windows" its usage as last read at "readAt", each {"name", "percent", "resetsAt"}, the times
+ *     in milliseconds since the epoch, and what isn't known left out, a "percent" null. While its
+ *     app can't be reached nothing is said, and what it said last stays.
+ *   {"pick_account": {"host", "pick": {"provider", "id"}}} makes the account "id" of "provider" the
+ *     one in use on the Mac "host", a Claude account for every device of the pool, answering
+ *     "done": its accounts then say it.
  *   {"appearance": {"dark"}} says the appearance the phone shows, answering "done": the
  *     terminals are drawn in their Mac's theme for it from then on, and recoloured now.
+ *
+ * A worktree's checkout, as its host's workspace service reads it.
+ *   {"checkout": {"host", "worktree"}} follows what the checkout of the worktree "worktree", by its
+ *     "id", changed and how its branch stands, until {"leave_checkout": {"host", "worktree"}},
+ *     each answering "done": {"checkout": {"host", "worktree", "checkout"}} now and each time it
+ *     changes, "checkout" {"added", "removed", "changes", "next", "pull_request"}, in the words the
+ *     Mac's details card says it, or null while it can't be followed, as for a worktree in a
+ *     container.
  *
  * The callback runs on the phone's feed thread, one thread for the phone's whole life, one
  * call at a time and in order. It may call koyo_phone_request from there, which is safe but
@@ -188,9 +258,9 @@ extern "C" {
 typedef struct KoyoPhone KoyoPhone;
 
 /* An update as JSON, UTF-8, not zero-terminated: an Update other than a frame,
- * {"state": {...}}, {"projects": [...]}, {"threads": {...}}, {"terminals": {...}},
- * {"thread": {...}}, {"thread_appended": {...}}, {"terminal_link": {...}},
- * {"terminal_closed": {...}}, {"layout": {...}}, {"settings": {...}}, {"look": {...}}. A thread
+ * {"state": {...}}, {"home": {...}}, {"thread": {...}}, {"thread_appended": {...}},
+ * {"terminal_link": {...}}, {"terminal_closed": {...}}, {"layout": {...}}, {"checkout": {...}},
+ * {"settings": {...}}, {"look": {...}}, {"accounts": {...}}. A thread
  * opened ({"open_thread": {"host", "thread"}}, answered {"Ok": "done"}) comes as
  * {"thread": {"host", "thread"}}, as it is then and again each time anything of it changes but
  * the text an agent streams into an item, which comes as

@@ -104,16 +104,6 @@ impl Session {
             ControlChange::Released { by } => {
                 (by.clone(), "release".into(), "gave control up".into())
             }
-            ControlChange::Taken { by, from, reason } => {
-                let why = reason.as_deref().map(|r| quoted(r, 80));
-                let flag = why
-                    .as_ref()
-                    .map(|why| format!(" --reason {why}"))
-                    .unwrap_or_default();
-                let words = why.map(|why| format!(" ({why})")).unwrap_or_default();
-                let action = format!("took control from {}{words}", from.id);
-                (by.clone(), format!("claim --takeover{flag}"), action)
-            }
             ControlChange::HumanTook { by } => (
                 by.clone(),
                 "take control".into(),
@@ -191,18 +181,20 @@ impl Session {
             error,
             offset: self.ring.end(),
             request_id: None,
-            screenshots: Vec::new(),
             output: None,
             human: None,
             control: None,
         }
     }
 
-    /// Appends a line to one of the logs and tells the clients it's there.
-    pub(super) fn append_log(&self, kind: LogKind, entry: &impl Serialize) {
+    /// Appends a line to one of the logs and tells the clients it's there; a command logged
+    /// is told to the waits on the terminal too.
+    pub(super) fn append_log(&mut self, kind: LogKind, entry: &impl Serialize) {
         if let Some(end) = self.journal.append(kind, entry) {
-            self.daemon
-                .broadcast(&self.record, &EventKind::Logged { log: kind, end });
+            if kind == LogKind::Commands {
+                self.waits.logged(end);
+            }
+            self.tell(&EventKind::Logged { log: kind, end }, false);
         }
     }
 }

@@ -169,9 +169,8 @@ fn typing_limit(text: &str) -> Duration {
 
 pub(crate) fn open(caller: &Caller, input: DesktopOpenInput, cx: &mut App) -> Exec<DesktopOpenOutput> {
     let _ = agent_desktop::agent_acts(cx, caller.actor());
-    let shows = crate::control::policy::shows(None, cx);
-    let _ = update_shell(cx, |shell, window, cx| {
-        beside::tab(shell, caller, shows, window, cx, Shared::desktop_pane_at)
+    let _ = update_shell(cx, |shell, _, cx| {
+        beside::tab(shell, caller, cx, Shared::desktop_pane_at)
     });
     let ask = Ask::Open {
         app: input.app,

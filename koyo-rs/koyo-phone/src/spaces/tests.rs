@@ -2,7 +2,10 @@ use koyo_app_api::ops::project::{ProjectListOutput, SpaceInfo};
 use koyo_app_api::ops::shared::{Head, ProjectInfo, ProjectKey, WorktreeInfo};
 use koyo_workspace_api::{Key, WorktreeId};
 
-use super::{Placed, Sidebar, Space};
+use koyo_pool_api::DeviceId;
+
+use super::{Placed, Sidebar, Space, near};
+use crate::answered::Answered;
 
 /// The project with the remote `remote`, listed with the worktrees `ids`, in that order.
 fn project(remote: &str, ids: &[&str]) -> ProjectInfo {
@@ -77,4 +80,25 @@ fn each_space_lists_its_projects_in_its_order_with_their_worktrees_in_the_sideba
             },
         ]
     );
+}
+
+#[test]
+fn the_home_is_listed_in_the_picked_macs_spaces_else_the_first_mac_that_has_any() {
+    let macs = [1, 2, 3].map(|byte| DeviceId::from_bytes([byte; 32]));
+    let sidebar = |spaces: Vec<Space>| Sidebar { spaces, shown: 1 };
+    let work = |name: &str| Space {
+        id: 1,
+        name: name.to_owned(),
+        projects: Vec::new(),
+    };
+    let mut sidebars = Answered::default();
+    sidebars.set(macs[0], sidebar(Vec::new()));
+    sidebars.set(macs[1], sidebar(vec![work("Second")]));
+    sidebars.set(macs[2], sidebar(vec![work("Third")]));
+    let named =
+        |picked| near(&sidebars, picked).map(|listed: &Sidebar| listed.spaces[0].name.as_str());
+    assert_eq!(named(None), Some("Second"), "the first Mac lists no space");
+    assert_eq!(named(Some(macs[2])), Some("Third"));
+    assert_eq!(named(Some(macs[0])), Some("Second"), "the Mac picked lists no space");
+    assert_eq!(near(&Answered::default(), None), None);
 }

@@ -8,9 +8,9 @@ use koyo_incus::testing::Standin;
 use koyo_place::{Layout, Places};
 use koyo_rpc::{Accepted, Origin};
 use koyo_term_control::{
-    AttachOptions, ClientError, ClientKind, Connection, ErrorCode, Event, EventKind, Handle, Hello,
-    LogFrom, LogKind, Naming, OpenRequest, Place, Program, Selector, SendRequest, Signal, Size,
-    TermDir, TerminalRecord, Theme, Welcome,
+    AttachOptions, ClientError, ClientKind, CloseAfterExit, Connection, ErrorCode, Event,
+    EventKind, Handle, Hello, LogFrom, LogKind, OpenRequest, Place, Program, Selector, SendRequest,
+    Size, TermDir, TerminalRecord, Theme, Welcome,
 };
 use tokio::sync::oneshot;
 use tonic::service::Routes;
@@ -22,9 +22,9 @@ use crate::host::tests::stub_shell;
 use crate::registry::Registry;
 use crate::server::Daemon;
 
+mod chats;
 mod environment;
 mod moved;
-mod named;
 mod planted;
 mod typed;
 
@@ -95,7 +95,7 @@ fn server(name: &str) -> Server {
     let places = Places::new(standin.client(), layout);
     let host = Host::new("0", koyo, (folder("data"), folder("term")), shell, places);
     let dir = TermDir::at(root.join("term"));
-    let registry = Registry::load(dir.registry());
+    let registry = Registry::load(dir.registry(), &host);
     let (stopper, _stopping) = koyo_daemon::stopper().unwrap();
     let daemon = Arc::new(Daemon::new(dir, registry, stopper, host));
     Server {
@@ -222,11 +222,11 @@ impl Client {
     }
 
     fn open(&self, request: &OpenRequest) -> Result<TerminalRecord, ErrorCode> {
-        self.ask(|connection| connection.open(request)).map(|(terminal, _)| terminal)
+        self.ask(|connection| connection.open(request))
     }
 
     fn list(&self) -> Vec<Handle> {
-        let terminals = self.ask(|connection| connection.list_terminals(None, &[])).unwrap();
+        let terminals = self.ask(|connection| connection.list_terminals(None)).unwrap();
         (terminals.into_iter()).map(|summary| summary.record.handle).collect()
     }
 
@@ -250,12 +250,12 @@ impl Client {
     }
 }
 
-/// A terminal called `name` at `place`, running a program that waits.
-fn waiting(name: &str, place: Place) -> OpenRequest {
+/// A terminal at `place`, running a program that waits.
+fn waiting(place: Place) -> OpenRequest {
     let waits = ["/bin/sh", "-c", "printf 'ready\\n'; exec /bin/sleep 60"];
     OpenRequest {
         size: Some(Size::cells(60, 12)),
-        ..OpenRequest::new(place, Naming::Exactly(name.into()), Program::argv(waits.map(Into::into).to_vec()))
+        ..OpenRequest::new(place, Program::argv(waits.map(Into::into).to_vec()))
     }
 }
 
@@ -264,20 +264,18 @@ fn of(selector: Selector) -> Place {
 }
 
 /// Every call about one terminal, each with its name.
-fn about() -> [Call; 13] {
+fn about() -> [Call; 10] {
     [
-        ("attach", |c, h| c.attach(h, AttachOptions::control(Some(Size::cells(60, 12)), None)).map(drop)),
+        ("attach", |c, h| c.attach(h, AttachOptions::new(Some(Size::cells(60, 12)), None)).map(drop)),
         ("pin", |c, h| c.pin(h, Some((60, 12))).map(drop)),
-        ("rename", |c, h| c.rename(h, Some("mine".into()), None, None)),
-        ("signal", |c, h| c.signal(h, Signal::Term)),
-        ("claim", |c, h| c.claim(h, true, None).map(drop)),
+        ("respawn", |c, h| c.respawn(h, None, CloseAfterExit::Never).map(drop)),
+        ("claim", |c, h| c.claim(h).map(drop)),
         ("release", |c, h| c.release(h).map(drop)),
-        ("renew", |c, h| c.renew(h).map(drop)),
-        ("send", |c, h| c.send(&SendRequest { handle: h.clone(), text: Some("x".into()), paste: None, keys: Vec::new(), enter: true, interrupt: false }).map(drop)),
+        ("send", |c, h| c.send(&SendRequest { handle: h.clone(), text: Some("x".into()), paste: None, keys: Vec::new(), enter: true,
+            }).map(drop)),
         ("read_screen", |c, h| c.read_screen(h).map(drop)),
         ("read_stream", |c, h| c.read_stream(h, None, None).map(drop)),
         ("read_log", |c, h| c.read_log(h, LogKind::Activity, LogFrom::Tail(1024), 1024).map(drop)),
-        ("read_screenshot", |c, h| c.read_screenshot(h, "screenshot.png").map(drop)),
         ("close", |c, h| c.close_terminal(h)),
     ]
 }
@@ -290,18 +288,18 @@ fn a_held_client_opens_its_worktrees_terminals_as_an_agent_whatever_it_says() {
     let server = server("termd-held-agent");
     let held = held(&server, ClientKind::App);
     assert_eq!(held.welcome.actor.kind, ActorKind::Agent);
-    let terminal = held.open(&waiting("agents", of(Selector::Current))).unwrap();
+    let terminal = held.open(&waiting(of(Selector::Current))).unwrap();
     assert_eq!(terminal.worktree.map(|worktree| worktree.path), Some(server.web.clone()));
     assert_eq!(terminal.created_by.kind, ActorKind::Agent);
     let place = Place::Worktree {
         selector: Selector::Current,
         cwd: Some(server.web.join("src")),
     };
-    let in_src = held.open(&waiting("in-src", place)).unwrap();
+    let in_src = held.open(&waiting(place)).unwrap();
     assert_eq!(in_src.cwd, server.web.join("src"));
 
     let person = person(&server);
-    let take = |c: &Connection| c.claim(&terminal.handle, true, None);
+    let take = |c: &Connection| c.claim(&terminal.handle);
     person.ask(take).unwrap();
     assert_eq!(held.ask(take).map(drop), Err(ErrorCode::PersonHasControl));
     let typed = SendRequest {
@@ -310,7 +308,6 @@ fn a_held_client_opens_its_worktrees_terminals_as_an_agent_whatever_it_says() {
         paste: None,
         keys: Vec::new(),
         enter: true,
-        interrupt: false,
     };
     assert_eq!(held.ask(|c| c.send(&typed)).map(drop), Err(ErrorCode::PersonHasControl));
 }
@@ -338,32 +335,31 @@ fn a_held_client_opens_nothing_outside_its_worktree() {
         outside(PathBuf::from("src")),
     ];
     for place in places {
-        let refused = held.open(&waiting("elsewhere", place.clone()));
+        let refused = held.open(&waiting(place.clone()));
         assert_eq!(refused.map(|_| ()), Err(ErrorCode::ScopeDenied), "{place:?}");
     }
     let api = Selector::Name("api".into());
-    let listed = held.ask(|c| c.list_terminals(Some(&api), &[]));
+    let listed = held.ask(|c| c.list_terminals(Some(&api)));
     assert_eq!(listed.map(drop), Err(ErrorCode::ScopeDenied));
     for selector in [Selector::Path(server.web.join("src")), Selector::Branch("fix-login".into()), Selector::Name("web".into()), Selector::Main] {
-        let opened = held.open(&waiting("here", of(selector.clone())));
+        let opened = held.open(&waiting(of(selector.clone())));
         assert_eq!(opened.map(|terminal| terminal.worktree.map(|worktree| worktree.path)), Ok(Some(server.web.clone())), "{selector:?}");
     }
 }
 
 /// A terminal of another worktree is no terminal to a held client: every request naming it is
-/// answered as of one that doesn't exist, and it runs on, named as it was.
+/// answered as of one that doesn't exist, and it runs on.
 #[test]
 fn a_held_client_reaches_no_terminal_of_another_worktree() {
     let server = server("termd-held-handles");
     let person = person(&server);
-    let theirs = person.open(&waiting("theirs", of(Selector::Path(server.api.clone())))).unwrap();
+    let theirs = person.open(&waiting(of(Selector::Path(server.api.clone())))).unwrap();
     let held = held(&server, ClientKind::Relay);
     for (name, call) in about() {
         let answer = held.ask(|c| call(c, &theirs.handle));
         assert_eq!(answer, Err(ErrorCode::TerminalNotFound), "{name}");
     }
-    let record = server.daemon.record(&theirs.handle).unwrap();
-    assert_eq!((record.name.as_str(), record.pid.is_some()), ("theirs", true));
+    assert!(server.daemon.record(&theirs.handle).unwrap().pid.is_some());
 }
 
 /// A held client lists and hears its own worktree's terminals alone while another's run.
@@ -372,10 +368,10 @@ fn a_held_client_lists_and_hears_its_worktrees_terminals_alone() {
     let server = server("termd-held-lists");
     let person = person(&server);
     let held = held(&server, ClientKind::Relay);
-    let mine = held.open(&waiting("mine", of(Selector::Current))).unwrap();
-    let theirs = person.open(&waiting("theirs", of(Selector::Path(server.api.clone())))).unwrap();
-    person.ask(|c| c.rename(&theirs.handle, Some("renamed".into()), None, None)).unwrap();
-    let last = held.open(&waiting("last", of(Selector::Current))).unwrap();
+    let mine = held.open(&waiting(of(Selector::Current))).unwrap();
+    let theirs = person.open(&waiting(of(Selector::Path(server.api.clone())))).unwrap();
+    person.ask(|c| c.pin(&theirs.handle, Some((40, 10)))).unwrap();
+    let last = held.open(&waiting(of(Selector::Current))).unwrap();
     let heard = held.heard_until(&last.handle, |kind| matches!(kind, EventKind::Opened { .. }));
     assert!(heard.iter().all(|handle| *handle != theirs.handle), "{heard:?}");
     let mut listed = held.list();
@@ -383,9 +379,6 @@ fn a_held_client_lists_and_hears_its_worktrees_terminals_alone() {
     let mut own = [mine.handle, last.handle];
     own.sort_by(|one, other| one.as_str().cmp(other.as_str()));
     assert_eq!(listed, own);
-    let worktrees = held.ask(Connection::list_worktrees).unwrap();
-    let paths: Vec<_> = worktrees.into_iter().map(|summary| summary.worktree.path).collect();
-    assert_eq!(paths, std::slice::from_ref(&server.web));
     assert_eq!(person.list().len(), 3);
 }
 
@@ -399,42 +392,37 @@ fn a_held_client_starts_and_reaches_no_chats_program() {
         id: "0b5e6f0a-6a3c-4c58-9d0e-0d3a3f0f7a11".into(),
     });
     let held = held(&server, ClientKind::Relay);
-    let asked = OpenRequest::new(of(Selector::Current), Naming::Exactly("chat".into()), chat.clone());
+    let asked = OpenRequest::new(of(Selector::Current), chat.clone());
     assert_eq!(held.open(&asked).map(|_| ()), Err(ErrorCode::ScopeDenied));
 
     let person = person(&server);
-    let opened = OpenRequest::new(of(Selector::Path(server.web.clone())), Naming::Exactly("cli".into()), chat);
+    let opened = OpenRequest::new(of(Selector::Path(server.web.clone())), chat);
     let terminal = person.open(&opened).unwrap();
     for (name, call) in about() {
         let answer = held.ask(|c| call(c, &terminal.handle));
         assert_eq!(answer, Err(ErrorCode::TerminalNotFound), "{name}");
     }
-    let mine = held.open(&waiting("mine", of(Selector::Current))).unwrap();
+    let mine = held.open(&waiting(of(Selector::Current))).unwrap();
     assert_eq!(held.list(), std::slice::from_ref(&mine.handle));
-    let worktrees = held.ask(Connection::list_worktrees).unwrap();
-    let counted: Vec<_> = worktrees.into_iter().map(|summary| summary.terminals).collect();
-    assert_eq!(counted, [1]);
     let heard = held.heard_until(&mine.handle, |kind| matches!(kind, EventKind::Opened { .. }));
     assert!(heard.iter().all(|handle| *handle != terminal.handle), "{heard:?}");
 
-    person.ask(|c| c.signal(&terminal.handle, Signal::Kill)).unwrap();
+    let interrupt = SendRequest {
+        handle: terminal.handle.clone(),
+        text: None,
+        paste: None,
+        keys: vec!["ctrl+c".into()],
+        enter: false,
+    };
+    person.ask(|c| c.send(&interrupt)).unwrap();
     person.heard_until(&terminal.handle, |kind| matches!(kind, EventKind::Exited { .. }));
-    let again = OpenRequest {
-        program: None,
-        respawn: true,
-        ..waiting("cli", of(Selector::Current))
-    };
-    assert_eq!(held.open(&again).map(|_| ()), Err(ErrorCode::ScopeDenied));
-    let own = OpenRequest {
-        respawn: true,
-        ..waiting("cli", of(Selector::Current))
-    };
-    assert_eq!(held.open(&own).map(|_| ()), Err(ErrorCode::ScopeDenied));
+    let again = held.ask(|c| c.respawn(&terminal.handle, None, CloseAfterExit::Never));
+    assert_eq!(again.map(|_| ()), Err(ErrorCode::TerminalNotFound));
     assert!(server.daemon.record(&terminal.handle).unwrap().chat.is_some());
 }
 
-/// The daemon as a whole is not a held client's: its theme, its diagnostics and its stop are
-/// refused, and it runs on.
+/// The daemon as a whole is not a held client's: its theme and its stop are refused, and it runs
+/// on.
 #[test]
 fn a_held_client_has_nothing_of_the_daemons_own() {
     let server = server("termd-held-daemon");
@@ -444,11 +432,9 @@ fn a_held_client_has_nothing_of_the_daemons_own() {
         dark: false,
     };
     assert_eq!(held.ask(|c| c.set_theme(theme)), Err(ErrorCode::ScopeDenied), "theme");
-    let diagnostics = held.ask(|c| c.diagnostics(1024));
-    assert_eq!(diagnostics.map(drop), Err(ErrorCode::ScopeDenied), "diagnostics");
     assert_eq!(held.ask(Connection::shutdown), Err(ErrorCode::ScopeDenied), "shutdown");
     assert!(!server.daemon.is_stopping());
-    assert!(held.open(&waiting("still", of(Selector::Current))).is_ok());
+    assert!(held.open(&waiting(of(Selector::Current))).is_ok());
 }
 
 /// A terminal's size is held to `PIN_CELLS` for a held client as for any other.
@@ -458,7 +444,7 @@ fn a_held_clients_size_out_of_range_is_refused() {
     let held = held(&server, ClientKind::Relay);
     let huge = OpenRequest {
         size: Some(Size::cells(65535, 65535)),
-        ..waiting("huge", of(Selector::Current))
+        ..waiting(of(Selector::Current))
     };
     assert_eq!(held.open(&huge).map(|_| ()), Err(ErrorCode::InvalidArgument));
 }

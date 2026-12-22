@@ -106,19 +106,14 @@ impl Client {
     pub fn set_theme(&self, theme: Theme) {
         *self.theme.lock() = Some(theme);
     }
-
-    /// Whether this client runs an engine that answers the terminal's queries itself.
-    pub fn answers_queries(&self) -> bool {
-        self.hello.answers_queries
-    }
 }
 
-/// Who a client is: the app's user and a command line are the person; a relay is the agent
+/// Who a client is: the app's user is the person; a relay is the agent
 /// behind it, named by its client name and this session; a service of Koyo's is Koyo.
 fn actor_for(hello: &Hello, id: u32) -> Actor {
     match hello.kind {
         ClientKind::Koyo => Actor::system(),
-        ClientKind::App | ClientKind::Cli => Actor {
+        ClientKind::App => Actor {
             kind: ActorKind::Human,
             id: "human".into(),
             label: "you".into(),

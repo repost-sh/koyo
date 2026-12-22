@@ -22,6 +22,7 @@ use tonic::metadata::AsciiMetadataValue;
 use tonic::transport::Channel;
 
 use super::{CALL_TIMEOUT, Clients, REQUEST_ID_HEADER, Rpc, SessionName, WELCOME_TIMEOUT, runtime};
+use crate::accounts::AccountPick;
 use crate::convert::refused;
 use crate::{
     CONFIRM_TIMEOUT, CallError, Command, ControlError, Info, Introduction, RequestId, Scope, Visit,
@@ -188,6 +189,20 @@ impl Client {
             ))
             .into()
         })
+    }
+
+    /// Makes the account `pick` names the one its provider's chats run as, as the person on a
+    /// device of the pool.
+    ///
+    /// # Errors
+    /// The app's refusal, of any caller but the person on a device among them; `timeout` when it
+    /// doesn't answer in time; the connection's end.
+    pub fn pick_account(&self, pick: AccountPick) -> Result<(), CallError> {
+        let mut app = self.clients.app.clone();
+        let request = deadline(pb::PickAccountRequest::from(pick), CALL_TIMEOUT);
+        (runtime()?.block_on(app.pick_account(request)))
+            .map(drop)
+            .map_err(|status| refused(&status))
     }
 
     /// Calls `command`'s operation with its input, answered as JSON with its summary, as a

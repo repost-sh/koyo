@@ -188,7 +188,8 @@ impl Workspace {
     /// tab)`, back where `taken` says it was, and the window holding its tab shows it: in the
     /// tab that holds what took its room, else in a tab of its own after that one's place, held
     /// by the window holding its project. Says which tab it went back to. A checkout's Editor
-    /// opened since stays, as [`Workspace::restore_tab`] keeps it.
+    /// opened since stays, as [`Workspace::restore_tab`] keeps it; a terminal group joins the one
+    /// opened since, whose tab is shown.
     pub fn restore_pane(
         &mut self,
         (project, branch, at): (usize, usize, usize),
@@ -204,6 +205,14 @@ impl Workspace {
             self.select_tab(by, project, branch, open);
             return open;
         }
+        let pane = match unit.join_group_pane(pane) {
+            Ok(pane) => pane,
+            Err(group) => {
+                let by = unit.held(group).unwrap_or_default();
+                self.select_tab(by, project, branch, group);
+                return group;
+            }
+        };
         let holding = (unit.tabs().iter())
             .position(|tab| tab.any_pane(&|kept: &Pane| taken.was_beside(kept.id)));
         let left = match holding {

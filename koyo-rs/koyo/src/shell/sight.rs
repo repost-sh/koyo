@@ -10,7 +10,7 @@ use gpui_kit::{App, Context, Entity, Window};
 
 use super::{Shared, Shell};
 use crate::browser::BrowserView;
-use crate::model::{Tab, Win};
+use crate::model::{Tab, TermRef, Win};
 
 impl Shell {
     /// Whether the window counts as seen for what it shows: it's on screen ([`crate::sight`]) and
@@ -48,9 +48,9 @@ impl Shell {
             let chat_seen = |pane: u64| {
                 (workspace.holds_pane(by, pane)).then(|| tab.is_some_and(|tab| tab.has_pane(pane)))
             };
-            let terminal_seen = |id: u64| {
-                (workspace.holds_terminal(by, id))
-                    .then(|| tab.is_some_and(|tab| tab.shows_terminal(id)))
+            let terminal_seen = |terminal: &TermRef| {
+                (workspace.holds_terminal(by, terminal))
+                    .then(|| tab.is_some_and(|tab| tab.draws_terminal(terminal)))
             };
             let terminals = shared.terminals.sight_changed(terminal_seen);
             (terminals, shared.chat_tabs.sight_changed(chat_seen))

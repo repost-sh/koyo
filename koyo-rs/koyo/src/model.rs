@@ -28,6 +28,8 @@ mod project;
 mod settings_tab;
 mod shape;
 mod tab;
+mod term_ref;
+mod terminal_group;
 mod terminals;
 mod visits;
 mod windows;
@@ -46,6 +48,8 @@ pub use pinned::Pinned;
 pub use project::{Heard, Project};
 pub use settings_tab::SettingsTab;
 pub use tab::{Edge, SPLIT_MIN, Split, SplitAxis, Tab, Taken};
+pub use term_ref::TermRef;
+pub use terminal_group::{Grouped, TerminalGroup};
 pub use visits::{Located, Spot, Visited};
 pub use windows::{Torn, Whole, Win};
 
@@ -325,9 +329,12 @@ impl Workspace {
         self.projects[project].branches[branch].close(tab)
     }
 
-    /// Opens a tab of `kind` on the checkout `by` selected, if there is one.
+    /// Opens a tab of `kind` on the checkout `by` selected, if there is one: of any kind but a
+    /// terminal, which comes with the terminal opened for it (`Pane::new`).
     pub fn new_tab(&mut self, by: Win, kind: NewPane) {
-        self.push_tab(by, Tab::Single(Pane::new(kind)));
+        if let Some(pane) = Pane::new(kind) {
+            self.push_tab(by, Tab::Single(pane));
+        }
     }
 
     /// Opens `tab` on the checkout `by` selected, if there is one, held by `by`, and shows it

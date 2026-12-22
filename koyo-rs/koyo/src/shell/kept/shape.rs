@@ -9,13 +9,14 @@ use std::path::PathBuf;
 use gpui_kit::{App, Context};
 use koyo_agent::ids::ThreadId;
 use koyo_browser_ipc::Session;
-use koyo_term_control::{CliChat, Handle, NameFrom};
+use koyo_term_control::{CliChat, Handle};
 use serde::{Deserialize, Serialize};
 
 use crate::browser;
 use crate::browser::profiles::By;
-use crate::cli_chat;
-use crate::model::{ChatPane, Content, Pane, Split, SplitAxis, Tab};
+use crate::model::{
+    ChatPane, Content, Grouped, Pane, Split, SplitAxis, Tab, TermRef, TerminalGroup,
+};
 use crate::place::HostId;
 use crate::providers;
 use crate::shell::Shared;
@@ -42,13 +43,14 @@ pub enum KeptPane {
         #[serde(default, skip_serializing_if = "Session::is_empty")]
         session: Session,
     },
-    /// A terminal the daemon runs, by its handle and its name, and where its name came from
-    /// (older files leave it out, and keep the name).
-    Terminal {
-        handle: Handle,
-        name: String,
+    /// A terminal the daemon runs, out of its worktree's terminal group in a pane of its own.
+    Terminal(KeptTerminal),
+    /// A worktree's terminal group: the terminals the daemon runs, in its order, and the place
+    /// of the one it showed.
+    TerminalGroup {
+        terminals: Vec<KeptTerminal>,
         #[serde(default)]
-        name_from: NameFrom,
+        shown: usize,
     },
     /// A chat, by its thread, titled as it was until the host says, and its provider when not
     /// Claude (older files omit it and default to Claude).
@@ -91,6 +93,14 @@ pub enum KeptPane {
     Unknown,
 }
 
+/// A terminal the daemon runs, by its handle. What it's called is its daemon's to say, as its
+/// host's list does once it lands: what the files before kept of it besides, the title or the
+/// name its tab had, is read as nothing, and isn't written again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptTerminal {
+    pub handle: Handle,
+}
+
 /// A tab: a pane, or a split of two.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -104,6 +114,13 @@ pub enum KeptTree {
         second: Box<KeptTree>,
     },
     Pane(KeptPane),
+}
+
+/// `terminal` as the window keeps it.
+fn kept_terminal(terminal: &TermRef) -> KeptTerminal {
+    KeptTerminal {
+        handle: terminal.handle.clone(),
+    }
 }
 
 impl Shared {
@@ -128,8 +145,7 @@ impl Shared {
     }
 
     /// `pane` as it's kept. Not a page's `DevTools`, which are of a page that isn't made yet
-    /// when the window comes back; nor a terminal the daemon doesn't run yet, which has no
-    /// handle to find it by.
+    /// when the window comes back.
     fn kept_pane(&self, pane: &Pane, cx: &App) -> Option<KeptPane> {
         match &pane.content {
             Content::Browser(browser) if browser.is_inspector() => None,
@@ -139,18 +155,21 @@ impl Shared {
                 by_agent: browser.by == By::Agent,
                 session: browser.session(cx),
             }),
-            Content::Terminal(id) => {
-                let (handle, name, name_from) = self.terminals.kept((*id)?)?;
-                Some(KeptPane::Terminal {
-                    handle: handle.clone(),
-                    name: name.to_owned(),
-                    name_from,
+            Content::Terminal(terminal) => Some(KeptPane::Terminal(kept_terminal(terminal))),
+            Content::TerminalGroup(group) => {
+                let terminals = group.held().map(kept_terminal).collect();
+                let shown = group
+                    .held()
+                    .position(|held| *held == group.shown().terminal);
+                Some(KeptPane::TerminalGroup {
+                    terminals,
+                    shown: shown.unwrap_or(0),
                 })
             }
             Content::CliChat(cli) => Some(KeptPane::CliChat {
                 chat: cli.chat.clone(),
                 title: pane.title.to_string(),
-                terminal: (self.terminals.kept(cli.terminal)).map(|(handle, ..)| handle.clone()),
+                terminal: cli.terminal.as_ref().map(|terminal| terminal.handle.clone()),
             }),
             Content::Chat(chat) => Some(match &chat.thread {
                 Some(thread) => KeptPane::Chat {
@@ -173,6 +192,16 @@ impl Shared {
                     phone: chosen.phone,
                 })
             }
+        }
+    }
+
+    /// The terminal `kept` comes back as on `host`, once the host's list says it still runs,
+    /// called what its daemon calls it.
+    fn terminal_of_kept(&mut self, kept: &KeptTerminal, host: HostId) -> Grouped {
+        let terminal = self.terminals.bring_back(host, kept.handle.clone());
+        Grouped {
+            title: self.terminal_title(&terminal),
+            terminal,
         }
     }
 
@@ -227,17 +256,13 @@ impl Shared {
                 let by = if *by_agent { By::Agent } else { By::Person };
                 Some(browser::page_brought_back(url, title, by, session.clone(), cx))
             }
-            KeptPane::Terminal {
-                handle,
-                name,
-                name_from,
-            } => {
-                let named = (name.clone(), *name_from);
-                let id = self.terminals.bring_back(host, handle.clone(), named);
-                Some(Pane {
-                    title: name.clone().into(),
-                    ..Pane::of(Content::Terminal(Some(id)))
-                })
+            KeptPane::Terminal(kept) => Some(self.terminal_of_kept(kept, host).into()),
+            KeptPane::TerminalGroup { terminals, shown } => {
+                let terminals = (terminals.iter())
+                    .map(|kept| self.terminal_of_kept(kept, host))
+                    .collect();
+                let group = TerminalGroup::kept(terminals, *shown)?;
+                Some(Pane::of(Content::TerminalGroup(group)))
             }
             KeptPane::Chat {
                 thread,
@@ -258,16 +283,10 @@ impl Shared {
                 title,
                 terminal,
             } => {
-                let id = match terminal {
-                    Some(handle) => {
-                        let name = cli_chat::terminal_name(chat);
-                        let named = (name, NameFrom::Given);
-                        self.terminals.bring_back(host, handle.clone(), named)
-                    }
-                    None => self.terminals.add_chat(),
-                };
+                let terminal = (terminal.as_ref())
+                    .map(|handle| self.terminals.bring_back(host, handle.clone()));
                 self.chat_tabs.bring_back_cli(host, &chat.id);
-                let mut pane = Pane::of_cli_chat(chat.clone(), id);
+                let mut pane = Pane::of_cli_chat(chat.clone(), terminal);
                 if !title.is_empty() {
                     pane.title = title.clone().into();
                 }

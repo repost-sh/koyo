@@ -178,6 +178,7 @@ fn tabs(shell: &Shell, p: Palette, cx: &mut Context<Shell>) -> impl IntoElement 
                 return away((at, tab), (active, restores), p, cx);
             }
             let row = Shell::tab_press(rail_tab(("rail-tab", tab_index), active, p), at, cx);
+            let row = crate::terminals::with_tab_menu(row, tab);
             #[cfg(feature = "visual-check")]
             let row = {
                 use gpui_kit::base::ElementExt as _;

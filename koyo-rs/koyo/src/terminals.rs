@@ -1,9 +1,11 @@
 //! The terminals the tabs show, and only tabs (`docs/terminals.md` 7.1): the app's client of
 //! each host's daemon, as the hosts registry gives it (`crate::hosts`), this machine's being the
-//! one this install runs as `koyo termd`, and a view per terminal tab, made the first time the tab
-//! is drawn so a tab never looked at never attaches. A tab names its host: the same handle on two
-//! hosts is two terminals (`docs/remote.md` 6.1). Closing a tab ends its terminal; quitting the
-//! app can leave terminals running, and they come back as tabs when it opens again.
+//! one this install runs as `koyo termd`, and a view per terminal, made the first time its tab is
+//! drawn so a tab never looked at never attaches. A terminal is known by its host and its handle,
+//! which its daemon gives it as it opens: the same handle on two hosts is two terminals
+//! (`docs/remote.md` 6.1), and a tab comes only once its terminal is open (`open.rs`). Closing a
+//! tab ends its terminal; quitting the app can leave terminals running, and they come back as
+//! tabs when it opens again.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -11,12 +13,10 @@ use std::path::Path;
 
 use gpui_kit::{App, Entity, ParentElement as _, Styled as _, Subscription, div};
 use koyo_host::daemons::Daemon;
-use koyo_term::{Look, OwnTerminals, Source, TerminalView};
-use koyo_term_control::{
-    Handle, NameFrom, Naming, OpenRequest, OwnDaemon, Place, Program, Selector, TermDir,
-};
+use koyo_term::{Look, OwnTerminals, TerminalView};
+use koyo_term_control::{OwnDaemon, TermDir};
 
-use crate::model::Win;
+use crate::model::{TermRef, Win};
 use crate::place::{HostId, Seat, WorktreeId};
 use crate::settings;
 use crate::shell::Shared;
@@ -26,67 +26,68 @@ mod beside;
 mod chat;
 mod follow;
 mod gone;
+mod group;
 mod header;
 mod moved;
 mod open;
 mod panel;
+mod renew;
 mod replace;
 mod responsive;
 mod restore;
 mod sight;
 pub(crate) mod states;
 mod stop;
-mod typing;
 mod views;
 #[cfg(feature = "visual-check")]
 pub mod visual;
 mod watch;
 
-pub use responsive::handle_actions;
+pub use group::{with_alone_menu, with_tab_menu};
+pub(crate) use open::Goes;
 pub(crate) use stop::close_all;
 
 #[derive(Default)]
 pub struct Terminals {
-    next: u64,
-    /// What each terminal tab shows, and on which host, until its view is made.
-    sources: HashMap<u64, Shown>,
-    views: HashMap<u64, Made>,
-    /// The tabs whose terminals a list given on their host's open connection has yet to say
-    /// still run: those the window brought back, and a host's whose connection ended
-    /// (`restore.rs`).
-    unconfirmed: HashSet<u64>,
+    /// The terminals of tabs that ended with the daemon they ran under, which their views run
+    /// again by their handles once made (`restore.rs`).
+    respawning: HashSet<TermRef>,
+    /// The terminals that ended for good whose panes show a new shell in their place once they're
+    /// shown: a tab's the person closed, brought back by ⌘⇧T, and a tab's whose checkout moved to
+    /// another host (`renew.rs`).
+    renewing: HashSet<TermRef>,
+    /// What's being opened for the panes that wait for it, or couldn't be (`renew.rs`, `chat.rs`).
+    opening: HashMap<open::Awaited, open::Opening>,
+    views: HashMap<TermRef, Made>,
+    /// The terminals a list given on their host's open connection has yet to say still run:
+    /// those the window brought back, and a host's whose connection ended (`restore.rs`).
+    unconfirmed: HashSet<TermRef>,
     /// Each host's terminals as its daemon says them, and how the window follows them
     /// (`follow.rs`).
     by_host: HashMap<HostId, follow::OfHost>,
-    /// The activity panels shown, by terminal tab, and their share of the pane once dragged.
-    panels: HashMap<u64, Entity<panel::ActivityPanel>>,
+    /// The activity panels shown, by terminal, and their share of the pane once dragged.
+    panels: HashMap<TermRef, Entity<panel::ActivityPanel>>,
     panel_share: Option<f32>,
-    /// What to type into a terminal once the daemon says it's at its prompt, by its tab.
-    typing: HashMap<u64, String>,
-    /// What a chat was asked as it was opened, by its terminal, until the host that starts
-    /// its CLI has heard it (`chat.rs`).
-    asked: HashMap<u64, chat::FirstMessage>,
-    /// Where each terminal tab's checkout was when last looked at, by its id: one that moved
-    /// to another host gets a new shell there (`moved.rs`).
-    seats: HashMap<u64, (WorktreeId, Seat)>,
-    /// The terminal tabs whose terminals ended as their checkout moved.
-    ended_moving: HashSet<u64>,
-    /// The terminal tabs of the closes kept to bring back, as last looked at: each terminal
-    /// ends once its close is let go (`gone.rs`).
-    kept: HashSet<u64>,
+    /// How wide the terminal groups' lists are, once the person dragged one.
+    list_width: Option<f32>,
+    /// What a chat was asked as it was opened, by the chat, until the host that starts its CLI
+    /// has heard it (`chat.rs`).
+    asked: HashMap<String, chat::FirstMessage>,
+    /// The terminals the chats' panes drew when last looked at: each that draws a chat's CLI ends
+    /// once none does (`chat.rs`).
+    chats: HashSet<TermRef>,
+    /// Where each terminal's checkout was when last looked at: one that moved to another host
+    /// gets a new shell there (`moved.rs`).
+    seats: HashMap<TermRef, (WorktreeId, Seat)>,
+    /// The terminals that ended as their checkout moved.
+    ended_moving: HashSet<TermRef>,
+    /// The terminals of the closes kept to bring back, as last looked at: each ends once its
+    /// close is let go (`gone.rs`).
+    kept: HashSet<TermRef>,
 }
 
-/// What a terminal tab shows, and the host it's on.
-#[derive(Clone)]
-struct Shown {
-    host: HostId,
-    source: Source,
-}
-
-/// A terminal tab's view once it's made, and responsive mode round it, made with it.
+/// A terminal's view once it's made, and responsive mode round it, made with it.
 struct Made {
-    /// The host whose daemon the view is a client of.
-    host: HostId,
     view: Entity<TerminalView>,
     responsive: Entity<responsive::ResponsiveTerminal>,
     /// The look the view was last given, compared here and not in the view: the shell is
@@ -124,6 +125,16 @@ pub(crate) fn own_daemon(data: &Path) -> std::io::Result<OwnDaemon> {
     ))
 }
 
+/// What the window does with the terminals' own actions: a responsive terminal's size picked, a
+/// terminal moved between its group and a tab of its own, one of a group ended.
+pub fn handle_actions(
+    root: gpui_kit::Div,
+    cx: &mut gpui_kit::Context<crate::shell::Shell>,
+) -> gpui_kit::Div {
+    let root = responsive::handle_actions(root, cx);
+    group::handle_actions(root, cx)
+}
+
 /// Binds the terminals' keys; call once when the app starts.
 pub fn init(cx: &mut App) {
     beside::init(cx);
@@ -134,52 +145,6 @@ impl Terminals {
     #[cfg(test)]
     pub(crate) fn heard_of(&mut self, record: &koyo_term_control::TerminalRecord) {
         self.of_mut(HostId::This).states.upsert(record);
-    }
-
-    /// The terminal tab `id` shows, once it's known.
-    fn handle_of(&self, id: u64) -> Option<&Handle> {
-        self.kept(id).map(|(handle, ..)| handle)
-    }
-
-    /// The host of terminal tab `id`.
-    fn host_of(&self, id: u64) -> Option<HostId> {
-        self.sources.get(&id).map(|shown| shown.host)
-    }
-
-    /// The host of terminal tab `id`, once it's known what it shows.
-    pub(crate) fn host_of_tab(&self, id: u64) -> Option<HostId> {
-        self.host_of(id)
-    }
-
-    /// What terminal tab `id` shows, once it's known: the terminal by its host and its handle.
-    fn terminal_of(&self, id: u64) -> Option<(HostId, &Handle)> {
-        let shown = self.sources.get(&id)?;
-        match &shown.source {
-            Source::Existing { handle, .. } => Some((shown.host, handle)),
-            Source::Open(_) => None,
-        }
-    }
-
-    /// The tab that shows terminal `handle` of `host`, if one does.
-    fn tab_of(&self, host: HostId, handle: &Handle) -> Option<u64> {
-        (self.sources.iter()).find_map(|(id, shown)| match &shown.source {
-            Source::Existing { handle: showing, .. } if shown.host == host && showing == handle => {
-                Some(*id)
-            }
-            _ => None,
-        })
-    }
-
-    fn add(&mut self, host: HostId, source: Source) -> u64 {
-        self.next += 1;
-        self.sources.insert(self.next, Shown { host, source });
-        self.next
-    }
-
-    /// How many terminal tabs were given what they show, ever, whether or not the workspace has
-    /// them.
-    pub(crate) fn added(&self) -> u64 {
-        self.next
     }
 }
 
@@ -194,39 +159,17 @@ pub fn waiting_badge(count: usize, p: Palette) -> gpui_kit::Div {
         .child(count.to_string())
 }
 
-/// What opens the person's shell called `name` in the checkout at `worktree`, or runs it again
-/// when it ended: the host's login shell.
-fn open_request(worktree: &Path, name: String) -> OpenRequest {
-    OpenRequest {
-        respawn: true,
-        ..OpenRequest::new(
-            Place::worktree(Selector::Path(worktree.to_path_buf())),
-            Naming::Exactly(name),
-            Program::Shell,
-        )
-    }
-}
-
-/// What opens a new shell in the checkout at `worktree` for a tab whose terminal, called `name`,
-/// ended: called so when the terminal was given the name (`open_request`); else named after the
-/// shell that runs there, as its name was made from the one that ran (`docs/hosts.md` H2).
-fn new_shell(worktree: &Path, name: String, name_from: NameFrom) -> OpenRequest {
-    match name_from {
-        NameFrom::Given => open_request(worktree, name),
-        NameFrom::Made => OpenRequest::new(
-            Place::worktree(Selector::Path(worktree.to_path_buf())),
-            Naming::Shell,
-            Program::Shell,
-        ),
-    }
-}
-
 impl Shared {
-    /// The shown tab's first terminal pane: its terminal's id and view, if it's made.
-    fn shown(&self, by: Win) -> Option<(u64, Option<Entity<TerminalView>>)> {
+    /// The shown tab's first terminal pane: its terminal, and its view if it's made.
+    fn shown(&self, by: Win) -> Option<(TermRef, Option<Entity<TerminalView>>)> {
         let tab = self.workspace.tab_shown(by)?;
-        let id = tab.panes().iter().find_map(|pane| pane.shell())?;
-        Some((id, self.terminals.view(id)))
+        let terminal = tab
+            .panes()
+            .iter()
+            .find_map(|pane| pane.drawn_shell())?
+            .clone();
+        let view = self.terminals.view(&terminal);
+        Some((terminal, view))
     }
 
     /// The view of the terminal tab shown, if it's made.
@@ -239,8 +182,8 @@ impl Shared {
     /// daemon.
     #[cfg(feature = "visual-check")]
     pub fn let_go_of_shown_terminal(&mut self, by: Win, cx: &mut gpui_kit::Context<Self>) {
-        if let Some((id, _)) = self.shown(by) {
-            self.close_terminal_tab(id, cx);
+        if let Some((terminal, _)) = self.shown(by) {
+            self.close_terminal_tab(&terminal, cx);
         }
     }
 

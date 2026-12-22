@@ -127,9 +127,9 @@ impl Shared {
     /// What the CLI of `chat` last said of it, for as long as its terminal runs: nothing of a
     /// CLI that ended. Its host's agent host hears it, the host its terminal runs on.
     fn cli_chat_summary<'a>(&self, chat: &CliChatPane, cx: &'a App) -> Option<&'a CliChatSummary> {
-        let host = self.terminals.host_of_tab(chat.terminal)?;
-        let chats = self.chat_tabs.of(&host)?.read(cx);
-        (chats.cli_summary(&chat.chat.id)).filter(|_| self.terminal_runs(chat.terminal))
+        let terminal = chat.terminal.as_ref()?;
+        let chats = self.chat_tabs.of(&terminal.host)?.read(cx);
+        (chats.cli_summary(&chat.chat.id)).filter(|_| self.terminal_runs(terminal))
     }
 
     /// What goes on in `chat`, which runs in its provider's own CLI.

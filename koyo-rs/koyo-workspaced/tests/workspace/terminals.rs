@@ -4,7 +4,7 @@
 //! which; or, as a test has it, refuses to, or holds the asking until the test lets it go on. It
 //! runs no program, and refuses every other call. The move tests of `koyo-host` share it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -14,7 +14,7 @@ use koyo_proto::term::v1::terminal_service_server::{TerminalService, TerminalSer
 use koyo_rpc::Origin;
 use koyo_term_control::convert::refusal;
 use koyo_term_control::{
-    Account, Actor, ActorKind, Control, ErrorCode, Handle, NameFrom, ProtocolError, Selector,
+    Account, Actor, ActorKind, Control, ErrorCode, Handle, ProtocolError, Selector,
     Size, TerminalRecord, TerminalSummary, Welcome, WorktreeRef,
 };
 use tokio_stream::StreamExt as _;
@@ -85,14 +85,14 @@ impl StandIn {
         Held { asked: heard, go }
     }
 
-    /// Has a terminal called `name` run in the worktree at `worktree`, of the repository whose
+    /// Has a terminal that runs `runs` run in the worktree at `worktree`, of the repository whose
     /// main checkout is `main`.
-    pub fn run(&self, name: &str, worktree: &Path, main: &Path) {
-        let record = record(name, worktree, main);
+    pub fn run(&self, runs: &str, worktree: &Path, main: &Path) {
+        let record = record(runs, worktree, main);
         self.state.running.lock().unwrap().push(record);
     }
 
-    /// The terminals closed, by name, in the order they were.
+    /// The terminals closed, by what they ran, in the order they were.
     pub fn closed(&self) -> Vec<String> {
         self.state.closed.lock().unwrap().clone()
     }
@@ -121,7 +121,7 @@ impl TerminalService for Serving {
     ) -> Answer<pb::ListTerminalsResponse> {
         let list = request.into_inner();
         let worktree = list.worktree.clone().map(Selector::try_from).transpose()?;
-        let (Some(Selector::Path(path)), true) = (worktree, list.status.is_empty()) else {
+        let Some(Selector::Path(path)) = worktree else {
             return Err(unasked(&format!("{list:?}")));
         };
         let terminals = (self.0.running.lock().unwrap().iter())
@@ -159,27 +159,27 @@ impl TerminalService for Serving {
         Err(unasked("Attach"))
     }
 
-    async fn list_worktrees(
+    async fn get_terminal(
         &self,
-        _: Request<pb::ListWorktreesRequest>,
-    ) -> Answer<pb::ListWorktreesResponse> {
-        Err(unasked("ListWorktrees"))
+        _: Request<pb::GetTerminalRequest>,
+    ) -> Answer<pb::GetTerminalResponse> {
+        Err(unasked("GetTerminal"))
     }
 
     async fn open(&self, _: Request<pb::OpenRequest>) -> Answer<pb::OpenResponse> {
         Err(unasked("Open"))
     }
 
+    async fn respawn(&self, _: Request<pb::RespawnRequest>) -> Answer<pb::RespawnResponse> {
+        Err(unasked("Respawn"))
+    }
+
     async fn pin(&self, _: Request<pb::PinRequest>) -> Answer<pb::PinResponse> {
         Err(unasked("Pin"))
     }
 
-    async fn rename(&self, _: Request<pb::RenameRequest>) -> Answer<pb::RenameResponse> {
-        Err(unasked("Rename"))
-    }
-
-    async fn signal(&self, _: Request<pb::SignalRequest>) -> Answer<pb::SignalResponse> {
-        Err(unasked("Signal"))
+    async fn wait(&self, _: Request<pb::WaitRequest>) -> Answer<pb::WaitResponse> {
+        Err(unasked("Wait"))
     }
 
     async fn claim(&self, _: Request<pb::ClaimRequest>) -> Answer<pb::ClaimResponse> {
@@ -188,10 +188,6 @@ impl TerminalService for Serving {
 
     async fn release(&self, _: Request<pb::ReleaseRequest>) -> Answer<pb::ReleaseResponse> {
         Err(unasked("Release"))
-    }
-
-    async fn renew(&self, _: Request<pb::RenewRequest>) -> Answer<pb::RenewResponse> {
-        Err(unasked("Renew"))
     }
 
     async fn send(&self, _: Request<pb::SendRequest>) -> Answer<pb::SendResponse> {
@@ -220,20 +216,6 @@ impl TerminalService for Serving {
         Err(unasked("ReadLog"))
     }
 
-    async fn read_screenshot(
-        &self,
-        _: Request<pb::ReadScreenshotRequest>,
-    ) -> Answer<pb::ReadScreenshotResponse> {
-        Err(unasked("ReadScreenshot"))
-    }
-
-    async fn get_diagnostics(
-        &self,
-        _: Request<pb::GetDiagnosticsRequest>,
-    ) -> Answer<pb::GetDiagnosticsResponse> {
-        Err(unasked("GetDiagnostics"))
-    }
-
     async fn shutdown(&self, _: Request<pb::ShutdownRequest>) -> Answer<pb::ShutdownResponse> {
         Err(unasked("Shutdown"))
     }
@@ -246,9 +228,9 @@ fn unasked(call: &str) -> Status {
 
 /// Closes the terminal `handle`, as the stand-in is to.
 fn close(handle: &Handle, state: &State) -> Result<(), ProtocolError> {
-    let name = |running: &[TerminalRecord]| {
+    let runs = |running: &[TerminalRecord]| {
         let record = running.iter().find(|record| record.handle == *handle);
-        record.unwrap().name.clone()
+        record.unwrap().runs.clone()
     };
     let go = match &*state.closing.lock().unwrap() {
         Closing::Close => None,
@@ -259,7 +241,7 @@ fn close(handle: &Handle, state: &State) -> Result<(), ProtocolError> {
             ));
         }
         Closing::Hold { asked, go } => {
-            let _ = asked.send(name(&state.running.lock().unwrap()));
+            let _ = asked.send(runs(&state.running.lock().unwrap()));
             Some(Arc::clone(go))
         }
     };
@@ -271,7 +253,7 @@ fn close(handle: &Handle, state: &State) -> Result<(), ProtocolError> {
         .iter()
         .position(|record| record.handle == *handle)
         .unwrap();
-    state.closed.lock().unwrap().push(running.remove(at).name);
+    state.closed.lock().unwrap().push(running.remove(at).runs);
     Ok(())
 }
 
@@ -280,7 +262,7 @@ fn welcome() -> Welcome {
         session: "1".into(),
         actor: human(),
         release: "1.0.0".into(),
-        daemon_version: 1,
+        daemon_version: koyo_term_control::DAEMON_VERSION,
     }
 }
 
@@ -292,16 +274,15 @@ fn human() -> Actor {
     }
 }
 
-/// A shell called `name` at its prompt in the worktree at `worktree`.
-fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
+/// A terminal that runs `runs`, its shell at its prompt, in the worktree at `worktree`.
+fn record(runs: &str, worktree: &Path, main: &Path) -> TerminalRecord {
     TerminalRecord {
-        handle: Handle(format!("term_{name}")),
+        handle: Handle(format!("term_{runs}")),
         worktree: Some(WorktreeRef {
             path: worktree.to_owned(),
             repo_main: main.to_owned(),
             branch: None,
         }),
-        name: name.to_owned(),
         title: None,
         cwd: PathBuf::from(worktree),
         runs_in: PathBuf::from(worktree),
@@ -309,14 +290,13 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         env: BTreeMap::default(),
         account: Account::InUse,
         size: Size::cells(80, 24),
-        labels: BTreeSet::default(),
         created_ms: 0,
         created_by: human(),
         incarnation: 1,
         pid: None,
         exit: None,
-        status: koyo_term_control::Status::Idle,
-        status_reason: "prompt".into(),
+        status: koyo_term_control::Status::Prompt,
+        status_reason: String::new(),
         last_exit: None,
         progress: None,
         control: Control::default(),
@@ -324,7 +304,9 @@ fn record(name: &str, worktree: &Path, main: &Path) -> TerminalRecord {
         last_output_ms: 0,
         pinned: None,
         chat: None,
-        name_from: NameFrom::Given,
-        lead: None,
+        runs: runs.to_owned(),
+        process: None,
+        close_after_exit: koyo_term_control::CloseAfterExit::Never,
+        version: 0,
     }
 }

@@ -5,7 +5,7 @@
 
 use std::time::Instant;
 
-use koyo_desk_wire::link::FromHost;
+use koyo_desk_wire::link::{FromHost, LogLevel, Recording};
 
 use crate::desktop;
 use crate::host::Host;
@@ -15,7 +15,7 @@ use crate::sys;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grants {
     pub accessibility: bool,
-    pub screen_recording: bool,
+    pub screen_recording: Recording,
 }
 
 impl Grants {
@@ -25,7 +25,7 @@ impl Grants {
         format!(
             "{}{}",
             u8::from(self.accessibility),
-            u8::from(self.screen_recording)
+            u8::from(self.records())
         )
     }
 
@@ -34,8 +34,29 @@ impl Grants {
         unsafe {
             Grants {
                 accessibility: sys::AXIsProcessTrusted() != 0,
-                screen_recording: sys::CGPreflightScreenCaptureAccess(),
+                screen_recording: if sys::CGPreflightScreenCaptureAccess() {
+                    Recording::Given
+                } else {
+                    Recording::Missing
+                },
             }
+        }
+    }
+
+    /// Whether anything may be asked of `ScreenCaptureKit`.
+    pub fn records(self) -> bool {
+        self.screen_recording == Recording::Given
+    }
+
+    /// The grants held once macOS says they're `read`: a refusal stands whatever it says of the
+    /// grant, as macOS goes on refusing this process for as long as it lives.
+    fn once_read(self, read: Grants) -> Grants {
+        match self.screen_recording {
+            Recording::Given | Recording::Missing => read,
+            Recording::Refused => Grants {
+                screen_recording: Recording::Refused,
+                ..read
+            },
         }
     }
 }
@@ -47,7 +68,26 @@ impl Host {
             desktop::remove_leftover_desktops(&self.state);
             self.make_desktop();
         }
-        let grants = Grants::read();
+        self.hold(self.grants.once_read(Grants::read()));
+    }
+
+    /// macOS refused the host a capture, whatever it says of the grant: from now on the host
+    /// asks for none, each being refused with an alert of macOS's, and tells the app, which
+    /// starts it again once the person gave the grant anew.
+    pub fn refused_capture(&mut self) {
+        if self.grants.screen_recording == Recording::Refused {
+            return;
+        }
+        self.log(LogLevel::Warn, "macOS refused to let the agent desktop record the screen");
+        self.hold(Grants {
+            screen_recording: Recording::Refused,
+            ..self.grants
+        });
+    }
+
+    /// The host holds `grants` now: the app is told when that's news, and the desktop made once
+    /// it can be.
+    fn hold(&mut self, grants: Grants) {
         if grants == self.grants {
             return;
         }
@@ -89,5 +129,31 @@ pub fn ask(grant: &str) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each capture macOS refuses puts an alert of its own up: once is all it takes to know.
+    #[test]
+    fn once_macos_refused_nothing_more_is_asked_for() {
+        let read = |screen_recording| Grants {
+            accessibility: true,
+            screen_recording,
+        };
+        let mut held = read(Recording::Missing).once_read(read(Recording::Given));
+        assert!(held.records(), "given meanwhile");
+        held = read(Recording::Refused);
+        for said in [Recording::Given, Recording::Missing, Recording::Given] {
+            held = held.once_read(read(said));
+            assert!(!held.records(), "macOS says it's {said:?}, and refuses all the same");
+        }
+        let taken = Grants {
+            accessibility: false,
+            ..read(Recording::Given)
+        };
+        assert!(!held.once_read(taken).accessibility, "the other grant is as it's read");
     }
 }

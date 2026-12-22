@@ -6,9 +6,10 @@ use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as
 use gpui_kit::component::{Disableable as _, Icon};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, App, AppContext as _, Context, Div, ElementId, Hsla, InteractiveElement as _,
-    IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Render, Rems, SharedString,
-    Stateful, StatefulInteractiveElement as _, Styled, div, px, rems,
+    Action, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
+    Render, Rems, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, div, px,
+    rems,
 };
 
 use super::Shell;
@@ -242,6 +243,27 @@ pub fn project_error(error: SharedString, p: Palette) -> Div {
         .child(error)
 }
 
+/// What hears where an element's children are, as `on_children_prepainted` says it once they're
+/// laid out: `kept` keeps what `of` measures of the first, for what's laid out before it to make
+/// room by, a frame late.
+pub(super) fn measures(
+    kept: Entity<Pixels>,
+    of: impl Fn(Option<&Bounds<Pixels>>) -> Pixels,
+) -> impl Fn(Vec<Bounds<Pixels>>, &mut Window, &mut App) {
+    move |children, _, cx| {
+        let measured = of(children.first());
+        if measured != *kept.read(cx) {
+            let kept = kept.clone();
+            cx.defer(move |cx| {
+                kept.update(cx, |kept, cx| {
+                    *kept = measured;
+                    cx.notify();
+                });
+            });
+        }
+    }
+}
+
 /// `text` on one line, fading out where its room ends.
 pub fn cut_to_fit(text: impl IntoElement) -> Div {
     div().min_w_0().overflow_hidden().child(crate::cut::faded(text))
@@ -300,4 +322,40 @@ pub fn resize_handle<T: Render + Clone>(id: &'static str, payload: T) -> Statefu
             let payload = payload.clone();
             cx.new(|_| payload)
         })
+}
+
+/// `element` unseen until the pointer's on its `group`, a row's: a row's × and buttons.
+pub fn shown_on_hover<E: gpui_kit::InteractiveElement + Styled>(
+    element: E,
+    group: &'static str,
+) -> E {
+    element
+        .opacity(0.)
+        .group_hover(group, |style| style.opacity(1.))
+}
+
+/// The place at a row's end, as wide as a row's button, where what's in it is centred: so what
+/// the rows say there, and their buttons, are in one column.
+pub fn end_place() -> Div {
+    div()
+        .relative()
+        .size(px(crate::pane::ROW_BUTTON))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+}
+
+/// `sign` at the end of a row of `group`, in the place of what shows there under the pointer, a
+/// tab's × or a project's New worktree button, which it leaves to that while the pointer's on
+/// the row. Only a chat or a terminal has something to say.
+pub fn at_end(sign: Div, group: &'static str) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .group_hover(group, Styled::invisible)
+        .child(sign)
 }

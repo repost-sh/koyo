@@ -392,7 +392,7 @@ pub(super) fn overlay(
         notice(p, &message, actions)
             .absolute()
             .inset_0()
-            .bg(p.floating())
+            .bg(p.card)
             .occlude()
             .into_any_element(),
     )

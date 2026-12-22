@@ -4,30 +4,34 @@ import Observation
 import UIKit
 
 /// What's typed into a terminal's screen, from the soft keyboard, a hardware one and the key bar
-/// alike: the modifiers the bar holds for the next key, and the pane that takes the keys, the one
-/// last touched, with whether it has the soft keyboard up. Each key goes to that pane, held
-/// modifiers making a chord of it, and lets them go.
+/// alike: the modifiers the bar holds for the next key, and the terminal pane the person is on,
+/// which takes the keys; and whether the person wants the keyboard up, which a tab's terminals
+/// and chats share (`wanted`). Each key goes to that pane, held modifiers making a chord of it, and
+/// lets them go. Only the person raises the keyboard or puts it away: touching a pane, the bar's
+/// keyboard key, dragging it down, or moving to a page that types nothing. The pane they're on has
+/// it exactly while it shows, the screen hasn't left, and they want it, so it stays as it was as
+/// they move between panes and leave the screen and come back: a terminal opened shows with it
+/// down.
 @MainActor
 @Observable
 final class TerminalInput {
     /// The modifiers held for the next key.
     private(set) var held: HeldModifiers = []
-    /// Whether the pane taking keys has the keyboard, as UIKit last said.
-    private(set) var keyboard = false
-    /// The pane taking keys: the one last touched, else the first shown.
+    /// Whether the person wants the keyboard up, as they last said.
+    private(set) var wanted = false
+    /// The terminal pane the person is on, which takes the keys; nil while they're on a pane of
+    /// the tab that isn't one.
     private(set) var focus: TerminalKey?
-    /// Whether the keyboard is put away for the screen having left, while no pane takes it.
+    /// Whether the screen has left, when nothing has the keyboard until it's back.
     private(set) var away = false
-    /// Whether the keyboard was up when it was put away, so it comes back only then.
-    @ObservationIgnored private var wasUp = false
     /// Whether each key the bar presses is felt.
     @ObservationIgnored var haptics = true
     @ObservationIgnored private var panes: [TerminalKey: Weak<TerminalView>] = [:]
     @ObservationIgnored private let feel = UIImpactFeedbackGenerator(style: .light)
 
-    /// Whether any terminal pane controlled by this input currently owns the soft keyboard.
-    var hasKeyboard: Bool {
-        keyboard || pane?.isFirstResponder == true
+    /// Whether the keyboard is up, as the person wants it, while the screen shows.
+    var keyboardUp: Bool {
+        wanted && !away
     }
 
     /// The pane taking keys.
@@ -35,39 +39,60 @@ final class TerminalInput {
         focus.flatMap { panes[$0]?.value }
     }
 
-    /// `pane` shows; an active pane or the first to show takes the keys.
+    /// `pane` shows; while it's the one shown, it takes the keys.
     func shows(_ pane: TerminalView, active: Bool = true) {
         panes[pane.session.key] = Weak(pane)
-        if active || focus == nil { focus = pane.session.key }
+        if active, focus != pane.session.key { focus = pane.session.key }
     }
 
-    /// `pane` was touched: it takes the keys, and the keyboard.
+    /// `pane` was touched: the person is on it, and wants the keyboard.
     @discardableResult
     func focus(on pane: TerminalView) -> Bool {
-        away = false
         panes[pane.session.key] = Weak(pane)
-        focus = pane.session.key
+        if focus != pane.session.key { focus = pane.session.key }
+        if away { away = false }
+        if !wanted { wanted = true }
         return pane.becomeFirstResponder()
     }
 
-    /// Moves key focus to the sibling pane `key` as the user swipes to it, keeping the soft
-    /// keyboard up without bouncing if it was already open in a terminal or chat pane.
-    func activate(_ key: TerminalKey, keepKeyboard: Bool = false) {
-        let hadKeyboard = keepKeyboard || hasKeyboard
+    /// The person moved to the terminal pane `key`, by a swipe or as its tab opens: it takes the
+    /// keys, and the keyboard while they want it up, at once while it shows, else as it shows
+    /// (`takesKeyboard`); until then the pane that has it keeps it.
+    func activate(_ key: TerminalKey) {
         if focus != key { focus = key }
-        if hadKeyboard, !away, let target = panes[key]?.value, !target.isFirstResponder {
-            target.becomeFirstResponder()
+        takeKeyboard()
+    }
+
+    /// The person moved to a chat pane: no terminal takes the keys, and the chat's composer takes
+    /// the keyboard from the terminal that has it, while they want it up.
+    func leaveTerminals() {
+        if focus != nil { focus = nil }
+    }
+
+    /// The person moved to a page that types nothing: the keyboard goes, and stays down as they
+    /// move on.
+    func dismiss() {
+        if focus != nil { focus = nil }
+        guard wanted else { return }
+        wanted = false
+        Keyboard.dismiss()
+    }
+
+    /// A chat's composer, on the pane the person is on, took the keyboard or let it go: theirs to
+    /// say, a touch on it, or the keyboard put away.
+    func chat(took up: Bool) {
+        if up {
+            if focus != nil { focus = nil }
+            if away { away = false }
         }
+        guard !away, wanted != up else { return }
+        wanted = up
     }
 
-    /// Dismisses the soft keyboard when moving to a non-terminal pane without locking `away`.
-    func resignKeyboard() {
-        pane?.resignFirstResponder()
-    }
-
-    /// Opens the soft keyboard for the focused terminal pane, falling back to any mounted pane.
+    /// Opens the soft keyboard for the pane the person is on, falling back to any mounted pane.
     func showKeyboard() {
-        away = false
+        if away { away = false }
+        if !wanted { wanted = true }
         if let pane, pane.window != nil {
             pane.becomeFirstResponder()
             return
@@ -78,38 +103,51 @@ final class TerminalInput {
         }
     }
 
-    /// Whether the pane of `key` takes the keyboard as it shows.
+    /// Whether the pane of `key` takes the keyboard as it shows: while the person is on it and
+    /// wants it up, and the screen shows.
     func takesKeyboard(_ key: TerminalKey) -> Bool {
-        !away && focus == key
+        !away && focus == key && wanted
     }
 
-    /// The screen leaves: the keyboard goes, and no pane takes it until the screen is back.
+    /// The screen leaves: the keyboard goes, and nothing takes it until the screen is back.
     func putAway() {
         guard !away else { return }
         away = true
-        wasUp = pane?.isFirstResponder == true
         pane?.resignFirstResponder()
     }
 
-    /// The screen shows again: the pane taking keys takes the keyboard again if it had it.
+    /// The screen shows again: the pane the person is on takes the keyboard again, while they
+    /// want it up.
     func bringBack() {
-        away = false
-        if wasUp { pane?.becomeFirstResponder() }
+        if away { away = false }
+        takeKeyboard()
     }
 
-    /// The soft keyboard put away, or brought back for the pane taking keys.
+    /// The soft keyboard put away, or brought back for the pane taking keys, as the bar's keyboard
+    /// key asks.
     func toggleKeyboard() {
         guard let pane else { return }
-        if pane.isFirstResponder {
-            pane.resignFirstResponder()
-        } else {
+        wanted.toggle()
+        if wanted {
             pane.becomeFirstResponder()
+        } else {
+            pane.resignFirstResponder()
         }
     }
 
-    /// `pane` took the keyboard or let it go.
+    /// `pane` took the keyboard or let it go, as UIKit says. On the pane the person is on, while
+    /// the screen shows, that's theirs to say, a touch or the keyboard dragged down or put away
+    /// around it, and what they want from now on; anywhere else it's the keyboard moving between
+    /// panes, which changes nothing.
     func keyboard(_ up: Bool, in pane: TerminalView) {
-        if up || pane.session.key == focus, keyboard != up { keyboard = up }
+        guard !away, pane.session.key == focus, wanted != up else { return }
+        wanted = up
+    }
+
+    /// The pane taking keys takes the keyboard, while it shows and the person wants it up.
+    private func takeKeyboard() {
+        guard keyboardUp, let pane, pane.window != nil, !pane.isFirstResponder else { return }
+        pane.becomeFirstResponder()
     }
 
     /// `key`, with the modifiers held.

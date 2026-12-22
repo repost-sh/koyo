@@ -22,7 +22,7 @@ fn the_pill_over_a_page_an_agent_holds_is_near_black_with_a_grey_line_in_either_
         id: "a".into(),
         label: "claude-code:7f3a".into(),
     };
-    view.update(cx, |view, cx| view.agent_claims(agent, false, None, cx).unwrap());
+    view.update(cx, |view, cx| view.agent_claims(agent, None, cx).unwrap());
 
     let appearances: [(&dyn Action, &str); 2] = [(&UseLightTheme, "light"), (&UseDarkTheme, "dark")];
     for (appearance, name) in appearances {
@@ -53,7 +53,7 @@ fn the_pill_offers_a_white_take_control_while_an_agent_has_the_page_and_a_grey_s
         id: "a".into(),
         label: "claude-code:7f3a".into(),
     };
-    view.update(cx, |view, cx| view.agent_claims(agent, false, None, cx).unwrap());
+    view.update(cx, |view, cx| view.agent_claims(agent, None, cx).unwrap());
     draw(window, cx);
     let take = button_of(TAKE.0, window, cx).expect("a white Take control");
     assert!(button_of(STOP.0, window, cx).is_none(), "no Stop while the agent has it");

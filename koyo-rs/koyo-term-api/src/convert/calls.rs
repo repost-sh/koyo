@@ -8,10 +8,11 @@ use super::records::{account, status};
 use super::{Invalid, cells, required, text};
 use crate::log::LogRead;
 use crate::protocol::{
-    AttachMode, Diagnostics, IfExists, LogFrom, Naming, OpenRequest, Place, Program, ScreenCursor,
-    ScreenRead, SendRequest, Signal, StreamRead,
+    FoundTerminal, LogFrom, OpenRequest, Place, Program, ScreenCursor, ScreenRead, SendRequest,
+    StreamRead,
 };
-use crate::terminal::Handle;
+use crate::terminal::CloseAfterExit;
+use crate::ulid::Handle;
 
 impl From<&OpenRequest> for pb::OpenRequest {
     fn from(open: &OpenRequest) -> Self {
@@ -22,25 +23,13 @@ impl From<&OpenRequest> for pb::OpenRequest {
             }),
             Place::NoWorktree { cwd } => pb::place::Kind::NoWorktree(text(cwd)),
         };
-        let name = match &open.name {
-            Naming::Exactly(name) => pb::naming::Kind::Exactly(name.clone()),
-            Naming::After(name) => pb::naming::Kind::After(name.clone()),
-            Naming::Shell => pb::naming::Kind::Shell(pb::Shell {}),
-        };
-        let if_exists = match open.if_exists {
-            IfExists::Attach => pb::IfExists::Attach,
-            IfExists::Error => pb::IfExists::Error,
-        };
         pb::OpenRequest {
             place: Some(pb::Place { kind: Some(place) }),
-            name: Some(pb::Naming { kind: Some(name) }),
             program: open.program.as_ref().map(Into::into),
             env: open.env.clone().into_iter().collect(),
             account: pb::Account::from(open.account).into(),
             size: open.size.map(Into::into),
-            labels: open.labels.iter().cloned().collect(),
-            if_exists: if_exists.into(),
-            respawn: open.respawn,
+            close_after_exit: open.close_after_exit.into(),
         }
     }
 }
@@ -56,25 +45,13 @@ impl TryFrom<pb::OpenRequest> for OpenRequest {
             },
             pb::place::Kind::NoWorktree(cwd) => Place::NoWorktree { cwd: PathBuf::from(cwd) },
         };
-        let name = match required(required(open.name, "name")?.kind, "name")? {
-            pb::naming::Kind::Exactly(name) => Naming::Exactly(name),
-            pb::naming::Kind::After(name) => Naming::After(name),
-            pb::naming::Kind::Shell(_) => Naming::Shell,
-        };
-        let if_exists = match pb::IfExists::try_from(open.if_exists) {
-            Ok(pb::IfExists::Error) => IfExists::Error,
-            Ok(pb::IfExists::Attach | pb::IfExists::Unspecified) | Err(_) => IfExists::Attach,
-        };
         Ok(OpenRequest {
             place,
-            name,
             program: open.program.map(TryInto::try_into).transpose()?,
             env: open.env.into_iter().collect(),
             account: account(open.account),
             size: open.size.map(TryInto::try_into).transpose()?,
-            labels: open.labels.into_iter().collect(),
-            if_exists,
-            respawn: open.respawn,
+            close_after_exit: open.close_after_exit.into(),
         })
     }
 }
@@ -85,11 +62,16 @@ impl From<&Program> for pb::Program {
         let kind = match program {
             Program::Shell => Kind::Shell(pb::Shell {}),
             Program::Line(line) => Kind::Line(line.clone()),
+            Program::Typed(line) => Kind::Typed(line.clone()),
             Program::Argv { program, args } => Kind::Argv(pb::Argv {
                 program: program.clone(),
                 args: args.clone(),
             }),
             Program::Chat(chat) => Kind::Chat(chat.into()),
+            Program::Process { process, line } => Kind::Process(pb::Process {
+                process: process.clone(),
+                line: line.clone(),
+            }),
         };
         pb::Program { kind: Some(kind) }
     }
@@ -103,56 +85,48 @@ impl TryFrom<pb::Program> for Program {
         Ok(match required(program.kind, "program")? {
             Kind::Shell(_) => Program::Shell,
             Kind::Line(line) => Program::Line(line),
+            Kind::Typed(line) => Program::Typed(line),
             Kind::Argv(argv) => Program::Argv {
                 program: argv.program,
                 args: argv.args,
             },
             Kind::Chat(chat) => Program::Chat(chat.into()),
+            Kind::Process(process) => Program::Process {
+                process: process.process,
+                line: process.line,
+            },
         })
     }
 }
 
-impl From<AttachMode> for pb::AttachMode {
-    fn from(mode: AttachMode) -> Self {
-        match mode {
-            AttachMode::Control => pb::AttachMode::Control,
-            AttachMode::Observe => pb::AttachMode::Observe,
-        }
-    }
-}
-
-/// How a client attaches, as the wire numbers it.
-pub fn attach_mode(number: i32) -> Result<AttachMode, Invalid> {
+/// That a view attaches as the wire numbers it, in control, as every view does: a client that
+/// asks to only watch, as one of a build before did, is refused.
+pub fn attach_mode(number: i32) -> Result<(), Invalid> {
     match pb::AttachMode::try_from(number) {
-        Ok(pb::AttachMode::Control) => Ok(AttachMode::Control),
-        Ok(pb::AttachMode::Observe) => Ok(AttachMode::Observe),
-        Ok(pb::AttachMode::Unspecified) | Err(_) => Err(Invalid(format!("no mode {number}"))),
+        Ok(pb::AttachMode::Control) => Ok(()),
+        Ok(pb::AttachMode::Unspecified) | Err(_) => Err(Invalid(format!(
+            "no mode {number}: a view attaches in control"
+        ))),
     }
 }
 
-impl From<Signal> for pb::Signal {
-    fn from(signal: Signal) -> Self {
-        match signal {
-            Signal::Int => pb::Signal::Int,
-            Signal::Term => pb::Signal::Term,
-            Signal::Hup => pb::Signal::Hup,
-            Signal::Kill => pb::Signal::Kill,
-            Signal::Tstp => pb::Signal::Tstp,
-            Signal::Cont => pb::Signal::Cont,
+/// When the daemon closes a terminal once its program ended, as the wire says it: none, never.
+impl From<CloseAfterExit> for Option<pb::CloseAfterExit> {
+    fn from(close: CloseAfterExit) -> Self {
+        match close {
+            CloseAfterExit::Never => None,
+            CloseAfterExit::After(after) => Some(pb::CloseAfterExit {
+                after_ms: u64::try_from(after.as_millis()).unwrap_or(u64::MAX),
+            }),
         }
     }
 }
 
-/// A signal, as the wire numbers it.
-pub fn signal(number: i32) -> Result<Signal, Invalid> {
-    match pb::Signal::try_from(number) {
-        Ok(pb::Signal::Int) => Ok(Signal::Int),
-        Ok(pb::Signal::Term) => Ok(Signal::Term),
-        Ok(pb::Signal::Hup) => Ok(Signal::Hup),
-        Ok(pb::Signal::Kill) => Ok(Signal::Kill),
-        Ok(pb::Signal::Tstp) => Ok(Signal::Tstp),
-        Ok(pb::Signal::Cont) => Ok(Signal::Cont),
-        Ok(pb::Signal::Unspecified) | Err(_) => Err(Invalid(format!("no signal {number}"))),
+impl From<Option<pb::CloseAfterExit>> for CloseAfterExit {
+    fn from(close: Option<pb::CloseAfterExit>) -> Self {
+        close.map_or(CloseAfterExit::Never, |close| {
+            CloseAfterExit::After(std::time::Duration::from_millis(close.after_ms))
+        })
     }
 }
 
@@ -164,7 +138,6 @@ impl From<&SendRequest> for pb::SendRequest {
             paste: send.paste.clone(),
             keys: send.keys.clone(),
             enter: send.enter,
-            interrupt: send.interrupt,
         }
     }
 }
@@ -177,15 +150,33 @@ impl From<pb::SendRequest> for SendRequest {
             paste: send.paste,
             keys: send.keys,
             enter: send.enter,
-            interrupt: send.interrupt,
         }
+    }
+}
+
+impl From<FoundTerminal> for pb::GetTerminalResponse {
+    fn from(found: FoundTerminal) -> Self {
+        pb::GetTerminalResponse {
+            terminal: Some(found.summary.into()),
+            closed_ms: found.closed_ms,
+        }
+    }
+}
+
+impl TryFrom<pb::GetTerminalResponse> for FoundTerminal {
+    type Error = Invalid;
+
+    fn try_from(found: pb::GetTerminalResponse) -> Result<Self, Invalid> {
+        Ok(FoundTerminal {
+            summary: required(found.terminal, "terminal")?.try_into()?,
+            closed_ms: found.closed_ms,
+        })
     }
 }
 
 impl From<ScreenRead> for pb::ReadScreenResponse {
     fn from(screen: ScreenRead) -> Self {
         pb::ReadScreenResponse {
-            name: screen.name,
             title: screen.title,
             cols: screen.cols.into(),
             rows: screen.rows.into(),
@@ -199,6 +190,8 @@ impl From<ScreenRead> for pb::ReadScreenResponse {
             frame: screen.frame,
             status: pb::Status::from(screen.status).into(),
             lines: screen.lines,
+            exit: screen.exit.map(Into::into),
+            closed_ms: screen.closed_ms,
         }
     }
 }
@@ -216,7 +209,6 @@ impl TryFrom<pb::ReadScreenResponse> for ScreenRead {
             None => None,
         };
         Ok(ScreenRead {
-            name: screen.name,
             title: screen.title,
             cols: cells(screen.cols, "cols")?,
             rows: cells(screen.rows, "rows")?,
@@ -226,6 +218,8 @@ impl TryFrom<pb::ReadScreenResponse> for ScreenRead {
             frame: screen.frame,
             status: status(screen.status),
             lines: screen.lines,
+            exit: screen.exit.map(Into::into),
+            closed_ms: screen.closed_ms,
         })
     }
 }
@@ -292,36 +286,6 @@ impl From<pb::ReadLogResponse> for LogRead {
             next: read.next,
             rotated: read.rotated,
             end: read.end,
-        }
-    }
-}
-
-impl From<Diagnostics> for pb::GetDiagnosticsResponse {
-    fn from(diagnostics: Diagnostics) -> Self {
-        pb::GetDiagnosticsResponse {
-            release: diagnostics.release,
-            daemon_version: diagnostics.daemon_version,
-            pid: diagnostics.pid,
-            started_ms: diagnostics.started_ms,
-            sessions: diagnostics.sessions,
-            terminals: diagnostics.terminals,
-            environment_error: diagnostics.environment_error,
-            log: diagnostics.log,
-        }
-    }
-}
-
-impl From<pb::GetDiagnosticsResponse> for Diagnostics {
-    fn from(diagnostics: pb::GetDiagnosticsResponse) -> Self {
-        Diagnostics {
-            release: diagnostics.release,
-            daemon_version: diagnostics.daemon_version,
-            pid: diagnostics.pid,
-            started_ms: diagnostics.started_ms,
-            sessions: diagnostics.sessions,
-            terminals: diagnostics.terminals,
-            environment_error: diagnostics.environment_error,
-            log: diagnostics.log,
         }
     }
 }

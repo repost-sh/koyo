@@ -128,7 +128,8 @@ enum Metrics {
 
     /// A space's mark, the Mac's at its sidebar's foot a third larger (`shell/sidebar/foot.rs`):
     /// a dot as high as the capsule of the space shown is, the room round a mark that takes a
-    /// touch, and from the capsule's ends to the marks; the strength of a space not shown; how long
+    /// touch, how far apart two dots stand with that room and at the closest, and from the
+    /// capsule's ends to the marks; the strength of a space not shown; how long
     /// the capsule takes to stretch and the strength to change; the dot of a space waiting for the
     /// person and the spinner of one at work, and how far from the mark's middle they stand,
     /// across and up.
@@ -136,6 +137,8 @@ enum Metrics {
         static let dot: CGFloat = 9.3
         static let capsule: CGFloat = 26.7
         static let room: CGFloat = 29.3
+        static let loose: CGFloat = room - dot
+        static let tight: CGFloat = 5.3
         static let side: CGFloat = 6
         static let resting: Double = 0.4
         static let stretch: TimeInterval = 0.3
@@ -143,6 +146,31 @@ enum Metrics {
         static let pill: CGFloat = 6.7
         static let ring: CGFloat = 10
         static let signAt: CGFloat = 6.7
+    }
+
+    /// The accounts' button on the home's bar, one ring or a gauge for each provider, and the panel
+    /// it opens, the Mac's (`accounts/panel.rs`).
+    enum Accounts {
+        static let ring: CGFloat = 22
+        static let ringLine: CGFloat = 3
+        static let gauge: CGFloat = 17
+        static let gaugeMark: CGFloat = 14
+        static let markGap: CGFloat = 4
+        static let gaugeGap: CGFloat = 8
+        static let width: CGFloat = 320
+        static let inset: CGFloat = 14
+        /// The room of the dot before the account in use, which everything under a name stands
+        /// clear of.
+        static let indent: CGFloat = 16
+        static let dot: CGFloat = 8
+        static let heading: CGFloat = 16
+        static let rowInset: CGFloat = 8
+        static let lineGap: CGFloat = 5
+        static let columnGap: CGFloat = 9
+        static let nameWidth: CGFloat = 66
+        static let percentWidth: CGFloat = 38
+        static let leftWidth: CGFloat = 54
+        static let bar: CGFloat = 6
     }
 
     /// What goes on in a session, the Mac's signs a third larger (`chat/sign.rs`).
@@ -218,18 +246,16 @@ enum Metrics {
         /// The worktree's `(+)` and chevron: their rooms, and from the chevron to the card's edge.
         static let worktreeButton: CGFloat = 30
         static let worktreeTrailing: CGFloat = 9
-        /// The bar at the bottom: its round buttons, the search and filter capsule, its margins.
+        /// The bar at the bottom: its round buttons, the accounts' capsule while it shows two, its
+        /// margins. The filter's glyph, on the line of a space's name.
         static let barButton: CGFloat = 49
         static let barPill = CGSize(width: 97, height: 49)
+        static let filter = Font.system(size: 19)
         static let barSide: CGFloat = 27.4
         static let barGap: CGFloat = 10.8
-        /// How far into the home indicator's room the bar sits while the keyboard is away, and the
-        /// room it leaves over the keyboard while search is open.
+        /// How far into the home indicator's room the bar sits.
         static let barSink: CGFloat = 5.3
-        static let searchKeyboardGap: CGFloat = 10
-        /// How tall the capsule of the spaces' marks stands (`SpaceMarks`), and the room between
-        /// its row and the bar's buttons under it.
-        static let dotsHeight: CGFloat = 34
-        static let dotsRowGap: CGFloat = 10
+        /// The room between the bar's line and what stands over it.
+        static let overLine: CGFloat = 10
     }
 }

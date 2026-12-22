@@ -122,13 +122,15 @@ pub(super) fn engine(
     Ok(engine)
 }
 
-/// The kept screen of a terminal with no session, as `ReadScreen` answers.
+/// The kept screen of a terminal with no session, as `ReadScreen` answers, and the offset in
+/// its program's output it shows the screen at.
 pub fn screen(
     terminal_dir: &Path,
     record: &TerminalRecord,
-) -> Option<koyo_term_control::ScreenRead> {
-    let (mut engine, _) = load(&path(terminal_dir))?;
-    super::send::screen_read(&mut engine, record).ok()
+) -> Option<(koyo_term_control::ScreenRead, u64)> {
+    let (mut engine, offset) = load(&path(terminal_dir))?;
+    let screen = super::send::screen_read(&mut engine, record).ok()?;
+    Some((screen, offset))
 }
 
 fn header() -> Vec<u8> {
