@@ -65,7 +65,7 @@ The Release and CEF workflows (`.github/workflows/release.yml`, `cef.yml`) do th
 
 ## The phone, to TestFlight
 
-`.github/workflows/testflight.yml` runs on GitHub's Xcode Mac for a pushed version tag, each night for `main` when its commit wasn't uploaded yet, and on demand. It lints the Swift, runs `script/phone test`, archives the app unsigned and has App Store Connect sign and take it (`script/phone testflight upload`), as the App Store Connect API key in the repository's secrets asks. A tag's build is the tag's version (`script/release-version`); its build number is the UTC time.
+`.github/workflows/testflight.yml` runs on GitHub's Xcode Mac for a pushed version tag, each night for `main` when its commit wasn't uploaded yet, and on demand. It lints the Swift and runs `script/phone test` on one Mac while another archives the app unsigned, and once both are done and the tests passed, has App Store Connect sign the archive and take it (`script/phone testflight upload --archive`), as the App Store Connect API key in the repository's secrets asks. What cargo built is read from the cache a run on `main` kept, since GitHub lets a tag's run read no other tag's: the nightly makes `main`'s again when the lockfile changed. A tag's build is the tag's version (`script/release-version`); its build number is the UTC time.
 
 1. Find the run the tag started and follow it:
 
@@ -74,13 +74,15 @@ The Release and CEF workflows (`.github/workflows/release.yml`, `cef.yml`) do th
    gh run watch <id> --exit-status
    ```
 
-2. It ends with `Uploaded Koyo <version> (<build>) to TestFlight` in the log of its last step (`gh run view <id> --log | grep Uploaded`). Apple then processes the build for a few minutes before TestFlight lists it.
+2. It ends with `Uploaded Koyo <version> (<build>) to TestFlight` in the log of its last job (`gh run view <id> --log | grep Uploaded`). Apple then processes the build for a few minutes before TestFlight lists it.
 
 To start one by hand, as after a fix to the workflow or to `script/phone`: a run reads the workflow at the ref it runs on, so a fix made after the tag never reaches the tag's run. Run it on `main` and name the version:
 
 ```sh
 gh workflow run testflight.yml --ref main -f version=<version>
 ```
+
+`-f upload=false` builds and tests alone, as to make `main`'s cache before a release whose lockfile changed that day.
 
 ## When it fails
 

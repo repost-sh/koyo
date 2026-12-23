@@ -3,12 +3,20 @@
 #   daily nightly       03:23 UTC on main, skipped when its commit was uploaded already
 #   a release tag       vX.Y.Z, as that release (script/release-version)
 #   workflow_dispatch   on demand from Actions, as the release and the build it's given, with
-#                       or without the Simulator tests
+#                       or without the Simulator tests, and uploaded or not
+#
+# The phone's tests and the app's archive are made side by side, each on a Mac of its own, and the
+# archive is uploaded once both are done and the tests passed.
+#
+# What cargo built is kept from one run to the next (.github/actions/phone-build). Only a run on
+# main keeps it, for every run after to read, a release's tag among them. So the nightly runs too
+# when its commit was uploaded already but main keeps nothing for its lockfile, and then uploads
+# nothing.
 #
 # It runs on GitHub's own Mac with Xcode 27: the phone needs Xcode, Rust and Zig, none of what
 # the Mac app's release keeps a Mac of the project's for (release.yml). Rust comes with the
-# runner at the version koyo-rs/rust-toolchain.toml pins, the scripts pin Zig, Bun and cargo-gc
-# into .tools themselves, and what cargo built is kept from one run to the next.
+# runner at the version koyo-rs/rust-toolchain.toml pins, and the scripts pin Zig, Bun and
+# cargo-gc into .tools themselves.
 #
 # No signing identity is on the runner: the app is archived unsigned, and App Store Connect
 # signs it as it's exported, as the API key asks.
@@ -42,6 +50,11 @@ on:
         type: boolean
         required: false
         default: false
+      upload:
+        description: Upload to TestFlight, rather than build and test alone
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -54,87 +67,78 @@ concurrency:
 
 jobs:
   check:
-    name: Should nightly build?
+    name: Decide what to build
     runs-on: ubuntu-latest
     outputs:
-      should_build: ${{ steps.decide.outputs.should_build }}
-    steps:
-      # A nightly builds a commit once, whichever run uploaded it first: a release's tag, a
-      # run asked for by hand, or the nightly before.
-      - name: Decide whether to build
-        id: decide
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          uploaded=0
-          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            uploaded=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow testflight.yml \
-              --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq length)
-          fi
-          if [ "$uploaded" -gt 0 ]; then
-            echo "$GITHUB_SHA was uploaded to TestFlight already; skipping the nightly."
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_build=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  upload:
-    name: Build, test and upload to TestFlight
-    needs: check
-    if: needs.check.outputs.should_build == 'true'
-    runs-on: xcode-27
-    timeout-minutes: 120
+      build: ${{ steps.decide.outputs.build }}
+      upload: ${{ steps.decide.outputs.upload }}
+      version: ${{ steps.decide.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Nothing builds until git runs this checkout's hooks (script/hooks-path), which a fresh
-      # checkout doesn't yet.
-      - name: Use the checkout's hooks
-        run: git config core.hooksPath script/hooks
-
-      # The Xcode the app is built and tested with on its developers' Macs, of those the image
-      # carries: its default is an older one.
-      - name: Choose Xcode
-        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
-
-      # The Metal compiler the terminal's shaders are built with, which Xcode fetches apart from
-      # itself and the runner's image comes without.
-      - name: Fetch the Metal toolchain
-        run: xcodebuild -downloadComponent MetalToolchain
-
-      # What cargo built and fetched, and the tools the scripts pin, from the run before: the
-      # newest kept for this lockfile, else the newest of any.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            .tools
-            .cargo-home
-            koyo-rs/target
-          key: testflight-${{ runner.os }}-${{ hashFiles('koyo-rs/Cargo.lock', 'koyo-rs/rust-toolchain.toml') }}
-          restore-keys: testflight-${{ runner.os }}-
-
-      # The crates the lockfile names, fetched before the release is named: naming it has cargo
-      # write the workspace's version into the lockfile without the network
-      # (script/release-version), which finds them only once they're here.
-      - name: Fetch the crates
-        run: script/cargo fetch --locked
-
-      # A release's tag, or the version a run was asked for by hand, is the app's release, as
-      # the Mac app's is its tag's (release.yml): written into this checkout and committed
-      # nowhere. A nightly is the development build's.
-      - name: Name the release
+      # A nightly uploads a commit once, whichever run uploaded it first: a release's tag, a run
+      # asked for by hand, or the nightly before.
+      - name: Decide
+        id: decide
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LOCKED: ${{ hashFiles('koyo-rs/Cargo.lock', 'koyo-rs/rust-toolchain.toml') }}
+          INPUT_UPLOAD: ${{ inputs.upload }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -eu
-          version=$INPUT_VERSION
-          if [ -z "$version" ] && [ "$GITHUB_REF_TYPE" = tag ]; then
-            version=${GITHUB_REF_NAME#v}
-          fi
-          if [ -n "$version" ]; then
-            script/release-version "$version"
-          fi
+          build=true
+          upload=true
+          version=""
+          case "$GITHUB_EVENT_NAME" in
+            push) version=${GITHUB_REF_NAME#v} ;;
+            workflow_dispatch) upload=$INPUT_UPLOAD; version=$INPUT_VERSION ;;
+            schedule)
+              for run in $(gh run list --workflow testflight.yml --commit "$GITHUB_SHA" \
+                --status success --json databaseId --jq '.[].databaseId'); do
+                uploaded=$(gh run view "$run" --json jobs --jq '[.jobs[]
+                  | select(.name | test("upload to TestFlight$"; "i"))
+                  | select(.conclusion == "success")] | length')
+                if [ "$uploaded" -gt 0 ]; then upload=false; fi
+              done
+              if [ "$upload" = false ]; then
+                echo "$GITHUB_SHA was uploaded to TestFlight already."
+                build=false
+                for job in test archive; do
+                  kept=$(gh cache list --ref refs/heads/main --key "phone-$job-macOS-$LOCKED" \
+                    --json key --jq length)
+                  if [ "$kept" -eq 0 ]; then
+                    echo "main keeps nothing the $job job built for this lockfile: building it."
+                    build=true
+                  fi
+                done
+              fi
+              ;;
+          esac
+          {
+            echo "build=$build"
+            echo "upload=$upload"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Lint and test
+    needs: check
+    if: needs.check.outputs.build == 'true' && inputs.skip-tests != true
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/phone-build
+        id: ready
+        with:
+          name: test
+          builds: |
+            debug
+            aarch64-apple-ios-sim/debug
+          version: ${{ needs.check.outputs.version }}
 
       - name: Lint Swift
         run: |
@@ -144,7 +148,6 @@ jobs:
 
       - name: Test phone
         id: test
-        if: inputs.skip-tests != true
         run: script/phone test
 
       # What the phone's tests said and drew, kept when they fail: the result bundle, which
@@ -159,20 +162,89 @@ jobs:
             .artifacts/qa/phone
           retention-days: 14
 
-      - name: Archive and upload to TestFlight
+      - name: Keep what cargo built, on main
+        if: github.ref == 'refs/heads/main' && steps.ready.outputs.kept != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.ready.outputs.paths }}
+          key: ${{ steps.ready.outputs.key }}
+
+  archive:
+    name: Archive
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/phone-build
+        id: ready
+        with:
+          name: archive
+          builds: |
+            release
+            aarch64-apple-ios/release
+          version: ${{ needs.check.outputs.version }}
+
+      - name: Archive the app, unsigned
+        env:
+          INPUT_BUILD: ${{ inputs.build }}
+        run: |
+          set -eu
+          set -- --unsigned
+          if [ -n "$INPUT_BUILD" ]; then
+            set -- "$@" --build "$INPUT_BUILD"
+          fi
+          script/phone archive "$@"
+          # An artifact keeps no file's mode and no link, both of which an app has.
+          tar -czf Koyo.xcarchive.tar.gz -C koyo-rs/target/phone Koyo.xcarchive
+
+      - name: Hand the archive on
+        if: needs.check.outputs.upload == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Koyo.xcarchive
+          path: Koyo.xcarchive.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+      - name: Keep what cargo built, on main
+        if: github.ref == 'refs/heads/main' && steps.ready.outputs.kept != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.ready.outputs.paths }}
+          key: ${{ steps.ready.outputs.key }}
+
+  upload:
+    name: Upload to TestFlight
+    needs: [check, test, archive]
+    # Once the tests passed, or were asked to be skipped, which leaves their job skipped.
+    if: >-
+      !cancelled() && needs.check.outputs.upload == 'true' && needs.archive.result == 'success' &&
+      (needs.test.result == 'success' || inputs.skip-tests == true)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Choose Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Koyo.xcarchive
+
+      - name: Have App Store Connect sign it and take it
         env:
           KOYO_DEVELOPMENT_TEAM: ${{ vars.APPLE_TEAM_ID }}
           APPLE_API_KEY: ${{ secrets.APPLE_TESTFLIGHT_API_KEY }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_TESTFLIGHT_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_TESTFLIGHT_API_ISSUER }}
           APPLE_API_KEY_PATH: ${{ runner.temp }}/app-store-connect.p8
-          INPUT_BUILD: ${{ inputs.build }}
         run: |
           set -eu
           trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
           (umask 077 && printf '%s' "$APPLE_API_KEY" > "$APPLE_API_KEY_PATH")
-          set --
-          if [ -n "$INPUT_BUILD" ]; then
-            set -- --build "$INPUT_BUILD"
-          fi
-          script/phone testflight upload "$@"
+          tar -xzf Koyo.xcarchive.tar.gz
+          script/phone testflight upload --archive "$PWD/Koyo.xcarchive"

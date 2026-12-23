@@ -297,20 +297,17 @@ record_screens() {
   echo "The screens' pictures are kept in koyo-swift/Screens."
 }
 
-# The owner's Apple developer team, as the project's own settings resolve it
-# (koyo-swift/Koyo.xcconfig): KOYO_DEVELOPMENT_TEAM, from the environment or from
-# koyo-swift/Signing.local.xcconfig. `script/phone $1` can't go on without one.
+# The owner's Apple developer team: KOYO_DEVELOPMENT_TEAM, from the environment, or else what the
+# project's own settings (koyo-swift/Koyo.xcconfig) take from koyo-swift/Signing.local.xcconfig.
+# `script/phone $1` can't go on without one.
 owners_team() {
-  set -- "$1" -project koyo-swift/Koyo.xcodeproj -target Koyo -configuration Release \
-    -showBuildSettings
-  if [ -n "${KOYO_DEVELOPMENT_TEAM:-}" ]; then
-    set -- "$@" "KOYO_DEVELOPMENT_TEAM=$KOYO_DEVELOPMENT_TEAM"
+  team=${KOYO_DEVELOPMENT_TEAM:-}
+  if [ -z "$team" ]; then
+    team=$(xcodebuild -project koyo-swift/Koyo.xcodeproj -target Koyo -configuration Release \
+      -showBuildSettings 2>/dev/null | sed -n 's/^ *DEVELOPMENT_TEAM = //p' | head -n 1)
   fi
-  asked=$1
-  shift
-  team=$(xcodebuild "$@" 2>/dev/null | sed -n 's/^ *DEVELOPMENT_TEAM = //p' | head -n 1)
   [ -n "$team" ] || {
-    echo "script/phone $asked: set KOYO_DEVELOPMENT_TEAM, or add koyo-swift/Signing.local.xcconfig" >&2
+    echo "script/phone $1: set KOYO_DEVELOPMENT_TEAM, or add koyo-swift/Signing.local.xcconfig" >&2
     exit 1
   }
   echo "$team"

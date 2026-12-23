@@ -1,0 +1,91 @@
+# Readies GitHub's Mac to build the phone (script/phone), after a checkout: its hooks, Xcode and the
+# Metal compiler, what cargo built the last time, the crates, and the release it's built as.
+#
+# What cargo builds is kept from one run to the next in a cache of each job's own, `builds` naming
+# what it builds. A run may read the caches of its own ref and of main alone, and one a tag saved is
+# read by no other tag: so only a run on main saves any, with the key and whether it's there already
+# that this puts out. It reads the one kept for this lockfile, else the newest of any: most of a
+# lockfile's crates are those of the one before.
+name: Ready to build the phone
+description: Readies GitHub's Mac to build the phone, with what cargo built on main the last time
+inputs:
+  name:
+    description: The job's own name for what it builds, which its cache goes by
+    required: true
+  builds:
+    description: The folders of koyo-rs/target it builds in, a line each
+    required: true
+  version:
+    description: The release it's built as; the development build's when empty
+    required: false
+    default: ""
+outputs:
+  paths:
+    description: What the cache holds, to save it with
+    value: ${{ steps.kept.outputs.paths }}
+  key:
+    description: The cache's key, to save it with
+    value: ${{ steps.cache.outputs.cache-primary-key }}
+  kept:
+    description: Whether a cache of that key is there already
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # Nothing builds until git runs this checkout's hooks (script/hooks-path), which a fresh
+    # checkout doesn't yet.
+    - name: Use the checkout's hooks
+      shell: bash
+      run: git config core.hooksPath script/hooks
+
+    # The Xcode the app is built and tested with on its developers' Macs, of those the image
+    # carries: its default is an older one.
+    - name: Choose Xcode
+      shell: bash
+      run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+
+    # The Metal compiler the terminal's shaders are built with, which Xcode fetches apart from
+    # itself and the runner's image comes without.
+    - name: Fetch the Metal toolchain
+      shell: bash
+      run: xcodebuild -downloadComponent MetalToolchain
+
+    # The crates cargo fetched, the tools the scripts pin, and what the job builds.
+    - name: Name what's kept
+      id: kept
+      shell: bash
+      env:
+        BUILDS: ${{ inputs.builds }}
+      run: |
+        set -eu
+        {
+          echo "paths<<END"
+          printf '%s\n' .tools .cargo-home
+          printf '%s\n' "$BUILDS" | sed '/^ *$/d; s|^ *|koyo-rs/target/|'
+          echo END
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Take what main kept
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.kept.outputs.paths }}
+        key: phone-${{ inputs.name }}-${{ runner.os }}-${{ hashFiles('koyo-rs/Cargo.lock', 'koyo-rs/rust-toolchain.toml') }}
+        restore-keys: phone-${{ inputs.name }}-${{ runner.os }}-
+
+    # The crates the lockfile names, fetched before the release is named: naming it has cargo
+    # write the workspace's version into the lockfile without the network
+    # (script/release-version), which finds them only once they're here.
+    - name: Fetch the crates
+      shell: bash
+      run: script/cargo fetch --locked
+
+    # A release's tag, or the version a run was asked for by hand, is the app's release, as the
+    # Mac app's is its tag's (release.yml): written into this checkout and committed nowhere. A
+    # nightly is the development build's.
+    - name: Name the release
+      if: inputs.version != ''
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: script/release-version "$VERSION"
