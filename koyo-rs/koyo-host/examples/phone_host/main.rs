@@ -28,6 +28,7 @@ mod serve;
 mod settings;
 mod tree;
 
+use std::io::Write as _;
 use std::path::Path;
 
 use koyo_host::daemons::Machine;
@@ -40,6 +41,14 @@ fn build() -> Result<koyo_gateway_control::Build, String> {
         release: host::RELEASE.parse()?,
         commit: env!("KOYO_COMMIT").parse()?,
     })
+}
+
+/// What `host`'s workspace service warned of so far, a line each: a slow machine's file watching
+/// among it.
+fn warned(host: &Host) -> Vec<String> {
+    let log = std::fs::read_to_string(host.workspace().log()).unwrap_or_default();
+    let warns = |line: &&str| line.contains(" WARN ") || line.contains(" ERROR ");
+    log.lines().filter(warns).map(str::to_owned).collect()
 }
 
 fn main() -> Result<(), Failed> {
@@ -56,7 +65,11 @@ fn main() -> Result<(), Failed> {
                 (Path::new(program), Path::new(agent_host)),
                 Machine::Mac,
             )?;
-            fixtures::capture(&host, Path::new(out))
+            let captured = fixtures::capture(&host, Path::new(out));
+            for line in warned(&host) {
+                writeln!(std::io::stderr(), "the host's workspace service: {line}")?;
+            }
+            captured
         }
         _ => Err(
             "usage: phone_host serve <folder> <koyo-host> <agent-host>\n       \

@@ -4,7 +4,8 @@
 //! that falls [`FOLLOW_AHEAD`] states behind is let go, which ends its stream. The projects change
 //! only as a client adds or removes one, and each change is sent to every follower of them as the
 //! store takes it. A project's worktrees have one watch, shared by every follower of it, on the
-//! folders whose changes can change its list (`Repo::metadata_dirs`). A burst of changes there
+//! folders whose changes can change its list (`Repo::metadata_dirs`), which nothing waits for
+//! (`watching`): a change the service makes itself is sent at once. A burst of changes there
 //! is let settle, the worktrees listed again, and the list sent to every follower when it
 //! differs from the one sent last; when the repository's `config` was among them, the project's
 //! key is read again first (`Service::rekey`). A watch ends when its last follower lets go, or
@@ -15,6 +16,8 @@
 //! being made, its followers are told, and as receiving ends, they're told how it ended and let
 //! go, which ends their streams.
 
+mod watching;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,12 +25,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
-use koyo_git::{Place, Repo};
 use koyo_workspace_control::{Cloud, Code, Failure, Listing, MoveId, Projects, Reception};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use notify::Watcher;
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 
+use self::watching::{Heard, Watching};
 use crate::checkouts::CheckoutFollows;
 use crate::cloud::environment::follow::EnvironmentFollows;
 use crate::service::Service;
@@ -101,7 +104,7 @@ enum Wake {
     /// Something changed in the project's git folders: the repository's `config` too, when
     /// `config`.
     Changed { config: bool },
-    /// The service changed the list itself: list again now.
+    /// The service changed the list itself, or the watch started: list again now.
     Look,
     /// The watch ended.
     Stop,
@@ -173,13 +176,24 @@ impl Follows {
         }
     }
 
-    /// Follows `project` for `follower`, and lists its worktrees: after the watch is armed, so
-    /// no change between the two goes unsent.
+    /// Follows `project` for `follower`, and lists its worktrees, which are listed again once the
+    /// watch has started, so no change between the two goes unsent.
     pub fn follow(
         &self,
         service: &Arc<Service>,
         project: &Path,
         follower: Follower<Listing>,
+    ) -> Result<Listing, Failure> {
+        self.follow_with(service, project, follower, notify::recommended_watcher)
+    }
+
+    /// [`Follows::follow`], a watch it starts with the watcher `make` makes.
+    fn follow_with<W: Watcher + Send + 'static>(
+        &self,
+        service: &Arc<Service>,
+        project: &Path,
+        follower: Follower<Listing>,
+        make: impl FnOnce(Heard) -> notify::Result<W>,
     ) -> Result<Listing, Failure> {
         let id = follower.id;
         let mut watches = self.watches.lock();
@@ -191,17 +205,18 @@ impl Follows {
                 .inspect_err(|_| self.unsubscribe(project, id));
         }
         let (wake, woken) = crossbeam_channel::unbounded();
-        let armed = Armed::new(project, wake.clone())?;
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         watches.insert(
             project.to_owned(),
             Watch {
                 id,
                 followers: vec![follower],
-                wake,
+                wake: wake.clone(),
             },
         );
         drop(watches);
+        let watching = Watching::start(project, wake, make)
+            .inspect_err(|_| self.end_project(project))?;
         let listing = service
             .list(project)
             .inspect_err(|_| self.end_project(project))?;
@@ -210,7 +225,7 @@ impl Follows {
             watches: Arc::clone(&self.watches),
             project: project.to_owned(),
             id,
-            armed,
+            watching,
             woken,
             last: listing.clone(),
         };
@@ -287,7 +302,7 @@ struct Following {
     watches: Watches,
     project: PathBuf,
     id: u64,
-    armed: Armed,
+    watching: Watching,
     woken: Receiver<Wake>,
     last: Listing,
 }
@@ -325,23 +340,21 @@ impl Following {
         }
     }
 
-    /// Watches the project's git folders as they are now, lists the worktrees again, and sends
-    /// the list if it changed. The folders are watched before the list is read, so whatever git
-    /// writes in a new worktree's folders after the list was read wakes this again.
+    /// Lists the worktrees again, sends the list if it changed, and has the project's git folders
+    /// watched as they are now. Whatever git writes in a new worktree's folders before they're
+    /// watched is found as the watch, once it started, wakes this again.
     fn look(&mut self) {
-        self.armed.rewatch(&self.project);
-        let listing = match self.service.list(&self.project) {
-            Ok(listing) => listing,
+        match self.service.list(&self.project) {
+            Ok(listing) if listing != self.last => {
+                self.tell(&listing);
+                self.last = listing;
+            }
+            Ok(_) => {}
             Err(failure) => {
                 log::warn!("couldn't list {}: {failure}", self.project.display());
-                return;
             }
-        };
-        if listing == self.last {
-            return;
         }
-        self.tell(&listing);
-        self.last = listing;
+        self.watching.rewatch(&self.project);
     }
 
     /// Sends `listing` to every follower, and lets go of those no longer following.
@@ -366,69 +379,5 @@ impl Following {
     }
 }
 
-/// The watcher of a project's git folders, and the folders it watches.
-struct Armed {
-    watcher: RecommendedWatcher,
-    dirs: Vec<PathBuf>,
-}
-
-impl Armed {
-    /// Watches `project`'s git folders, waking `wake` on each change there, and saying whether
-    /// it was to the repository's `config`, in the first of them; a change the watcher couldn't
-    /// say may have been. Reads only, which listing does itself, change nothing and wake
-    /// nothing. The folders are this machine's, which its watcher follows: a container's
-    /// repository has a watcher of its own there.
-    fn new(project: &Path, wake: Sender<Wake>) -> Result<Armed, Failure> {
-        let dirs = (Repo::open(&Place::Here, project).and_then(|repo| repo.metadata_dirs()))
-            .map_err(wire::git)?;
-        let config = dirs.first().map(|common| common.join("config"));
-        let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            let reading = matches!(&event, Ok(event) if matches!(event.kind, EventKind::Access(_)));
-            if !reading {
-                let config = event.map_or(true, |event| {
-                    (event.paths.iter()).any(|path| Some(path) == config.as_ref())
-                });
-                let _ = wake.send(Wake::Changed { config });
-            }
-        })
-        .map_err(|error| {
-            Failure::new(
-                Code::Internal,
-                format!("Couldn't follow {}: {error}", project.display()),
-            )
-        })?;
-        let mut armed = Armed {
-            watcher,
-            dirs: Vec::new(),
-        };
-        armed.watch(dirs);
-        Ok(armed)
-    }
-
-    /// Watches `project`'s git folders as they are now: a new worktree's too, and no longer
-    /// one removed.
-    fn rewatch(&mut self, project: &Path) {
-        match Repo::open(&Place::Here, project).and_then(|repo| repo.metadata_dirs()) {
-            Ok(dirs) => self.watch(dirs),
-            Err(error) => log::warn!("couldn't find {}'s git folders: {error}", project.display()),
-        }
-    }
-
-    fn watch(&mut self, dirs: Vec<PathBuf>) {
-        for gone in self.dirs.iter().filter(|dir| !dirs.contains(dir)) {
-            let _ = self.watcher.unwatch(gone);
-        }
-        let mut watched = Vec::with_capacity(dirs.len());
-        for dir in dirs {
-            if self.dirs.contains(&dir) {
-                watched.push(dir);
-                continue;
-            }
-            match self.watcher.watch(&dir, RecursiveMode::NonRecursive) {
-                Ok(()) => watched.push(dir),
-                Err(error) => log::warn!("couldn't watch {}: {error}", dir.display()),
-            }
-        }
-        self.dirs = watched;
-    }
-}
+#[cfg(test)]
+mod tests;
