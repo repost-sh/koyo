@@ -24,12 +24,14 @@ struct PanePager<
     @Environment(Phone.self) private var phone: Phone?
     @Environment(Navigator.self) private var navigator: Navigator?
     @Environment(\.liveAnimations) private var liveAnimations
+    @Environment(\.windowRoom) private var window
 
     private var hostedEnvironment: HostedEnvironment {
         HostedEnvironment(
             phone: phone,
             navigator: navigator,
-            liveAnimations: liveAnimations
+            liveAnimations: liveAnimations,
+            window: window
         )
     }
 
@@ -100,9 +102,9 @@ final class PanePagerController<
     private var swiping = false
     private var onSwiping: (Bool) -> Void = { _ in }
     private var onLanded: (Pane) -> Void = { _ in }
-    /// Where each pane puts the bottom bar and the toolbar, as the latest update says: read each
-    /// time they're placed, so a placement takes the state as it is then, whichever update or
-    /// change of state has them placed.
+    /// Where each pane puts the bottom bar and the toolbar, as the latest update says: read as
+    /// they're placed, for the state as it is then, in a layout pass and never in `apply`, where what
+    /// changes each frame, as the composer's panel moves, would have every pane updated for it.
     private var barOffset: (Pane) -> CGFloat = { _ in 0 }
     private var toolbarOffset: (Pane) -> CGFloat? = { _ in nil }
 
@@ -278,7 +280,7 @@ final class PanePagerController<
         } else if externalChange, !scrollView.isHandled {
             scrollTo(pager.current, in: size, animated: true)
         }
-        positionOverlaysForCurrentPage()
+        view.setNeedsLayout()
     }
 
     /// Lays out a newly added pane while holding the scroll position on the previous pane, and

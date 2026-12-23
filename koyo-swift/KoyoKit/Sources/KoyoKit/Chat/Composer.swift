@@ -1,161 +1,122 @@
 import KoyoPhone
 import KoyoWire
-import PhotosUI
 import SwiftUI
 
-/// What the person writes, in one glass shape floating over the chat's bottom edge, which grows
-/// with what's written: over a hairline, the messages the chat's queue holds for a person, while
-/// it holds any (`HeldQueue`), then the photos and files attached, the text, and under it the
-/// Mac's footer as far as this phone can work it (`chat/composer/footer.rs`): attach, then what
-/// the chat is set to once its agent says what it offers, then how full the conversation is,
-/// then the button that sends, queues while a turn works, or stops the turn when there's nothing
-/// to send. What's written is the chat's draft (`ChatSession.draft`), kept as it's written, and
-/// written to the folder at once as the app leaves the screen or the composer goes.
+/// What the person writes, floating over the chat's bottom edge: the field, one line that grows
+/// with what's written, and the round buttons beside it (`ComposerRow`): `+`, which opens in the
+/// keyboard's place what's attached and what the chat is set to (`PanelSheet`) and then brings the
+/// keyboard back; the camera; and last the one thing to do now, send, stop, or say a message
+/// (`Dictation`), which is written after what's there and never sent. Over them, the messages the
+/// chat's queue holds for a person, while it holds any (`HeldQueue`). They all stand on one block
+/// of glass, and pull out of it and melt back as they come and go (`ComposerPart`). What's written
+/// is the chat's draft (`ChatSession.draft`), kept as it's written, and written to the folder at
+/// once as the app leaves the screen or the composer goes.
 struct Composer: View {
     @Bindable var session: ChatSession
     /// The agent the chat runs; nil until it opens.
     let provider: Provider?
+    /// Whether its page is the one shown.
+    let active: Bool
     /// Whether it takes the keyboard as it shows: a chat just made is for typing into.
     let typing: Bool
     /// Whether what's written may be sent: not while the host isn't connected.
     let sends: Bool
     /// Whether the keyboard is the prompt's, which the chat it floats over lets go of on a touch.
     let focused: FocusState<Bool>.Binding
+    @Bindable var panel: ComposerPanel
+    /// How tall the keyboard stands, whose place the panel takes.
+    let keyboard: CGFloat
     /// Called once a message is sent so the timeline scrolls to the bottom to show it.
     var onSend: () -> Void = {}
     @Environment(Phone.self) private var phone
+    @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var picked: [PhotosPickerItem] = []
-    @State private var choosingPhotos = false
-    @State private var choosingFiles = false
+    @State private var dictation = Dictation()
+    @State private var attaching: Attaching?
     @State private var sending = false
+    /// The glass every part of it stands on.
+    @Namespace private var block
 
-    private var working: Bool { session.isWorking }
+    /// How it takes another shape: as it grows with what's written, and as what's in it changes.
+    static let grows = Animation.snappy(duration: 0.4)
+
     private var canSend: Bool { sends && !sending && !session.draft.isEmpty }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let held = session.heldQueue {
-                HeldQueue(says: held) {
-                    Task { await session.queue(.clear) }
-                } send: {
-                    Task { await session.queue(.resume) }
-                }
-                .disabled(!sends)
-                Divider()
-            }
-            if !session.draft.photos.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(session.draft.photos, id: \.path) { file in
-                            Label(file.name, systemImage: file.symbol)
-                                .font(.caption)
-                                .fixedSize()
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .glassEffect(.regular, in: .capsule)
-                        }
+        GlassEffectContainer(
+            spacing: dictation.stage.isLocked
+                ? Metrics.Recorder.heardGap : Metrics.Composer.gap
+        ) {
+            VStack(spacing: Metrics.Composer.gap) {
+                if let held = session.heldQueue {
+                    HeldQueue(says: held) {
+                        Task { await session.queue(.clear) }
+                    } send: {
+                        Task { await session.queue(.resume) }
                     }
+                    .composerGlass(.queue, in: block)
+                    .disabled(!sends)
                 }
-                .scrollIndicators(.hidden)
-            }
-            TextField(Words.ask(provider), text: $session.draft.text, axis: .vertical)
-                .lineLimit(1...8)
-                .focused(focused)
-                .padding(.horizontal, 6)
-                .accessibilityIdentifier("composer")
-            HStack(spacing: 10) {
-                Menu {
-                    Button(Words.photos, systemImage: "photo.on.rectangle") {
-                        choosingPhotos = true
-                    }
-                    Button(Words.files, systemImage: "folder") { choosingFiles = true }
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.medium))
-                        .glassCircle(side: 34)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Words.attach)
-                if let settings = session.settings, let catalog = session.catalog {
-                    ChatControls(provider: provider, catalog: catalog, settings: settings) {
-                        chosen in
-                        Task { await session.change(to: chosen) }
-                    }
-                }
-                Spacer()
-                if let context = session.info?.context {
-                    ContextRing(context: context)
-                }
-                sendOrStop
+                row
             }
         }
-        .padding(12)
-        .glassEffect(.regular, in: .rect(cornerRadius: 28, style: .continuous))
-        .overlay {
-            ComposerActivity(working: session.atWork, cornerRadius: 28)
+        .animation(Self.grows, value: dictation.stage)
+        .animation(Self.grows, value: session.draft)
+        .animation(Self.grows, value: session.isWorking)
+        .animation(Self.grows, value: session.heldQueue)
+        .padding(.horizontal, Metrics.Composer.side)
+        .padding(.bottom, Metrics.Composer.bottom)
+        .attaches(from: $attaching, to: $session.draft.photos)
+        .sheet(isPresented: $panel.open) {
+            PanelSheet(session: session, provider: provider, panel: panel, keyboard: keyboard)
+                .attaches(from: $panel.attaching, to: $session.draft.photos) { panel.close() }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 8)
-        .photosPicker(isPresented: $choosingPhotos, selection: $picked, matching: .images)
-        .fileImporter(
-            isPresented: $choosingFiles,
-            allowedContentTypes: [.item],
-            allowsMultipleSelection: true
-        ) { chosen in
-            if case .success(let files) = chosen {
-                session.draft.photos += files.compactMap(Outbox.keep(file:))
-            }
+        .dictationFelt(dictation.stage)
+        .dictationFailed($dictation.failure)
+        .onChange(of: focused.wrappedValue) { _, typing in
+            if typing { panel.close() }
         }
-        .onChange(of: picked) { _, items in
-            Task { await take(items) }
+        .onChange(of: active) { _, active in
+            if !active { leave() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { phone.writeDrafts() }
+            if phase == .background { dictation.pause() }
         }
         .onAppear {
             if typing { focused.wrappedValue = true }
         }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { phone.writeDrafts() }
+        .onDisappear {
+            leave()
+            phone.writeDrafts()
         }
-        .onDisappear { phone.writeDrafts() }
     }
 
-    /// The footer's last button: with something to send it sends, queued after the turn while
-    /// one works; with nothing, it stops the turn working, if one is. Uses explicit plain white on
-    /// dark and plain black on light (avoiding semantic `.primary` so Liquid Glass vibrancy never
-    /// washes it out).
-    @ViewBuilder
-    private var sendOrStop: some View {
-        let fill = colorScheme == .dark ? Color.white : Color.black
-        let glyph = colorScheme == .dark ? Color.black : Color.white
-        if canSend || !working {
-            Button {
-                send()
-            } label: {
-                Image(systemName: working ? "text.line.last.and.arrowtriangle.forward" : "arrow.up")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(canSend ? glyph : fill.opacity(0.45))
-                    .frame(width: 34, height: 34)
-                    .background(
-                        canSend ? fill : fill.opacity(0.16),
-                        in: .circle
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityLabel(Words.send)
+    private var row: some View {
+        ComposerRow(
+            session: session,
+            dictation: dictation,
+            provider: provider,
+            focused: focused,
+            panelOpen: panel.open,
+            canSend: canSend,
+            block: block,
+            togglePanel: togglePanel,
+            takePhoto: {
+                if panel.open { panel.attaching = .camera } else { attaching = .camera }
+            },
+            send: send,
+            write: write
+        )
+    }
+
+    /// Opens the panel in the keyboard's place, or brings the keyboard back in the panel's.
+    private func togglePanel() {
+        if panel.open {
+            focused.wrappedValue = true
         } else {
-            Button {
-                Task { await session.stop() }
-            } label: {
-                RoundedRectangle(cornerRadius: 2.5)
-                    .fill(glyph)
-                    .frame(width: 11, height: 11)
-                    .frame(width: 34, height: 34)
-                    .background(fill, in: .circle)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Words.stop)
+            panel.show(over: focused.wrappedValue ? keyboard : 0)
+            focused.wrappedValue = false
         }
     }
 
@@ -172,48 +133,15 @@ struct Composer: View {
         }
     }
 
-    /// Writes each photo picked to the outbox as a JPEG, the form every agent reads, for the
-    /// core to send up in pieces.
-    private func take(_ items: [PhotosPickerItem]) async {
-        guard !items.isEmpty else { return }
-        picked = []
-        for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                let file = Outbox.keep(data, number: session.draft.photos.count + 1)
-            else { continue }
-            session.draft.photos.append(file)
-        }
+    /// Has what was said written after what's there.
+    private func write() {
+        let session = session
+        dictation.finish { session.draft.say($0) }
     }
-}
 
-/// How full the conversation is, as the Mac's composer shows it: a ring filled that far, red
-/// once it's nearly full, which says the numbers when touched.
-private struct ContextRing: View {
-    @Environment(\.palette) private var palette
-    let context: ChatInfo.Context
-    @State private var told = false
-
-    var body: some View {
-        Button {
-            told = true
-        } label: {
-            RingGauge(
-                share: Double(context.percent) / 100,
-                color: context.nearlyFull ? palette.failed : palette.muted,
-                line: 3
-            )
-            .frame(width: 18, height: 18)
-            .frame(width: 34, height: 34)
-            .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(context.says)
-        .popover(isPresented: $told) {
-            Text(context.says)
-                .font(.footnote)
-                .foregroundStyle(palette.muted)
-                .padding()
-                .presentationCompactAdaptation(.popover)
-        }
+    /// Its page isn't shown any more: the panel goes, and what was said so far is written down.
+    private func leave() {
+        panel.close()
+        write()
     }
 }

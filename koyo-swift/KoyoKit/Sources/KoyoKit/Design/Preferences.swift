@@ -20,6 +20,16 @@ enum Preferences {
     /// How much of what an agent did along the way a chat shows, by the name of the Mac's
     /// verbosity (`VerbosityPreset`).
     static let chatVerbosity = Preference(key: "chatVerbosity", initial: VerbosityPreset.normal)
+    /// How tall the keyboard stood the last time it showed, whose place a chat's panel takes, with
+    /// the iPhone held upright and sideways.
+    static let keyboardHeight = Preference(
+        key: "keyboardHeight",
+        initial: Metrics.Panel.keyboard
+    )
+    static let keyboardHeightSideways = Preference(
+        key: "keyboardHeightSideways",
+        initial: Metrics.Panel.keyboardSideways
+    )
     /// Whether the person said they have Tailscale, which the first screen asks.
     static let tailscaleAcknowledged = Preference(key: "tailscaleAcknowledged", initial: false)
 }

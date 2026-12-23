@@ -48,6 +48,8 @@ struct Palette: Hashable {
     let failed: Color
     /// Links, switches and what's chosen.
     let accent: Color
+    /// What's drawn on a fill of the accent, the send button's arrow.
+    let onAccent: Color
     /// A block of code, a table's even rows, and what a tool gave back.
     let codeWash: Color
     /// A quote's bar, a rule, and the lines around a table's cells and a block of code.
@@ -84,6 +86,7 @@ extension Palette {
             workingFaded: ui.workingFaded.color,
             failed: ui.danger.color,
             accent: ui.accent.color,
+            onAccent: ui.onAccent.color,
             codeWash: ui.faintWash.color,
             washLine: ui.washLine.color
         )
@@ -115,6 +118,7 @@ extension Palette {
         workingFaded: Color(uiColor: .systemOrange).opacity(0.5),
         failed: Color(uiColor: .systemRed),
         accent: Color(uiColor: .tintColor),
+        onAccent: .white,
         codeWash: Color(uiColor: .secondarySystemFill),
         washLine: Color(uiColor: .separator)
     )

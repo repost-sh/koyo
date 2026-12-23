@@ -17,7 +17,7 @@ struct RowLabel: View {
             SessionBadge(
                 kind: session.badge,
                 size: Metrics.Home.badge,
-                stack: stacked ? .above : nil
+                stacked: stacked
             )
             FittedTitle(title: title, place: session.place)
                 .font(Metrics.Home.title)

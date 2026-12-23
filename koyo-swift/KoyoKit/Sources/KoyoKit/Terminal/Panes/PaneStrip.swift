@@ -62,7 +62,7 @@ struct PaneStrip: View {
                 PaneLensName(lens: scroll.lens, names: names)
             }
             .contentShape(.capsule)
-            .gesture(LensGesture { state, at in touched(state, at) })
+            .gesture(FingerGesture { state, at in touched(state, at) })
             PlusPicker(
                 accessibilityLabel: Words.newSession,
                 accessibilityID: "new-session",
@@ -115,26 +115,6 @@ struct PaneStrip: View {
         default:
             lens.cancel()
         }
-    }
-}
-
-/// A finger on the strip from the moment it's down, wherever it goes, until it lifts or is taken
-/// away, and where it is in the strip.
-private struct LensGesture: UIGestureRecognizerRepresentable {
-    let touched: (UIGestureRecognizer.State, CGPoint) -> Void
-
-    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-        let press = UILongPressGestureRecognizer()
-        press.minimumPressDuration = 0
-        press.allowableMovement = .greatestFiniteMagnitude
-        return press
-    }
-
-    func handleUIGestureRecognizerAction(
-        _ recognizer: UILongPressGestureRecognizer,
-        context: Context
-    ) {
-        touched(recognizer.state, context.converter.localLocation)
     }
 }
 

@@ -183,7 +183,6 @@ enum Words {
     static let stop = "Stop"
     static let copy = "Copy"
     static let paste = "Paste"
-    static let attach = "Attach files or images"
     static let photos = "Photos"
     static let model = "Model"
     static let effort = "Effort"
@@ -461,7 +460,7 @@ enum Words {
     static let implement = "Implement"
     static let dismiss = "Dismiss"
 
-    /// What the camera says aloud on the join screen.
+    /// The camera: what it says aloud on the join screen, and in a chat, what takes a photo.
     static let camera = "Camera"
 
     /// What the Mac calls how hard a model thinks (`effort_label`).

@@ -305,6 +305,18 @@ struct PhoneTests {
         #expect(restarted().draft(for: chat) == Draft())
     }
 
+    @Test(arguments: [
+        ("", "Run the tests."), ("Now,", "Now, Run the tests."),
+        ("First:\n", "First:\nRun the tests."),
+    ])
+    func whatsSaidGoesAfterWhatsWritten(written: String, becomes: String) {
+        var draft = Draft(text: written)
+        draft.say(" Run the tests. ")
+        #expect(draft.text == becomes)
+        draft.say(" \n")
+        #expect(draft.text == becomes)
+    }
+
     /// What's typed reaches the folder once the typing pauses, not at every key, and at once as
     /// the drafts are written when the app leaves the screen or a composer goes.
     @Test func aDraftReachesTheFolderOnceTheTypingPauses() async {

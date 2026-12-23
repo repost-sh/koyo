@@ -6,25 +6,29 @@ import SwiftUI
 /// screen (`docs/chat.md` 5): its timeline as the core lays it out, newest at the bottom, scrolling
 /// under the screen's floating header and the system's soft blur at its top and bottom edges;
 /// `insets` the header's bottom and what it keeps clear at its bottom edge, the keyboard while
-/// it's up; and over its bottom edge the composer, which sends text, photos and files, stops a
-/// turn, and answers what the agent asks in its rows. It opens at its end and keeps it in sight
-/// as rows come and grow and as what's over its bottom changes, while the person is there;
-/// scrolled away, it stays where they left it, and a round glass button over the timeline just
-/// above the composer, which takes no room of the composer's bar, takes it back to its end. A
-/// touch on the chat, or a drag down it, lets the keyboard go. While its host isn't connected a
-/// line says so and nothing is sent, what's written staying, as the Mac keeps a draft. It follows
-/// its chat while it shows; what the chat's agent offers the composer is asked for once the agent
-/// is known, and again as the agent changes.
+/// it's up; and over its bottom edge the composer, which sends text, photos and files and stops a
+/// turn, and rides on the panel it opens in the keyboard's place, the chat going up with it. It
+/// opens at its end and keeps it in sight as rows come and grow and as what's over its bottom
+/// changes, while the person is there; scrolled away, it stays where they left it, and a round
+/// glass button over the timeline just above the composer, which takes no room of the composer's
+/// bar, takes it back to its end. A touch on the chat lets the keyboard or the panel go, and a drag
+/// down it the keyboard. While its host isn't connected a line says so and nothing is sent, what's
+/// written staying, as the Mac keeps a draft. It follows its chat while it shows; what the chat's
+/// agent offers the composer is asked for once the agent is known, and again as the agent changes.
 struct ChatPage: View {
     @Environment(\.palette) private var palette
     let tab: ChatTab
     let insets: EdgeInsets
     var active = true
     var keyboardFocus: Binding<Bool>?
-    var onComposerHeight: (CGFloat) -> Void = { _ in }
+    var onComposer: (ComposerRoom) -> Void = { _ in }
     @Environment(Phone.self) private var phone
     /// Whether the prompt has the keyboard.
     @FocusState private var keyboard: Bool
+    /// The panel the composer opens in the keyboard's place, and how tall the keyboard stood last.
+    @State private var panel = ComposerPanel()
+    @KeyboardHeight private var keyboardHeight
+    @State private var composerHeight: CGFloat = 0
     /// Whether the timeline shows its end, as it does while its rows are no taller than the room
     /// for them.
     @State private var atEnd = true
@@ -43,7 +47,8 @@ struct ChatPage: View {
             session: session,
             atEnd: $atEnd,
             scrollToEndTick: scrollToEndTick,
-            keyboard: $keyboard
+            keyboard: $keyboard,
+            panel: panel
         )
         .overlay(alignment: .bottom) {
             VStack {
@@ -71,17 +76,33 @@ struct ChatPage: View {
                 Composer(
                     session: session,
                     provider: session.thread?.provider,
+                    active: active,
                     typing: active && tab.made,
                     sends: hostLine == nil,
                     focused: $keyboard,
+                    panel: panel,
+                    keyboard: keyboardHeight,
                     onSend: scrollToEnd
                 )
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
-                    onComposerHeight(height)
+                    withAnimation(composerHeight > 0 ? Composer.grows : nil) {
+                        composerHeight = height
+                    }
                 }
             }
         }
-        .safeAreaPadding(.bottom, insets.bottom)
+        .modifier(
+            PanelRoom(
+                panel: panel,
+                bottom: insets.bottom,
+                keyboard: keyboardHeight,
+                height: composerHeight,
+                onComposer: onComposer
+            )
+        )
+        .onReceive(Keyboard.shown) { height in
+            if keyboard { keyboardHeight = height }
+        }
         .overlay(alignment: .top) {
             FailureBanner(failure: session.failure, host: phone.device(session.key.host))
                 .padding(.top, insets.top)
@@ -132,6 +153,31 @@ struct ChatPage: View {
     }
 }
 
+/// Keeps clear at the page's bottom, under the composer, what its page keeps clear, `bottom`, and
+/// the panel while it's further up (`ComposerPanel.room`), so the composer rides on it and the chat
+/// over it goes up; and says the room the composer, `height` tall, takes with it, each frame of the
+/// way as it grows and shrinks and the panel moves, for what stands on it to go along. In a
+/// modifier of its own, so the page isn't drawn again each frame either moves.
+private struct PanelRoom: ViewModifier, Animatable {
+    let panel: ComposerPanel
+    let bottom: CGFloat
+    let keyboard: CGFloat
+    var height: CGFloat
+    let onComposer: (ComposerRoom) -> Void
+
+    nonisolated var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        let room = ComposerRoom(height: height, panel: panel.room(within: keyboard))
+        content
+            .safeAreaPadding(.bottom, room.foot(over: bottom))
+            .onChange(of: room, initial: true) { _, room in onComposer(room) }
+    }
+}
+
 extension View {
     /// Follows `session` while mounted, leaving it as it's removed or another takes its place.
     func followChat(_ session: ChatSession) -> some View {
@@ -159,12 +205,13 @@ private struct FollowChat: ViewModifier {
     }
 }
 
-/// A chat's timeline, deferred until rows exist so `.defaultScrollAnchor(.bottom, for: .initialOffset)`
-/// mounts against a populated `VStack` whose exact row heights are known on the first layout pass
-/// (avoiding `LazyVStack` bottom-anchor estimation overshoot that culls all visible rows to a blank
-/// screen on cold open and follow-up messages), while `.defaultScrollAnchor(..., for: .sizeChanges)`
-/// pins the bottom through streaming growth and keyboard inset changes. Kept in its own view so
-/// `ChatPage` and its `Composer` don't redraw when `session.rows` changes.
+/// A chat's timeline, deferred until rows exist so `.defaultScrollAnchor(.bottom, for:
+/// .initialOffset)` mounts against a populated `VStack` whose exact row heights are known on the
+/// first layout pass (avoiding `LazyVStack` bottom-anchor estimation overshoot that culls all
+/// visible rows to a blank screen on cold open and follow-up messages), while
+/// `.defaultScrollAnchor(..., for: .sizeChanges)` pins the bottom through streaming growth and
+/// keyboard inset changes. Kept in its own view so `ChatPage` and its `Composer` don't redraw when
+/// `session.rows` changes.
 private struct ChatTimeline: View {
     private static let end = "chat-timeline-end"
     /// Bounds for the height-budgeted initial tail window rendered in the exact `VStack` on open:
@@ -180,13 +227,21 @@ private struct ChatTimeline: View {
     @Binding var atEnd: Bool
     let scrollToEndTick: Int
     let keyboard: FocusState<Bool>.Binding
+    let panel: ComposerPanel
     @State private var scrolling = false
-    /// Shown only when a cold open takes long enough that the user would otherwise see a blank page.
+    /// Shown only when a cold open takes long enough that the user would otherwise see a blank
+    /// page.
     @State private var showLoading = false
     @State private var visibleRows: Int?
     @State private var expandingAnchor: RowID?
 
+    /// In a stack, which stays as the timeline is made anew for the chat's first message, so the
+    /// composer over it keeps the keyboard.
     var body: some View {
+        ZStack { timeline }
+    }
+
+    @ViewBuilder private var timeline: some View {
         if session.rows.isEmpty {
             let loading = session.thread == nil && session.failure == nil
             ZStack {
@@ -342,7 +397,9 @@ private struct ChatTimeline: View {
         }
     }
 
+    /// Lets go what stands in the page's bottom for the composer, the keyboard or its panel.
     private func dismissKeyboard() {
+        panel.close()
         if keyboard.wrappedValue {
             keyboard.wrappedValue = false
             Keyboard.dismiss()

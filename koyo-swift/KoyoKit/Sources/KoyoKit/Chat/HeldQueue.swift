@@ -9,6 +9,7 @@ struct HeldQueue: View {
     let says: String
     let clear: () -> Void
     let send: () -> Void
+    @Environment(\.palette) private var palette
 
     var body: some View {
         HStack(spacing: 8) {
@@ -16,13 +17,18 @@ struct HeldQueue: View {
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(Words.clear, action: clear)
-                .buttonStyle(.glass)
+                .buttonStyle(.bordered)
+                .tint(palette.text)
             Button(Words.send, action: send)
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(palette.onAccent)
                 .accessibilityLabel(Words.sendQueued)
                 .accessibilityIdentifier("queue-send")
         }
+        .buttonBorderShape(.capsule)
         .controlSize(.small)
-        .padding(.leading, 6)
+        .padding(.leading, Metrics.Composer.textSide)
+        .padding(.trailing, Metrics.Composer.gap)
+        .frame(minHeight: Metrics.Composer.control)
     }
 }

@@ -15,6 +15,14 @@ package struct Draft: Codable, Hashable, Sendable {
     /// Whether nothing is written and nothing picked: there's nothing to send, or to keep.
     package var isEmpty: Bool { text.isEmpty && photos.isEmpty }
 
+    /// Puts `words`, said aloud, after what's written, a space between them.
+    package mutating func say(_ words: String) {
+        let words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        if let last = text.last, !last.isWhitespace { text += " " }
+        text += words
+    }
+
     private nonisolated static let file = "drafts.json"
     private nonisolated static let log = Diagnostics.logger("drafts")
 

@@ -2,93 +2,82 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// The composer's chips for what a chat is set to, after Attach, in the Mac's footer's order and
-/// with its names (`chat/composer/footer.rs`): the model, its effort, offered only at the efforts
-/// the model has, and the mode, offered without Auto on a model that can't run in it. Each chip
-/// says what it is while there's room, and as there's less the last of them says it first with
-/// its mark alone, as the Mac's do in a narrow pane. Each menu lists its choices in the Mac's
-/// order, from the top, wherever it opens. Each choice is handed to `change`, which sets the chat
-/// to it.
+/// The rows of the composer's panel for what a chat is set to, in the Mac's footer's order and with
+/// its names (`chat/composer/footer.rs`): the model; its effort, offered only at the efforts the
+/// model has; Fast, on a model that can go Fast; and the mode, offered without Auto on a model that
+/// can't run in it. Each menu lists its choices in the Mac's order, from the top, wherever it opens.
+/// Each choice is handed to `change`, which sets the chat to it.
 struct ChatControls: View {
     let provider: Provider?
     let catalog: ChatCatalog
     let settings: ChatSettings
     let change: (ChatSettings) -> Void
+    @Environment(\.palette) private var palette
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            chips(labelled: 3)
-            chips(labelled: 2)
-            chips(labelled: 1)
-            chips(labelled: 0)
+        Picker(selection: chosenModel) {
+            if catalog.model(settings.model) == nil {
+                Text(modelLabel).tag(String?.none)
+            }
+            ForEach(catalog.models, id: \.id) { model in
+                Text(model.rowName).tag(Optional(model.id))
+            }
+        } label: {
+            Label {
+                Text(Words.model)
+            } icon: {
+                ProviderMark(provider: provider, size: 20)
+            }
+        } currentValueLabel: {
+            value(modelLabel)
         }
-    }
-
-    /// The chips, the first `labelled` of them saying what they are.
-    private func chips(labelled: Int) -> some View {
-        HStack(spacing: 6) {
-            Menu {
-                Picker(Words.model, selection: chosenModel) {
-                    ForEach(catalog.models, id: \.id) { model in
-                        Text(model.rowName).tag(Optional(model.id))
-                    }
+        .chatMenu("chat-model", tint: palette.muted)
+        let efforts = settings.efforts(in: catalog)
+        if !efforts.isEmpty {
+            let shown = settings.effortShown(in: catalog)
+            Picker(selection: chosen(\.effort, showing: shown)) {
+                ForEach(efforts, id: \.self) { effort in
+                    Text(Words.effort(effort)).tag(Optional(effort))
                 }
             } label: {
-                Chip(label: modelLabel, labelled: labelled >= 1) {
-                    ProviderMark(provider: provider, size: 13)
-                }
+                Label(Words.effort, systemImage: "gauge.with.dots.needle.50percent")
+            } currentValueLabel: {
+                value(shown.map(Words.effort) ?? Words.agentsChoice)
             }
-            .menuOrder(.fixed)
-            .accessibilityIdentifier("chat-model")
-            let efforts = settings.efforts(in: catalog)
-            if !efforts.isEmpty {
-                Menu {
-                    Picker(Words.effort, selection: chosen(\.effort, showing: effortShown)) {
-                        ForEach(efforts, id: \.self) { effort in
-                            Text(Words.effort(effort)).tag(Optional(effort))
-                        }
-                    }
-                } label: {
-                    Chip(
-                        symbol: "gauge.with.dots.needle.50percent",
-                        label: effortShown.map(Words.effort) ?? Words.effort,
-                        labelled: labelled >= 2
-                    )
-                }
-                .menuOrder(.fixed)
-                .accessibilityIdentifier("chat-effort")
-            }
-            if let mode = settings.mode(in: catalog) {
-                Menu {
-                    Picker(Words.permission, selection: chosen(\.permission, showing: mode)) {
-                        ForEach(settings.modes(in: catalog), id: \.self) { mode in
-                            Label(Words.mode(mode), systemImage: mode.symbol).tag(Optional(mode))
-                        }
-                    }
-                } label: {
-                    Chip(
-                        symbol: mode.symbol,
-                        label: Words.mode(mode),
-                        labelled: labelled >= 3,
-                        lit: mode != (catalog.defaultMode ?? .ask)
-                    )
-                }
-                .menuOrder(.fixed)
-                .accessibilityHint(Words.permission)
-                .accessibilityIdentifier("chat-permission")
-            }
+            .chatMenu("chat-effort", tint: palette.muted)
         }
-        .buttonStyle(.plain)
+        if catalog.model(settings.model)?.fast == true {
+            Toggle(
+                Words.fast,
+                systemImage: "bolt.fill",
+                isOn: chosen(\.fast, showing: settings.fast)
+            )
+            .accessibilityIdentifier("chat-fast")
+        }
+        if let mode = settings.mode(in: catalog) {
+            Picker(selection: chosen(\.permission, showing: mode)) {
+                ForEach(settings.modes(in: catalog), id: \.self) { mode in
+                    Label(Words.mode(mode), systemImage: mode.symbol).tag(Optional(mode))
+                }
+            } label: {
+                Label(Words.permissions, systemImage: mode.symbol)
+            } currentValueLabel: {
+                value(Words.mode(mode))
+            }
+            .chatMenu("chat-permission", tint: palette.muted)
+            .accessibilityHint(Words.permission)
+        }
     }
 
-    /// What the model chip says, as the Mac's says it (`model_label`): the model's name, or its
+    /// What a row is set to, quieter than what it's of.
+    private func value(_ says: String) -> some View {
+        Text(says).foregroundStyle(palette.muted)
+    }
+
+    /// What the model row says, as the Mac's chip says it (`model_label`): the model's name, or its
     /// id if the catalog doesn't list it.
     private var modelLabel: String {
         catalog.model(settings.model)?.shortName ?? catalog.modelID(settings.model) ?? Words.model
-    }
-
-    private var effortShown: Effort? {
-        settings.effortShown(in: catalog)
     }
 
     /// The model menu's choice: the listed model the chat runs on, which a choice puts it on with
@@ -106,9 +95,9 @@ struct ChatControls: View {
     /// A menu's choice of one of the settings, `shown` as its current one, which hands each
     /// choice to `change`.
     private func chosen<Value>(
-        _ setting: WritableKeyPath<ChatSettings, Value?>,
-        showing shown: Value?
-    ) -> Binding<Value?> {
+        _ setting: WritableKeyPath<ChatSettings, Value>,
+        showing shown: Value
+    ) -> Binding<Value> {
         Binding(
             get: { shown },
             set: { value in
@@ -120,57 +109,13 @@ struct ChatControls: View {
     }
 }
 
-/// One thing a chat is set to, on a small glass capsule: its mark, and its name while
-/// `labelled`, bright while `lit`.
-private struct Chip<Icon: View>: View {
-    @Environment(\.palette) private var palette
-    let label: String
-    let labelled: Bool
-    var lit = false
-    @ViewBuilder let icon: () -> Icon
-
-    init(symbol: String, label: String, labelled: Bool, lit: Bool = false)
-    where Icon == Image {
-        self.label = label
-        self.labelled = labelled
-        self.lit = lit
-        self.icon = { Image(systemName: symbol) }
-    }
-
-    init(label: String, labelled: Bool, lit: Bool = false, @ViewBuilder icon: @escaping () -> Icon)
-    {
-        self.label = label
-        self.labelled = labelled
-        self.lit = lit
-        self.icon = icon
-    }
-
-    var body: some View {
-        Label {
-            Text(label)
-        } icon: {
-            icon()
-        }
-        .labelStyle(Labelled(shown: labelled))
-        .font(.footnote.weight(.medium))
-        .foregroundStyle(lit ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.muted))
-        .fixedSize()
-        .padding(.horizontal, labelled ? 10 : 8)
-        .frame(minWidth: 30, minHeight: 30)
-        .glassCapsule(interactive: true)
-    }
-}
-
-/// A label with its title, or its mark alone; its title is what it says aloud either way.
-private struct Labelled: LabelStyle {
-    let shown: Bool
-
-    @ViewBuilder
-    func makeBody(configuration: Configuration) -> some View {
-        if shown {
-            Label(configuration)
-        } else {
-            Label(configuration).labelStyle(.iconOnly)
-        }
+extension View {
+    /// A menu of the panel's, named `id`, its choices in their own order wherever it opens and its
+    /// mark in `tint`.
+    fileprivate func chatMenu(_ id: String, tint: Color) -> some View {
+        pickerStyle(.menu)
+            .menuOrder(.fixed)
+            .tint(tint)
+            .accessibilityIdentifier(id)
     }
 }

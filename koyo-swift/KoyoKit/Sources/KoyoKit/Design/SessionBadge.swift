@@ -4,9 +4,9 @@ import SwiftUI
 /// A session's badge, drawn as Rex draws it (`METRICS.md`): a dark face wider than it's tall, its
 /// corners continuous, lit at the top down to its middle, with a dark edge and a light just
 /// inside it, brightest at the top; on it a terminal's prompt, `>_`, stroked in green with round
-/// ends, or a chat's spark in its agent's colour. A tab of several panes has cards stacked behind
-/// it, above it in a header and to its side in a caption. It says nothing aloud; the title beside
-/// it does.
+/// ends, or a chat's spark in its agent's colour. In a header's pill it's `round`, as the pill's own
+/// end is. A tab of several panes has a card `stacked` behind it, above it, or to its side when it's
+/// round. It says nothing aloud; the title beside it does.
 struct SessionBadge: View {
     @Environment(\.palette) private var palette
     enum Kind: Hashable, Sendable {
@@ -14,26 +14,25 @@ struct SessionBadge: View {
         case chat(provider: Provider)
     }
 
-    /// Where the cards behind a badge of several panes show.
-    enum Stack {
-        case above, beside
-    }
+    /// How much of its width a card stacked behind it shows at its side.
+    static let beside: CGFloat = 0.18
 
     let kind: Kind
     var size = Metrics.Home.badge
-    var stack: Stack?
+    var stacked = false
+    var round = false
 
-    private var corners: CGFloat { size.height * 0.32 }
+    private var corners: CGFloat { size.height * (round ? 0.5 : 0.32) }
 
     var body: some View {
         face
-            .background(alignment: stack == .beside ? .trailing : .top) {
-                if let stack {
+            .background(alignment: round ? .trailing : .top) {
+                if stacked {
                     card
                         .scaleEffect(0.86)
                         .offset(
-                            x: stack == .beside ? size.width * 0.18 : 0,
-                            y: stack == .above ? -size.height * 0.2 : 0
+                            x: round ? size.width * Self.beside : 0,
+                            y: round ? 0 : -size.height * 0.2
                         )
                 }
             }
@@ -114,6 +113,7 @@ struct SessionBadge: View {
                         lineJoin: .round
                     )
                 )
+                .frame(height: round ? size.height * 0.76 : nil)
         case .chat(let provider):
             ProviderMark(provider: provider, size: size.height * 0.62, framed: false)
         }

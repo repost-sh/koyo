@@ -32,7 +32,7 @@ struct SharedPaneBar: View {
         for info: PaneInfo?,
         insetBottom: CGFloat,
         keyboardUp: Bool,
-        composerHeight: CGFloat?
+        composer: ComposerRoom?
     ) -> CGFloat {
         if info?.terminal != nil {
             return keyboardUp
@@ -40,7 +40,7 @@ struct SharedPaneBar: View {
                 : insetBottom + Metrics.Page.plusBottom
         }
         if info?.chat != nil {
-            return insetBottom + ComposerRoom.height(for: composerHeight ?? 0) + 6
+            return (composer ?? ComposerRoom()).top(over: insetBottom) + 6
         }
         return insetBottom + Metrics.Page.plusBottom
     }

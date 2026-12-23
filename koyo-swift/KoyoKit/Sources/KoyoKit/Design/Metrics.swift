@@ -3,14 +3,18 @@ import SwiftUI
 /// The sizes the screens are drawn to, measured from Rex's screens in points
 /// (`.artifacts/ledger/phone-ui/METRICS.md`), each where it was measured.
 enum Metrics {
-    /// The header of a session's screen.
+    /// The header of a session's screen: a pill of glass as tall as the buttons on each side of it,
+    /// measured from WhatsApp's.
     enum Header {
-        /// The badge's face: wider than tall.
-        static let badge = CGSize(width: 33, height: 25)
-        static let title = Font.system(size: 15, weight: .semibold)
+        static let pill: CGFloat = 44
+        /// The badge's face, round, and the room around it at the pill's end.
+        static let badge = CGSize(width: 36, height: 36)
+        static let badgeInset: CGFloat = 4
+        static let title = Font.system(size: 17, weight: .semibold)
         static let subtitle = Font.system(size: 13)
-        /// The room between the badge and the title.
-        static let badgeGap: CGFloat = 10
+        /// The room between the badge and the title, and from the title to the pill's end.
+        static let badgeGap: CGFloat = 7
+        static let trailing: CGFloat = 17
         /// The room iOS's navigation bar takes under the status bar on an iPhone held upright,
         /// measured on iOS 26: what a session's page keeps clear for its header.
         static let height: CGFloat = 54
@@ -23,18 +27,17 @@ enum Metrics {
         static let margin: CGFloat = 4
         /// Around what a pane the phone doesn't draw says of itself.
         static let card: CGFloat = 22
-        /// From the screen's leading edge to the header's badge, and the room the header leaves for
-        /// the buttons on each side of it.
-        static let headerLeading: CGFloat = 76
-        static let headerTrailing: CGFloat = 76
+        /// The room the header leaves on each side of it, for the button there and around it.
+        static let headerSide: CGFloat = 80
         /// From the safe area's bottom to the `+` while the keyboard is away.
         static let plusBottom: CGFloat = 6
-        /// From the system's place for a leading item to the header's badge.
-        static let headerNudge: CGFloat = 4
+        /// From the system's place for a leading item to the header's pill, which stands closer to
+        /// the back button.
+        static let headerNudge: CGFloat = -4
 
-        /// The width available for a session's header inside a screen `width` points wide.
+        /// The most there is for a session's header inside a screen `width` points wide.
         static func headerWidth(for width: CGFloat) -> CGFloat {
-            max(0, width - headerLeading - headerTrailing)
+            max(0, width - 2 * headerSide)
         }
     }
 
@@ -129,7 +132,7 @@ enum Metrics {
         static let revealLag: Double = 0.25
         static let fadeIn: Double = 0.15
         /// How tall the chat composer's bar stands before a live chat measures it.
-        static let composerFallback: CGFloat = 102
+        static let composerFallback: CGFloat = Metrics.Composer.control + Metrics.Composer.bottom
         /// Padding around the chat timeline's rows.
         static let timelineHorizontal: CGFloat = 18
         static let timelineVertical: CGFloat = 12

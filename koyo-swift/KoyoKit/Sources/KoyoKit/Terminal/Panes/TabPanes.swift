@@ -54,7 +54,7 @@ struct TabPanes: View {
                     for: info,
                     insetBottom: insetBottom,
                     keyboardUp: focus.keyboardUp(with: terminals.input),
-                    composerHeight: page.pane.flatMap { focus.composerHeights[$0] }
+                    composer: page.pane.flatMap { focus.composers[$0] }
                 )
             },
             toolbarOffset: { [tab, terminals, focus] page in
@@ -250,7 +250,7 @@ private struct ChatSplitPane: View {
                 get: { focus.keyboard(of: pane, with: input) },
                 set: { focus.setChatKeyboard(pane, up: $0, input: input) }
             ),
-            onComposerHeight: { focus.setComposerHeight($0, for: pane) }
+            onComposer: { focus.setComposer($0, for: pane) }
         )
     }
 }
@@ -275,7 +275,7 @@ private struct TerminalSplitPane: View {
             for: info,
             insetBottom: insets.bottom,
             keyboardUp: focus.keyboardUp(with: terminals.input),
-            composerHeight: nil
+            composer: nil
         )
         PaneView(
             session: session,

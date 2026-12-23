@@ -80,7 +80,7 @@ extension JourneyTests {
         return XCTWaiter().wait(for: [moves], timeout: 2) == .timedOut
     }
 
-    /// Types `text` into `composer`, touched first as sending lets the keyboard go, and sends it.
+    /// Types `text` into `composer`, touched first for the keyboard, and sends it.
     private func send(_ text: String, from composer: XCUIElement) {
         composer.tap()
         composer.typeText(text)

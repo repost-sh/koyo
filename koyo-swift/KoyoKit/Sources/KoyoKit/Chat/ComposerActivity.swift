@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// The composer's edge while the chat works, adapted from the Mac's `chat/composer/activity.rs`
-/// for the Liquid Glass composer's continuous rounded rectangle: a soft stretch of light glides
-/// clockwise round the glass rim from the send button's corner, fading in as work starts and out
-/// as it ends. With Reduce Motion on, the rim brightens softly all round and holds still once
-/// faded in. While idle, no timeline runs.
+/// The composer's edge while the chat works, adapted from the Mac's `chat/composer/activity.rs` for
+/// the continuous rounded rectangle of the composer's glass field: a soft stretch of light glides
+/// clockwise round the glass rim from its bottom trailing corner, fading in as work starts and out
+/// as it ends. With Reduce Motion on, the rim brightens softly all round and holds still once faded
+/// in. While idle, no timeline runs.
 struct ComposerActivity: View {
     let working: Bool
-    var cornerRadius: CGFloat = 28
+    let cornerRadius: CGFloat
 
     /// How fast the line goes round, in points a second (`SPEED` on the Mac).
     static let speed: Double = 110
@@ -118,7 +118,7 @@ struct ComposerActivity: View {
         let travelled = CGFloat(Self.speed * max(0, date.timeIntervalSince(setOff)))
         let span = min(1, Self.lineLength / current.perimeter)
         let direction: CGFloat = current.clockwise ? 1 : -1
-        let head = current.sendButtonFraction + direction * (travelled / current.perimeter)
+        let head = current.startFraction + direction * (travelled / current.perimeter)
         let pieceSpan = span / CGFloat(Self.pieces)
         let stroke = StrokeStyle(lineWidth: Self.lineWidth, lineCap: .butt, lineJoin: .round)
         for at in 0..<Self.pieces {
@@ -184,13 +184,13 @@ struct ComposerFade: Equatable, Sendable {
     }
 }
 
-/// The continuous rounded-rectangle path of the Liquid Glass composer, with its perimeter,
-/// winding direction, and the normalized fraction of the bottom-right send-button corner.
+/// The continuous rounded-rectangle path of the composer's field, with its perimeter,
+/// winding direction, and the normalized fraction of its bottom-right corner.
 struct ComposerTrack {
     let path: Path
     let perimeter: CGFloat
     let clockwise: Bool
-    let sendButtonFraction: CGFloat
+    let startFraction: CGFloat
 
     init(rect: CGRect, cornerRadius: CGFloat, inset: CGFloat) {
         let insetRect = rect.insetBy(dx: inset, dy: inset)
@@ -211,7 +211,7 @@ struct ComposerTrack {
             (first.x - center.x) * (second.y - center.y)
             - (first.y - center.y) * (second.x - center.x)
         self.clockwise = cross >= 0
-        self.sendButtonFraction = Self.bottomRightFraction(of: path)
+        self.startFraction = Self.bottomRightFraction(of: path)
     }
 
     /// Normalizes `fraction` into `[0, 1)`.

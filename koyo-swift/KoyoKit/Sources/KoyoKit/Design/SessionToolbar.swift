@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The top of a session's screen, over what it shows: `header` right after the back button, `width`
-/// wide, without glass of its own, and on the right the session's menu, `actions`, behind a round
-/// glass button.
+/// The top of a session's screen, over what it shows: `header` right after the back button, on glass
+/// of its own, as wide as it is up to `width`, and on the right the session's menu, `actions`,
+/// behind a round glass button.
 struct SessionToolbar<Header: View, Actions: View>: ToolbarContent {
     let width: CGFloat
     @ViewBuilder let header: () -> Header
@@ -10,12 +10,36 @@ struct SessionToolbar<Header: View, Actions: View>: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            header()
-                .frame(width: width, alignment: .leading)
+            Within(width: width) { header() }
                 .padding(.leading, Metrics.Page.headerNudge)
         }
         .sharedBackgroundVisibility(.hidden)
         SessionMenu(actions: actions)
+    }
+}
+
+/// Lays out what it holds as wide as it is, up to `width`, whatever it's offered: a navigation bar
+/// asks its items for the least they take and gives them that, and leaves out one that's wider than
+/// it has room for.
+private struct Within: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height))
+            ?? .zero
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -28,6 +52,7 @@ struct SessionMenu<Actions: View>: ToolbarContent {
             Menu(content: actions) {
                 Label(Words.more, systemImage: "ellipsis")
             }
+            .tint(.primary)
             .accessibilityIdentifier("session-menu")
         }
     }

@@ -180,28 +180,28 @@ struct MacTabTests {
     @Test func sharedPaneBarInterpolatesOffsetsAcrossTerminalAndChatPanes() throws {
         let (terminalPane, chatPane) = try samplePanes()
         let insetBottom: CGFloat = 34
-        let composerHeight: CGFloat = 120
+        let composer = ComposerRoom(height: 120)
         let termClosed = SharedPaneBar.bottomOffset(
             for: terminalPane,
             insetBottom: insetBottom,
             keyboardUp: false,
-            composerHeight: nil
+            composer: nil
         )
         let termOpen = SharedPaneBar.bottomOffset(
             for: terminalPane,
             insetBottom: insetBottom,
             keyboardUp: true,
-            composerHeight: nil
+            composer: nil
         )
         let chatOffset = SharedPaneBar.bottomOffset(
             for: chatPane,
             insetBottom: insetBottom,
             keyboardUp: true,
-            composerHeight: composerHeight
+            composer: composer
         )
         #expect(termClosed == insetBottom + Metrics.Page.plusBottom)
         #expect(termOpen == insetBottom + Metrics.Keys.barHeight + 6)
-        #expect(chatOffset == insetBottom + composerHeight + 6)
+        #expect(chatOffset == insetBottom + 120 + 6)
         let offsets = [termClosed, chatOffset]
         #expect(PaneScroll.interpolate(offsets, at: 0) == termClosed)
         #expect(PaneScroll.interpolate(offsets, at: 0.5) == (termClosed + chatOffset) / 2)
@@ -275,13 +275,13 @@ struct MacTabTests {
     @MainActor
     @Test func paneFocusPrunesRemovedPanesAndTracksKeyboardOwnership() {
         let focus = PaneFocus()
-        focus.setComposerHeight(110, for: .pane(1))
-        focus.setComposerHeight(140, for: .pane(2))
+        focus.setComposer(ComposerRoom(height: 110), for: .pane(1))
+        focus.setComposer(ComposerRoom(height: 140), for: .pane(2))
         let input = TerminalInput()
         focus.setChatKeyboard(.pane(2), up: true, input: input)
         #expect(focus.keyboardUp(with: input))
         focus.prune(keeping: [.pane(1)], input: input)
-        #expect(focus.composerHeights == [.pane(1): 110])
+        #expect(focus.composers == [.pane(1): ComposerRoom(height: 110)])
         #expect(focus.focusedChat == nil)
         #expect(!focus.keyboardUp(with: input))
 

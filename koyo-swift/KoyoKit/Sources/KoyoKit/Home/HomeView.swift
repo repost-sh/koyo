@@ -42,6 +42,7 @@ struct HomeView: View {
         navigation
             .background { windowMetrics }
             .environment(\.liveAnimations, scenePhase == .active)
+            .environment(\.windowRoom, WindowRoom(width: screenWidth, indicator: bottomInset))
             .onChange(of: phone.worktrees) { _, worktrees in
                 Task {
                     if let opened = await navigator.listed(worktrees) {

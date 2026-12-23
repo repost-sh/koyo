@@ -20,6 +20,7 @@ struct HostedEnvironment {
     let phone: Phone?
     let navigator: Navigator?
     let liveAnimations: Bool
+    let window: WindowRoom
 }
 
 /// Applies `HostedEnvironment` inside a child `UIHostingController` without type erasure.
@@ -32,6 +33,7 @@ struct HostedContent<Body: View>: View {
             .environment(environment.phone)
             .environment(environment.navigator)
             .environment(\.liveAnimations, environment.liveAnimations)
+            .environment(\.windowRoom, environment.window)
     }
 }
 

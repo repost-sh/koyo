@@ -3,7 +3,7 @@ import KoyoWire
 import Observation
 import SwiftUI
 
-/// Split-tab keyboard focus and per-pane composer height coordinator for `TabPanes`.
+/// Split-tab keyboard focus and per-pane composer room coordinator for `TabPanes`.
 ///
 /// Says which pane of the tab the person is on as they swipe and touch the pane strip: a terminal
 /// (`TerminalInput.focus`), or a chat (`focusedChat`), which has the keyboard while they want it
@@ -25,7 +25,7 @@ final class PaneFocus {
         case landed
     }
 
-    var composerHeights: [TabPane: CGFloat] = [:]
+    var composers: [TabPane: ComposerRoom] = [:]
     /// The chat pane the person is on; nil while they're on any other.
     var focusedChat: TabPane?
     @ObservationIgnored private var pendingChatFocus: TabPane?
@@ -55,18 +55,18 @@ final class PaneFocus {
         input.chat(took: up)
     }
 
-    /// Records the latest measured `Composer` height for `pane` when it changes.
-    func setComposerHeight(_ height: CGFloat, for pane: TabPane) {
-        if composerHeights[pane] != height {
-            composerHeights[pane] = height
+    /// Records the room `pane`'s `Composer` takes when it changes.
+    func setComposer(_ room: ComposerRoom, for pane: TabPane) {
+        if composers[pane] != room {
+            composers[pane] = room
         }
     }
 
     /// Drops state tracked for panes that are no longer part of the tab: the chat the person was
     /// on takes the keyboard with it.
     func prune(keeping panes: Set<TabPane>, input: TerminalInput) {
-        for gone in Set(composerHeights.keys).subtracting(panes) {
-            composerHeights.removeValue(forKey: gone)
+        for gone in Set(composers.keys).subtracting(panes) {
+            composers.removeValue(forKey: gone)
         }
         if let active = focusedChat, !panes.contains(active) {
             focusedChat = nil
