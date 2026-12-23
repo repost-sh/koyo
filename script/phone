@@ -255,13 +255,13 @@ print(runs_it[-1]["identifier"] if runs_it else "")
   }
   UDID=$(xcrun simctl --set "$SET" create "Koyo Phone" "$DEVICE_TYPE" "$runtime")
   echo "The Simulator: $UDID ($runtime) in $SET"
-  # The Simulator boots, and the core's words are captured, while the app builds.
-  xcrun simctl --set "$SET" boot "$UDID"
-  "$launcher" fixtures "$PHONE/hf" "$host_program" "$agent_host" "$PHONE/fixtures" &
-  capture=$!
-  on_simulator app build build-for-testing -project koyo-swift/Koyo.xcodeproj -scheme Koyo
-  wait "$capture" || { echo "The core's words weren't captured." >&2; exit 1; }
+  # The core's words are captured on their own, before the Simulator boots and the app builds: what
+  # the capture asks its host has to be answered in time, which neither leaves a small Mac room for.
+  "$launcher" fixtures "$PHONE/hf" "$host_program" "$agent_host" "$PHONE/fixtures"
   echo "What the core says: $PHONE/fixtures"
+  # The Simulator boots while the app builds.
+  xcrun simctl --set "$SET" boot "$UDID"
+  on_simulator app build build-for-testing -project koyo-swift/Koyo.xcodeproj -scheme Koyo
   xcrun simctl --set "$SET" bootstatus "$UDID" -b >/dev/null
 
   export TEST_RUNNER_KOYO_FIXTURES="$ROOT/$PHONE/fixtures" \
