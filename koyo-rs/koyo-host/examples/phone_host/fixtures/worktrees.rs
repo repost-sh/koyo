@@ -63,6 +63,9 @@ pub fn capture(
     let Ok(Answer::Created(made)) = made else {
         return Err(format!("a new worktree was answered {made:?}").into());
     };
+    phone.until("the worktree made in the home", |update| {
+        homes::at(homes::of(update)?, &made.checkout.path).map(drop)
+    })?;
     let inspected = phone.ask(Request::InspectWorktree {
         host: device,
         project: project.to_owned(),
