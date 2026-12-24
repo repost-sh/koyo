@@ -218,6 +218,40 @@ fn frame(
     draw(&image, see_through, delay)
 }
 
+/// The picture at `path` filling a square `side` pixels wide, its middle, for a tile to draw.
+pub fn filling(path: &Path, side: u32) -> Result<Arc<RenderImage>, String> {
+    let probe = probe(path)?;
+    let shorter = probe.pixels.0.min(probe.pixels.1).max(1);
+    let longest = (side * probe.longest()).div_ceil(shorter).clamp(1, LONGEST);
+    let source = source(path)?;
+    let image = thumbnail(&source, probe.index, longest)?;
+    let (width, height) = (
+        CGImage::width(Some(&image)) as CGFloat,
+        CGImage::height(Some(&image)) as CGFloat,
+    );
+    let canvas = Canvas::new(side, side).ok_or("there's no memory to show it")?;
+    let square = CGFloat::from(side);
+    let scale = square / width.min(height);
+    let (across, up) = (width * scale, height * scale);
+    let middle = CGRect::new(
+        CGPoint::new((square - across) / 2., (square - up) / 2.),
+        CGSize::new(across, up),
+    );
+    CGContext::draw_image(Some(canvas.context()), middle, Some(&image));
+    let frame = canvas.into_frame(probe.see_through, None);
+    Ok(Arc::new(RenderImage::new(vec![
+        frame.ok_or("its pixels don't fit its size")?,
+    ])))
+}
+
+/// The picture at `path` whole, at most `high` pixels high.
+pub fn within(path: &Path, high: u32) -> Result<Arc<RenderImage>, String> {
+    let probe = probe(path)?;
+    let (width, height) = probe.pixels;
+    let longest = (high.min(height) * probe.longest()).div_ceil(height.max(1));
+    decode(path, &probe, longest.min(width.max(height)))
+}
+
 /// Image `index` of `source`, its longest side at most `longest`.
 fn thumbnail(
     source: &CGImageSource,

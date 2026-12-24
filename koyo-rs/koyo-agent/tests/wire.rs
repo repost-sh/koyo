@@ -27,11 +27,7 @@ fn items() -> Vec<ItemBody> {
     let sent = UserMessage {
         message_id: MessageId("m1".into()),
         text: "Look at this.".into(),
-        attachments: vec![Attachment {
-            file: "a1.png".into(),
-            name: "failure.png".into(),
-            mime: "image/png".into(),
-        }],
+        attachments: vec![Attachment::new("a1.png", "failure.png", "image/png")],
         delivered: Delivered::Steer,
     };
     let mut edit = tool_of(ToolFamily::Edit, "Edit src/main.rs");

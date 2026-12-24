@@ -53,5 +53,13 @@ tokio-stream = "0.1"
 # The pool's generated client on a host's channel.
 tonic = { version = "0.14", default-features = false, features = ["codegen", "transport", "channel"] }
 
+[dev-dependencies]
+# A host's front door of the tests' own, which serves the pool's exchange and the health service
+# over TLS, behind a network that loses its connections.
+hyper-util = { version = "0.1", features = ["tokio", "server-auto", "service"] }
+tokio = { version = "1", features = ["io-util", "net"] }
+tonic = { version = "0.14", default-features = false, features = ["router", "server"] }
+tonic-health = "0.14"
+
 [lints]
 workspace = true

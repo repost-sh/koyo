@@ -8,76 +8,21 @@
 //! once, the fingers let go included. The top rail's pieces of the space move with it
 //! ([`Shell::carry`], `docs/layout.md`).
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use gpui_kit::{
-    Context, ScrollDelta, ScrollEvent, SpringConfig, SpringState, Styled, TouchPhase, Window, px,
-};
+use gpui_kit::{Context, ScrollEvent, Styled, Window, px};
 
+use crate::glide::{Followed, Glide};
 use crate::place::Key;
 use crate::settings;
 use crate::shell::Shell;
 
-/// The spring the space settles on: firm, and a little under critical damping, so it slows to
-/// rest without bouncing back past it more than a hair.
-const SPRING: SpringConfig = SpringConfig::new(220., 27., 1.);
-/// How near rest, in points, the space is taken to be at rest.
-const REST: f32 = 0.5;
-/// The longest a frame's step is taken to be, so a stall doesn't throw the space.
-const LONGEST_FRAME: f32 = 0.05;
-/// How far ahead of where the fingers let go a space is judged, at the speed they had: a flick
-/// that travelled little still goes on.
-const PROJECTION: f32 = 0.15;
-/// The share of the sidebar's width a space must be judged past to go on to the next.
-const SWITCH: f32 = 0.3;
 /// How much of its strength a space loses pulled half the sidebar's width away.
 const FADE: f32 = 0.85;
-/// How fast a space may be thrown, in points a second, so a wild flick stays smooth.
-const MOST_SPEED: f32 = 5000.;
-/// Fingers held still this long before lifting throw nothing.
-const HELD_STILL: Duration = Duration::from_millis(60);
-/// How far the fingers move before the gesture is judged a swipe or a scroll.
-const DECIDE: f32 = 2.;
 /// How fast the keys throw the space toward a side with no space, or no project, past it, in
 /// points a second: the spring takes it out a dozen points or so and back, as a rubber band
 /// gives.
 const NUDGE: f32 = 500.;
-
-/// `travel` past the first or last space, as far as a rubber band lets it go: less and less the
-/// further it's pulled, never more than `width` gives.
-fn rubber(travel: f32, width: f32) -> f32 {
-    let pulled = travel.abs() / width;
-    travel.signum() * width * (1. - 1. / (pulled * 0.55 + 1.))
-}
-
-/// Where a space let go at `offset`, moving at `velocity`, goes: a space on (1), back (-1), or
-/// nowhere (0), as far as there's one `back` or `forward`.
-fn decide(offset: f32, velocity: f32, width: f32, back: bool, forward: bool) -> isize {
-    let judged = offset + velocity * PROJECTION;
-    if judged <= -width * SWITCH && forward {
-        1
-    } else if judged >= width * SWITCH && back {
-        -1
-    } else {
-        0
-    }
-}
-
-/// Which way the fingers are judged to go.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Way {
-    Across,
-    /// Up or down: a scroll of the list, no swipe.
-    Along,
-}
-
-/// Fingers on the trackpad over the sidebar.
-struct Fingers {
-    travel: f32,
-    way: Option<Way>,
-    /// When they last moved.
-    at: Instant,
-}
 
 /// The spring settling the space, once the fingers lift or a mark's clicked.
 struct Settling {
@@ -94,18 +39,14 @@ struct Settling {
 /// Where the space is, from where it rests, and what moves it.
 #[derive(Default)]
 pub struct Swipe {
-    /// In points: right of where it rests is more.
-    pub offset: f32,
-    /// In points a second.
-    velocity: f32,
-    fingers: Option<Fingers>,
+    pub glide: Glide,
     settling: Option<Settling>,
 }
 
 impl Swipe {
     /// How strongly the space shows, as far as it's pulled from where it rests out of `width`.
     fn opacity(&self, width: f32) -> f32 {
-        1. - (self.offset.abs() / (width / 2.)).min(1.) * FADE
+        1. - (self.glide.offset.abs() / (width / 2.)).min(1.) * FADE
     }
 }
 
@@ -126,91 +67,23 @@ impl Shell {
         let width = self.sidebar_width(cx);
         piece
             .relative()
-            .left(px(self.swipe.offset))
+            .left(px(self.swipe.glide.offset))
             .opacity(self.swipe.opacity(width))
     }
 
     /// What two fingers do over the sidebar.
     pub(crate) fn swipe(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let ScrollDelta::Pixels(delta) = event.delta else {
-            return;
-        };
-        let (dx, dy) = (delta.x.as_f32(), delta.y.as_f32());
-        let now = Instant::now();
-        match event.touch_phase {
-            TouchPhase::Started => {
-                self.swipe.settling = None;
-                self.swipe.velocity = 0.;
-                self.swipe.fingers = Some(Fingers {
-                    travel: self.swipe.offset,
-                    way: None,
-                    at: now,
-                });
-            }
-            TouchPhase::Moved => self.drag(dx, dy, now, cx),
-            TouchPhase::Cancelled => {
-                if self.swipe.fingers.take().is_some() {
-                    self.settle(None, cx);
-                }
-            }
-            TouchPhase::Ended => {
-                let Some(fingers) = self.swipe.fingers.take() else {
-                    return;
-                };
-                if fingers.way != Some(Way::Across) {
-                    return;
-                }
-                if now.duration_since(fingers.at) > HELD_STILL {
-                    self.swipe.velocity = 0.;
-                }
-                let (back, forward) = neighbours(cx);
-                let (offset, velocity) = (self.swipe.offset, self.swipe.velocity);
-                match decide(offset, velocity, self.sidebar_width(cx), back, forward) {
-                    0 => self.settle(None, cx),
-                    step => {
-                        let to = settings::get(cx).space.saturating_add_signed(step);
-                        self.settle(Some(to), cx);
-                    }
-                }
-            }
-        }
-    }
-
-    /// The fingers moved `dx` across and `dy` along at `now`: the space follows across, and a
-    /// gesture that starts along is a scroll, left alone. Momentum after the fingers lift moves
-    /// nothing, as there are no fingers then.
-    fn drag(&mut self, dx: f32, dy: f32, now: Instant, cx: &mut Context<Self>) {
-        let Some(fingers) = self.swipe.fingers.as_mut() else {
-            return;
-        };
-        if fingers.way.is_none() {
-            if dx.abs() + dy.abs() < DECIDE {
-                return;
-            }
-            fingers.way = Some(if dy.abs() > dx.abs() {
-                Way::Along
-            } else {
-                Way::Across
-            });
-        }
-        if fingers.way == Some(Way::Along) {
-            return;
-        }
-        let dt = now.duration_since(fingers.at).as_secs_f32().max(0.001);
-        fingers.travel += dx;
-        fingers.at = now;
-        let moving = (dx / dt).clamp(-MOST_SPEED, MOST_SPEED);
-        self.swipe.velocity = 0.6 * moving + 0.4 * self.swipe.velocity;
-        let travel = fingers.travel;
         let width = self.sidebar_width(cx);
-        let (back, forward) = neighbours(cx);
-        let blocked = (travel > 0. && !back) || (travel < 0. && !forward);
-        self.swipe.offset = if blocked {
-            rubber(travel, width)
-        } else {
-            travel.clamp(-width, width)
-        };
-        cx.notify();
+        match self.swipe.glide.follow(event, width, neighbours(cx)) {
+            Followed::Nothing => {}
+            Followed::Began => self.swipe.settling = None,
+            Followed::Moved => cx.notify(),
+            Followed::LetGo(0) => self.settle(None, cx),
+            Followed::LetGo(step) => {
+                let to = settings::get(cx).space.saturating_add_signed(step);
+                self.settle(Some(to), cx);
+            }
+        }
     }
 
     /// Moves to the space at `index` as a swipe would, the space carrying on out and it coming in
@@ -307,7 +180,7 @@ impl Shell {
     /// The space gives a little toward the side a `step` goes, where there's nothing to show,
     /// and settles back, as a swipe's rubber band does; with reduced motion, it stays still.
     pub(super) fn nudge(&mut self, step: isize, cx: &mut Context<Self>) {
-        self.swipe.velocity = -(step as f32) * NUDGE;
+        self.swipe.glide.throw(-(step as f32) * NUDGE);
         self.settle(None, cx);
     }
 
@@ -316,7 +189,8 @@ impl Shell {
     /// With reduced motion it's at rest at once, the space at `goal` shown.
     fn settle(&mut self, goal: Option<usize>, cx: &mut Context<Self>) {
         if cx.reduce_motion() {
-            (self.swipe.offset, self.swipe.velocity, self.swipe.settling) = (0., 0., None);
+            self.swipe.glide.rest();
+            self.swipe.settling = None;
             if let Some(goal) = goal {
                 self.shared
                     .update(cx, |shared, cx| shared.show_space(goal, cx));
@@ -340,7 +214,7 @@ impl Shell {
             return;
         };
         let now = cx.background_executor().now();
-        let dt = (now.duration_since(settling.at).as_secs_f32()).min(LONGEST_FRAME);
+        let since = now.duration_since(settling.at);
         settling.at = now;
         let goal = settling.goal;
         let width = self.sidebar_width(cx);
@@ -351,15 +225,10 @@ impl Shell {
             .filter(|&goal| goal != shown);
         let way = goal.map_or(0., |goal| if goal > shown { 1. } else { -1. });
         let swipe = &mut self.swipe;
-        let at = SpringState {
-            position: swipe.offset,
-            velocity: swipe.velocity,
-        };
-        let moved = SPRING.step(at, -way * width, dt);
-        (swipe.offset, swipe.velocity) = (moved.position, moved.velocity);
+        swipe.glide.spring(-way * width, since);
         if let Some(goal) = goal {
-            if swipe.offset * -way >= width / 2. {
-                swipe.offset += way * width;
+            if swipe.glide.offset * -way >= width / 2. {
+                swipe.glide.offset += way * width;
                 let project = swipe.settling.take().and_then(|settling| settling.project);
                 swipe.settling = Some(Settling {
                     goal: None,
@@ -375,33 +244,11 @@ impl Shell {
                         .update(cx, |shared, cx| shared.select_project(index, cx));
                 }
             }
-        } else if SPRING.is_settled(moved, 0., REST) {
-            (swipe.offset, swipe.velocity, swipe.settling) = (0., 0., None);
+        } else if swipe.glide.is_at_rest() {
+            swipe.glide.rest();
+            swipe.settling = None;
             return;
         }
         window.request_animation_frame();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_pull_past_the_last_space_gives_less_and_less() {
-        let width = 260.;
-        assert!(rubber(100., width) < 100.);
-        assert!(rubber(-100., width) > -100.);
-        assert!(rubber(1000., width) < width);
-        assert!(rubber(200., width) - rubber(100., width) < rubber(100., width));
-    }
-
-    #[test]
-    fn a_flick_goes_on_and_a_slow_short_pull_goes_back() {
-        let width = 260.;
-        assert_eq!(decide(-40., 0., width, true, true), 0);
-        assert_eq!(decide(-40., -900., width, true, true), 1);
-        assert_eq!(decide(120., 0., width, true, true), -1);
-        assert_eq!(decide(-200., -900., width, true, false), 0);
     }
 }

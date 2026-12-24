@@ -34,6 +34,7 @@ pub(super) fn tool(family: ToolFamily, label: &str, patch: Option<Vec<Hunk>>) ->
         patch,
         files: Vec::new(),
         server: None,
+        images: Vec::new(),
     })
 }
 
@@ -79,6 +80,7 @@ pub(super) fn settled_with(id: &str, more: Vec<(&str, ItemBody)>) -> ThreadSnaps
         last,
         ItemBody::AssistantText(Text {
             text: "Because".into(),
+            images: Vec::new(),
         }),
     ));
     ThreadSnapshot {

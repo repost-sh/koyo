@@ -356,11 +356,13 @@ pub(crate) fn slim_item(item: &Item, keep_output: bool, keep_patch: bool) -> Ite
             },
             files: tool.files.clone(),
             server: tool.server.clone(),
+            images: tool.images.clone(),
         }),
         ItemBody::Reasoning(text) if !keep_output && !item.status.is_open() => {
             let _ = text;
             ItemBody::Reasoning(Text {
                 text: String::new(),
+                images: Vec::new(),
             })
         }
         other => other.clone(),

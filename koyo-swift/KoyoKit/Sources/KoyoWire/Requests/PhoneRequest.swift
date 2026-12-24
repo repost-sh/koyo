@@ -4,6 +4,8 @@ import Foundation
 package enum PhoneRequest: Encodable, Hashable, Sendable {
     case join(code: String)
     case remove(device: DeviceKey)
+    /// Reaches every host again at once: the app is back in front, or the phone's network changed.
+    case reconnect
     /// Follows what the home is made of on `host`, each part asked for again now: its projects
     /// and their worktrees, its chats, its terminals, and of a Mac its spaces.
     case home(host: DeviceKey)
@@ -32,6 +34,16 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// Sends a message: a turn of its own, or, while one is on, waiting in the chat's queue after
     /// it, to go as its turn comes.
     case send(host: DeviceKey, thread: String, text: String, files: [FileToSend])
+    /// Every picture of `thread` on `host`, however far back, in its timeline's order.
+    case threadPictures(host: DeviceKey, thread: String)
+    /// Reads the file a chat on `host` names as `file`, what a message attached or a picture a tool
+    /// gave back, as `rendition`, into the folder at `folder`, once: answered with where it is, at
+    /// once when it's there already.
+    case readFile(host: DeviceKey, file: String, rendition: Rendition, folder: String)
+    /// Reads the pictures a chat on `host` names as `files`, each at a tile's size, into the folder
+    /// at `folder`, once: answered with where each is, those not there yet asked of the host in one
+    /// go.
+    case readThumbnails(host: DeviceKey, files: [String], folder: String)
     /// Stops the turn working now, which holds what the chat's queue has for a person.
     case stop(host: DeviceKey, thread: String)
     /// Does `act` to a chat's queue, the messages that wait for a turn of their own: one sent
@@ -109,6 +121,12 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// Claude account for every device of the pool.
     case pickAccount(host: DeviceKey, pick: AccountPick)
 
+    /// How much of a picture is read: the file as its host keeps it, or a light copy the host makes
+    /// of it, at a phone's screen's size (`koyo_chat_api::kept::Rendition`).
+    package enum Rendition: String, Encodable, Hashable, Sendable {
+        case whole, screen
+    }
+
     /// The answer to `requestId`, what the agent working in `threadId` asks (`RespondParams`).
     package struct Respond: Encodable, Hashable, Sendable {
         let threadId: String
@@ -123,7 +141,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case join, remove, home, send, stop, queue, respond, terminal
+        case join, remove, reconnect, home, send, stop, queue, respond, terminal
         case homeHost = "home_host"
         case createThread = "create_thread"
         case openThread = "open_thread"
@@ -133,6 +151,9 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case updateThread = "update_thread"
         case leaveThread = "leave_thread"
         case readThread = "read_thread"
+        case readFile = "read_file"
+        case readThumbnails = "read_thumbnails"
+        case threadPictures = "thread_pictures"
         case closeThread = "close_thread"
         case chatVerbosity = "chat_verbosity"
         case openTerminal = "open_terminal"

@@ -23,6 +23,7 @@ const OPEN: readonly (readonly [string, ItemBody])[] = [
       patch: null,
       files: [],
       server: null,
+      images: [],
     },
   }],
   ["compaction", { kind: "compaction", payload: { trigger: "auto", before: null, after: null } }],

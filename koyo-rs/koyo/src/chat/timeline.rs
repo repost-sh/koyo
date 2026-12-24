@@ -6,7 +6,6 @@
 mod derive;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -18,7 +17,8 @@ use gpui_kit::{
 use koyo_agent::details::patch_of;
 use koyo_agent::ids::{ItemId, RunId, ThreadId};
 use koyo_agent::methods::{Catalog, ProviderCapabilities, ProviderStatus};
-use koyo_agent::model::{Hunk, ItemBody, ItemStatus};
+use koyo_agent::model::{Attachment, Hunk, ItemBody, ItemStatus};
+use koyo_agent::pictures;
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::{Row, RowId, WorkFold, changed, rows};
 use koyo_agent::verbosity::{Verbosity, stands_alone};
@@ -29,9 +29,11 @@ use super::Chats;
 use super::catalog::capabilities_in;
 use super::host_files::HostFiles;
 use super::output::{PatchColours, patch_colours};
+use super::pictures::Holding;
 use super::queued::QueuedEdit;
 use super::rows::Drawing;
 use super::thread::ChatThread;
+use super::thumbnails::Thumbnails;
 use super::view::ChatViewEvent;
 use crate::beat;
 use crate::settings::{self, ChatWidth};
@@ -53,6 +55,7 @@ pub(super) struct Timeline {
     /// Where the files the messages attach are read from: the chats' host's, which is theirs
     /// for as long as they are.
     files: Option<HostFiles>,
+    thumbnails: Entity<Thumbnails>,
     pub(super) thread: Entity<ChatThread>,
     /// What the models are called.
     catalog: Entity<Catalog>,
@@ -65,6 +68,8 @@ pub(super) struct Timeline {
     pub(super) rows: Rc<Vec<Row>>,
     /// The rows of the prompts that head the chat's sections, in order (`docs/chat.md` 5.3).
     pub(super) prompts: Rc<Vec<usize>>,
+    /// The pictures each run's tools gave back, which its fold shows.
+    pictures: Rc<HashMap<RunId, Vec<Attachment>>>,
     /// The row of the prompt floating over the list, which isn't drawn in its place meanwhile.
     pub(super) floating: Option<usize>,
     /// How much of the work shows, as a person chose.
@@ -98,6 +103,8 @@ pub(super) struct Timeline {
     inset: Pixels,
     /// The queued message being changed where it shows.
     pub(super) queued_edit: Option<QueuedEdit>,
+    /// A picture held down.
+    pub(super) holding: Holding,
     _following: Subscription,
     _providers: Subscription,
     _choosing: Subscription,
@@ -116,8 +123,8 @@ pub(super) struct OpenSubagent(pub(super) ThreadId);
 /// A person went for the message that started a run in the timeline, to say it again.
 pub(super) struct GoBackTo(pub(super) RunId);
 
-/// A person clicked the picture at this path, which a message attached.
-pub(super) struct OpenPicture(pub(super) PathBuf);
+/// A person clicked a picture of the chat, the host's file of this name.
+pub(super) struct OpenPicture(pub(super) String);
 
 impl Timeline {
     pub(super) fn new(
@@ -147,6 +154,7 @@ impl Timeline {
         let mut timeline = Timeline {
             providers,
             files,
+            thumbnails: Thumbnails::new(&chats, cx),
             thread,
             catalog,
             capabilities: ProviderCapabilities::all(),
@@ -157,6 +165,7 @@ impl Timeline {
             layout: layout(cx),
             rows: Rc::default(),
             prompts: Rc::default(),
+            pictures: Rc::default(),
             floating: None,
             open: Rc::default(),
             colours: Rc::default(),
@@ -170,6 +179,7 @@ impl Timeline {
             copied: None,
             inset,
             queued_edit: None,
+            holding: Holding::default(),
             _following: following,
             _providers: observing_providers,
             _choosing: choosing,
@@ -224,6 +234,7 @@ impl Timeline {
         let new = replica.map_or_else(Vec::new, |replica| rows(replica, fold, alone));
         let uncoloured = replica.map_or_else(Vec::new, |replica| self.uncoloured(replica));
         let prompts = replica.map_or_else(Vec::new, |replica| prompts(replica, &new));
+        let pictures = replica.map_or_else(HashMap::new, pictures::of_work);
         let running = replica.and_then(|replica| running_item(replica, &new));
         self.subagent_running = replica.is_some_and(|replica| {
             (replica.items.iter()).any(|item| {
@@ -247,6 +258,7 @@ impl Timeline {
         }
         self.rows = Rc::new(new);
         self.prompts = Rc::new(prompts);
+        self.pictures = Rc::new(pictures);
         self.colour(uncoloured, cx);
         self.follow_queued_edit(cx);
         self.capabilities = self
@@ -453,6 +465,7 @@ impl Timeline {
             timeline: cx.weak_entity(),
             rows: Rc::clone(&self.rows),
             prompts: Rc::clone(&self.prompts),
+            pictures: Rc::clone(&self.pictures),
             floating: self.floating,
             open: Rc::clone(&self.open),
             verbosity: self.verbosity,
@@ -466,6 +479,7 @@ impl Timeline {
                 .map(|edit| (edit.run.clone(), edit.text.clone())),
             composer: self.composer.clone(),
             files: self.files.clone(),
+            thumbnails: self.thumbnails.clone(),
             can_go_back: self.capabilities.rewind
                 && self.thread.read(cx).replica().is_some_and(can_go_back),
             inset: self.inset,

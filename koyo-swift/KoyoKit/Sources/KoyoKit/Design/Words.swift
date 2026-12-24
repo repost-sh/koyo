@@ -1,4 +1,5 @@
 import Foundation
+import KoyoPhone
 import KoyoWire
 
 /// What the phone's screens say (`docs/remote.md` 10.3, 10.1, 10.5), and what an error or a
@@ -23,9 +24,11 @@ enum Words {
     static let devices = "Your devices"
     static let offline = "Offline"
     static let reconnecting = "Reconnecting"
-    /// What the home's pill says aloud while this phone calls `hosts` again: their names.
+    /// What the pill says aloud while this phone calls `hosts` again: their names, if the pool
+    /// lists them.
     static func reconnecting(to hosts: [Device]) -> String {
-        "Reconnecting to \(hosts.map(\.name).formatted(.list(type: .and)))"
+        guard !hosts.isEmpty else { return reconnecting }
+        return "Reconnecting to \(hosts.map(\.name).formatted(.list(type: .and)))"
     }
     static let connected = "Connected"
     static let thisPhone = "This iPhone"
@@ -297,6 +300,17 @@ enum Words {
         "\(host) was set up again. Scan its code to add it."
     }
 
+    /// What's said while the hosts a screen is of are out of reach: that the network's to blame,
+    /// or, off Tailscale, that, and then which can't be reached for it.
+    static func unreached(_ unreached: Unreached) -> (why: String, follows: String) {
+        let one = unreached.hosts.count == 1 ? unreached.hosts.first?.name : nil
+        let hosts = "Can't reach \(one ?? "your computers")"
+        let why =
+            unreached.withoutTailscale
+            ? "Not connected to Tailscale" : "Network connection problem"
+        return (why, hosts)
+    }
+
     /// What's said of `host` when it isn't reached as the member this phone knows: that it was
     /// set up again, when a call found another key at its address, else that it can't be
     /// reached.
@@ -335,7 +349,7 @@ enum Words {
     }
 
     /// How a host out of reach stands beside its name: offline, or set up again; nothing while
-    /// it's connected or being called again, which the home's pill says (`ReconnectingPill`).
+    /// it's connected or being called again, which the pill says (`ConnectionPill`).
     static func outOfReach(_ host: Device) -> String? {
         switch host.state {
         case .offline, .setUpAgain: state(of: host)
@@ -364,15 +378,11 @@ enum Words {
         }
     }
 
-    /// What the line over a session says of `host` while it isn't connected, and whether the
-    /// phone is calling it again, which a spinner beside the words says; nil while it's
-    /// connected. Out of reach once a call failed, or set up again; or being called again.
-    static func hostLine(_ host: Device) -> (words: String, calling: Bool)? {
-        switch host.state {
-        case .connected, .thisDevice, .notAHost: nil
-        case .offline, .setUpAgain: (unreached(host), false)
-        case .reconnecting: (reconnecting, true)
-        }
+    /// What the line over a session says of `host` once it was set up again, for the person to join
+    /// it anew; nil otherwise. One out of reach or called again is said by the pill
+    /// (`ConnectionPill`).
+    static func hostLine(_ host: Device) -> String? {
+        host.state == .setUpAgain ? wasSetUpAgain(host.name) : nil
     }
 
     /// What a host's part of a screen says when asking it something failed: that it can't be

@@ -1,6 +1,7 @@
 //! A message's files on the host (`docs/remote.md` 6.4): the client sends each one up in
 //! pieces as the message is sent (`WriteAttachment`), and reads one back the same way
-//! (`ReadAttachment`), so it needs no way into the host's folder.
+//! (`ReadAttachment`), so it needs no way into the host's folder. Pictures at a tile's size are read
+//! many at a time (`ReadThumbnails`).
 
 use std::io::{Read, Write};
 
@@ -10,10 +11,14 @@ use tokio_stream::wrappers::ReceiverStream;
 
 use super::{Client, ClientError, REQUEST_TIMEOUT};
 use crate::ATTACHMENT_PIECE_BYTES;
+use crate::kept::Rendition;
 use crate::model::Attachment;
 
 /// How many pieces may wait to go up while the host takes the ones before.
 const PIECES_WAITING: usize = 2;
+
+/// Takes a picture at a tile's size as it comes: its name and its bytes.
+pub type EachThumbnail<'a> = dyn FnMut(&str, &[u8]) -> Result<(), ClientError> + 'a;
 
 impl Client {
     /// Sends what `bytes` reads to the host as a file called `name`, of type `mime`, and gives
@@ -57,13 +62,20 @@ impl Client {
         Ok(Attachment::from(attachment))
     }
 
-    /// Writes the attachment `file` into `into` as the host reads it back, piece by piece.
-    pub fn download(&self, file: &str, into: &mut dyn Write) -> Result<(), ClientError> {
+    /// Writes the attachment `file`, as `rendition`, into `into` as the host reads it back, piece
+    /// by piece.
+    pub fn download(
+        &self,
+        file: &str,
+        rendition: Rendition,
+        into: &mut dyn Write,
+    ) -> Result<(), ClientError> {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
         let mut rpcs = self.rpcs.clone();
         let request = self.request(
             pb::ReadAttachmentRequest {
                 file: file.to_owned(),
+                rendition: rendition.number(),
             },
             None,
         );
@@ -78,6 +90,34 @@ impl Client {
             .map_err(|status| ClientError::of(&status, &self.release))?
         {
             into.write_all(&piece.data)?;
+        }
+        Ok(())
+    }
+
+    /// Hands `each` the host's pictures `files` at a tile's size, one after the other as they come,
+    /// by their names; those the host has no such copy of are left out.
+    pub fn download_thumbnails(
+        &self,
+        files: &[String],
+        each: &mut EachThumbnail<'_>,
+    ) -> Result<(), ClientError> {
+        let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
+        let mut rpcs = self.rpcs.clone();
+        let asked = pb::ReadThumbnailsRequest {
+            files: files.to_vec(),
+        };
+        let request = self.request(asked, None);
+        let opened = runtime.block_on(super::within(async move {
+            rpcs.chat.read_thumbnails(request).await
+        }))?;
+        let mut stream = opened
+            .map_err(|status| ClientError::of(&status, &self.release))?
+            .into_inner();
+        while let Some(picture) = runtime
+            .block_on(stream.message())
+            .map_err(|status| ClientError::of(&status, &self.release))?
+        {
+            each(&picture.file, &picture.data)?;
         }
         Ok(())
     }

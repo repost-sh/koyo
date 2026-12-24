@@ -13,11 +13,11 @@ use gpui_kit::{
 };
 use koyo_browser_ipc::{Permission, SiteSetting};
 
-use super::share;
 use crate::browser::extensions::{self, Shown};
 use crate::browser::view::BrowserView;
 use crate::cut::Cut;
 use crate::menu::{self, MenuBody};
+use crate::native::share::{Shared, Side, share};
 use crate::shell::icon;
 use crate::theme::{self, Palette};
 
@@ -150,7 +150,10 @@ impl SitePanel {
         };
         let at = self.at.drawn();
         let _ = self.parent.update(cx, |_, window, cx| match act {
-            Act::Share => share(&page.read(cx).address(), at, window, cx),
+            Act::Share => {
+                let address = page.read(cx).address();
+                share(Shared::Address(address), at, Side::Below, window, cx);
+            }
             Act::Picture => page.update(cx, BrowserView::copy_picture),
             Act::Print => page.update(cx, BrowserView::print),
             Act::Pdf => page.update(cx, BrowserView::save_as_pdf),

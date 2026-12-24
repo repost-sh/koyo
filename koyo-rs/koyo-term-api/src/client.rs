@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use koyo_frame::{Behind, Side};
-use koyo_rpc::channel::Pipe;
 use koyo_proto::term::v1 as pb;
 use koyo_proto::term::v1::terminal_service_client::TerminalServiceClient;
+use koyo_rpc::channel::{Ended, Pipe};
 use tonic::metadata::{AsciiMetadataValue, MetadataValue};
 use tonic::service::Interceptor;
 use tonic::service::interceptor::InterceptedService;
@@ -151,6 +151,8 @@ pub struct Connection {
     /// The release of Koyo this side came with, which a daemon behind needs.
     release: String,
     closed: Arc<AtomicBool>,
+    /// The end of the connection the session is on.
+    ended: Ended,
     watching: tokio::task::AbortHandle,
 }
 
@@ -166,10 +168,10 @@ impl Connection {
         let pipe = pipe.into();
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
         let (connection, events) = runtime.block_on(async move {
-            let (channel, _ended) = koyo_rpc::channel::on(pipe)
+            let (channel, ended) = koyo_rpc::channel::on(pipe)
                 .await
                 .map_err(|error| ClientError::Offline(std::io::Error::other(error)))?;
-            Connection::opening(channel, hello).await
+            Connection::opening(channel, ended, hello).await
         })?;
         Ok((Arc::new(connection), events))
     }
@@ -177,18 +179,20 @@ impl Connection {
     /// Opens a session as `hello` says on `channel`, a connection to the daemon that other
     /// clients may share, as a phone's connection to a host's gateway carries every client of
     /// that host: the session, and every event it hears. The session lasts until it's closed,
-    /// here or by the daemon, or the channel's connection ends.
+    /// here or by the daemon, or the channel's connection ends, as `ended` says.
     pub fn on_channel(
         channel: Channel,
+        ended: Ended,
         hello: &Hello,
     ) -> Result<(Arc<Connection>, Receiver<Event>), ClientError> {
         let runtime = koyo_rpc::runtime().map_err(ClientError::Offline)?;
-        let (connection, events) = runtime.block_on(Connection::opening(channel, hello))?;
+        let (connection, events) = runtime.block_on(Connection::opening(channel, ended, hello))?;
         Ok((Arc::new(connection), events))
     }
 
     async fn opening(
         channel: Channel,
+        ended: Ended,
         hello: &Hello,
     ) -> Result<(Connection, Receiver<Event>), ClientError> {
         let release = hello.release.clone();
@@ -224,6 +228,7 @@ impl Connection {
             welcome,
             release,
             closed,
+            ended,
             watching,
         };
         Ok((connection, heard))
@@ -240,9 +245,9 @@ impl Connection {
         self.watching.abort();
     }
 
-    /// Whether the session ended, here or by the daemon.
+    /// Whether the session ended, here or by the daemon, or with its connection.
     pub fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        self.closed.load(Ordering::Acquire) || self.ended.is_ended()
     }
 
     /// Runs one call of the session with `message`, which the daemon must answer within

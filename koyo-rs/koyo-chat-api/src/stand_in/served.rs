@@ -2,6 +2,7 @@
 //! as the test says, by its name in the schema; the session and the follows are the stand-in's
 //! own.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
@@ -163,6 +164,7 @@ ChatService {
     type FollowThreadsStream = Messages<pb::FollowThreadsResponse>;
     type OpenThreadStream = Messages<pb::OpenThreadResponse>;
     type ReadAttachmentStream = Messages<pb::ReadAttachmentResponse>;
+    type ReadThumbnailsStream = Messages<pb::ReadThumbnailsResponse>;
 
     async fn open_session(
         &self,
@@ -309,17 +311,45 @@ ChatService {
         Err(Status::invalid_argument("the file ended before its last piece"))
     }
 
+    async fn list_thread_pictures(
+        &self,
+        request: Request<pb::ListThreadPicturesRequest>,
+    ) -> Result<Response<pb::ListThreadPicturesResponse>, Status> {
+        let asked = json!({ "threadId": request.into_inner().thread_id });
+        let pictures: Vec<Attachment> =
+            self.answer_or("ListThreadPictures", &asked, Vec::new()).await?;
+        Ok(Response::new(pb::ListThreadPicturesResponse {
+            pictures: pictures.into_iter().map(Into::into).collect(),
+        }))
+    }
+
     async fn read_attachment(
         &self,
         request: Request<pb::ReadAttachmentRequest>,
     ) -> Result<Response<Self::ReadAttachmentStream>, Status> {
-        let file = request.into_inner().file;
-        let read: Read = self.answer("ReadAttachment", &json!({ "file": file })).await?;
+        let pb::ReadAttachmentRequest { file, rendition } = request.into_inner();
+        let asked = json!({ "file": file, "rendition": rendition });
+        let read: Read = self.answer("ReadAttachment", &asked).await?;
         let bytes = (STANDARD.decode(read.data)).map_err(|error| Status::internal(error.to_string()))?;
         let pieces: Vec<_> = (bytes.chunks(ATTACHMENT_PIECE_BYTES))
             .map(|piece| Ok(pb::ReadAttachmentResponse { data: piece.to_vec().into() }))
             .collect();
         Ok(Response::new(Box::pin(stream::iter(pieces))))
+    }
+
+    async fn read_thumbnails(
+        &self,
+        request: Request<pb::ReadThumbnailsRequest>,
+    ) -> Result<Response<Self::ReadThumbnailsStream>, Status> {
+        let files = request.into_inner().files;
+        let read: HashMap<String, String> =
+            self.answer("ReadThumbnails", &json!({ "files": files })).await?;
+        let pictures = files.into_iter().filter_map(|file| {
+            let data = STANDARD.decode(read.get(&file)?).ok()?;
+            Some(Ok(pb::ReadThumbnailsResponse { file, data: data.into() }))
+        });
+        let pictures: Vec<_> = pictures.collect();
+        Ok(Response::new(Box::pin(tokio_stream::iter(pictures))))
     }
 
 }

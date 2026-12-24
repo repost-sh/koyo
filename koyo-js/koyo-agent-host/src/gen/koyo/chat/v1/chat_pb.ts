@@ -12,7 +12,7 @@ import type { Message, UnknownEnum } from "@bufbuild/protobuf";
  * Describes the file koyo/chat/v1/chat.proto.
  */
 export const file_koyo_chat_v1_chat: GenFile = /*@__PURE__*/
-  fileDesc("Chdrb3lvL2NoYXQvdjEvY2hhdC5wcm90bxIMa295by5jaGF0LnYxIk0KEk9wZW5TZXNzaW9uUmVxdWVzdBImCgRraW5kGAEgASgOMhgua295by5jaGF0LnYxLkNsaWVudEtpbmQSDwoHcmVsZWFzZRgCIAEoCSJHChNPcGVuU2Vzc2lvblJlc3BvbnNlEigKB3dlbGNvbWUYASABKAsyFS5rb3lvLmNoYXQudjEuV2VsY29tZUgAQgYKBGtpbmQiGgoHV2VsY29tZRIPCgdzZXNzaW9uGAEgASgJIhYKFEdldEhvc3RTdGF0dXNSZXF1ZXN0IlQKFUdldEhvc3RTdGF0dXNSZXNwb25zZRIPCgdyZWxlYXNlGAEgASgJEg8KB3ZlcnNpb24YAiABKA0SCwoDcGlkGAMgASgNEgwKBGJ1c3kYBCABKAgiXwoWR2V0QWN0aW5nV2luZG93UmVxdWVzdBIRCgljb250YWluZXIYASABKAkSEwoJdGhyZWFkX2lkGAIgASgJSAASFQoLY2xpX2NoYXRfaWQYAyABKAlIAEIGCgRjaGF0IikKF0dldEFjdGluZ1dpbmRvd1Jlc3BvbnNlEg4KBmRldmljZRgBIAEoDCIRCg9TaHV0ZG93blJlcXVlc3QiEgoQU2h1dGRvd25SZXNwb25zZSJHChVTZXRQcmVmZXJlbmNlc1JlcXVlc3QSLgoLcHJlZmVyZW5jZXMYASABKAsyGS5rb3lvLmNoYXQudjEuUHJlZmVyZW5jZXMiGAoWU2V0UHJlZmVyZW5jZXNSZXNwb25zZSLuAQoLUHJlZmVyZW5jZXMSKAoMZGVmYXVsdF9tb2RlGAEgASgOMhIua295by5jaGF0LnYxLk1vZGUSEgoKa295b190b29scxgCIAEoCBIQCghwcm9ncmVzcxgDIAEoCBIUCgxpbnN0cnVjdGlvbnMYBCABKAgSLwoDY2xpGAUgAygLMiIua295by5jaGF0LnYxLlByZWZlcmVuY2VzLkNsaUVudHJ5GkgKCENsaUVudHJ5EgsKA2tleRgBIAEoCRIrCgV2YWx1ZRgCIAEoCzIcLmtveW8uY2hhdC52MS5DbGlQcmVmZXJlbmNlczoCOAEidgoOQ2xpUHJlZmVyZW5jZXMSEgoFbW9kZWwYASABKAlIAIgBARIkCgZlZmZvcnQYAiABKA4yFC5rb3lvLmNoYXQudjEuRWZmb3J0EiAKBG1vZGUYAyABKA4yEi5rb3lvLmNoYXQudjEuTW9kZUIICgZfbW9kZWwiFgoUUmVsb2FkTWFjaGluZVJlcXVlc3QiFwoVUmVsb2FkTWFjaGluZVJlc3BvbnNlIicKFExpc3RQcm92aWRlcnNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgiSAoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEi8KCXByb3ZpZGVycxgBIAMoCzIcLmtveW8uY2hhdC52MS5Qcm92aWRlclN0YXR1cyJWChFHZXRDYXRhbG9nUmVxdWVzdBIVCghwcm92aWRlchgBIAEoCUgAiAEBEgsKA2N3ZBgCIAEoCRIQCghjb21tYW5kcxgDIAEoCEILCglfcHJvdmlkZXIiPAoSR2V0Q2F0YWxvZ1Jlc3BvbnNlEiYKB2NhdGFsb2cYASABKAsyFS5rb3lvLmNoYXQudjEuQ2F0YWxvZyKvAQoHQ2F0YWxvZxIjCgZtb2RlbHMYASADKAsyEy5rb3lvLmNoYXQudjEuTW9kZWwSJwoIY29tbWFuZHMYAiADKAsyFS5rb3lvLmNoYXQudjEuQ29tbWFuZBIoCgxkZWZhdWx0X21vZGUYAyABKA4yEi5rb3lvLmNoYXQudjEuTW9kZRIaCg1kZWZhdWx0X21vZGVsGAQgASgJSACIAQFCEAoOX2RlZmF1bHRfbW9kZWwijwEKBU1vZGVsEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFbGFiZWwYAyABKAkSEQoEcnVucxgEIAEoCUgAiAEBEiUKB2VmZm9ydHMYBSADKA4yFC5rb3lvLmNoYXQudjEuRWZmb3J0EgwKBGZhc3QYBiABKAgSDAoEYXV0bxgHIAEoCEIHCgVfcnVucyJaCgdDb21tYW5kEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSGgoNYXJndW1lbnRfaGludBgDIAEoCUgAiAEBQhAKDl9hcmd1bWVudF9oaW50IhYKFEZvbGxvd1RocmVhZHNSZXF1ZXN0InYKFUZvbGxvd1RocmVhZHNSZXNwb25zZRIoCgd0aHJlYWRzGAEgASgLMhUua295by5jaGF0LnYxLlRocmVhZHNIABIrCgVldmVudBgCIAEoCzIaLmtveW8uY2hhdC52MS5UaHJlYWRzRXZlbnRIAEIGCgRraW5kIngKB1RocmVhZHMSLgoJc3VtbWFyaWVzGAEgAygLMhsua295by5jaGF0LnYxLlRocmVhZFN1bW1hcnkSLwoJY2xpX2NoYXRzGAIgAygLMhwua295by5jaGF0LnYxLkNsaUNoYXRTdW1tYXJ5EgwKBGhlbGQYAyADKAki3wIKDFRocmVhZHNFdmVudBIuCgdzdW1tYXJ5GAEgASgLMhsua295by5jaGF0LnYxLlRocmVhZFN1bW1hcnlIABIRCgdyZW1vdmVkGAIgASgJSAASLwoLZm9sZGVyX2hlbGQYAyABKAsyGC5rb3lvLmNoYXQudjEuRm9sZGVySGVsZEgAEjsKEXByb3ZpZGVyc19jaGFuZ2VkGAQgASgLMh4ua295by5jaGF0LnYxLlByb3ZpZGVyc0NoYW5nZWRIABI1Cg5hY2NvdW50X2xpbWl0cxgFIAEoCzIbLmtveW8uY2hhdC52MS5BY2NvdW50TGltaXRzSAASMwoLY2xpX3N1bW1hcnkYBiABKAsyHC5rb3lvLmNoYXQudjEuQ2xpQ2hhdFN1bW1hcnlIABIqCgZub3RpY2UYByABKAsyGC5rb3lvLmNoYXQudjEuSG9zdE5vdGljZUgAQgYKBGtpbmQiJwoKRm9sZGVySGVsZBILCgNjd2QYASABKAkSDAoEaGVsZBgCIAEoCCISChBQcm92aWRlcnNDaGFuZ2VkIkcKCkhvc3ROb3RpY2USKAoFbGV2ZWwYASABKA4yGS5rb3lvLmNoYXQudjEuTm90aWNlTGV2ZWwSDwoHbWVzc2FnZRgCIAEoCSLyAQoTQ3JlYXRlVGhyZWFkUmVxdWVzdBILCgNjd2QYASABKAkSFQoIcHJvdmlkZXIYAiABKAlIAIgBARISCgVtb2RlbBgDIAEoCUgBiAEBEiQKBmVmZm9ydBgEIAEoDjIULmtveW8uY2hhdC52MS5FZmZvcnQSDAoEZmFzdBgFIAEoCBImCgpwZXJtaXNzaW9uGAYgASgOMhIua295by5jaGF0LnYxLk1vZGUSDAoEcGxhbhgHIAEoCBIiCgVicmllZhgIIAEoDjITLmtveW8uY2hhdC52MS5CcmllZkILCglfcHJvdmlkZXJCCAoGX21vZGVsIkoKFENyZWF0ZVRocmVhZFJlc3BvbnNlEiQKBnRocmVhZBgBIAEoCzIULmtveW8uY2hhdC52MS5UaHJlYWQSDAoEdG9sZBgCIAEoBCJMChFPcGVuVGhyZWFkUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSFgoJc2luY2Vfc2VxGAIgASgESACIAQFCDAoKX3NpbmNlX3NlcSLRAQoST3BlblRocmVhZFJlc3BvbnNlEjAKCHNuYXBzaG90GAEgASgLMhwua295by5jaGF0LnYxLlRocmVhZFNuYXBzaG90SAASLQoHY2hhbmdlZBgCIAEoCzIaLmtveW8uY2hhdC52MS5UaHJlYWRDaGFuZ2VIABImCgZiZXNpZGUYAyABKAsyFC5rb3lvLmNoYXQudjEuQmVzaWRlSAASKgoIYXBwZW5kZWQYBCABKAsyFi5rb3lvLmNoYXQudjEuQXBwZW5kZWRIAEIGCgRraW5kIn4KDlRocmVhZFNuYXBzaG90EiQKBnRocmVhZBgBIAEoCzIULmtveW8uY2hhdC52MS5UaHJlYWQSJAoGYmVzaWRlGAIgASgLMhQua295by5jaGF0LnYxLkJlc2lkZRIgCgRyb3dzGAMgASgLMhIua295by5jaGF0LnYxLlJvd3MiYwoMVGhyZWFkQ2hhbmdlEgsKA3NlcRgBIAEoBBIkCgZ0aHJlYWQYAiABKAsyFC5rb3lvLmNoYXQudjEuVGhyZWFkEiAKBHJvd3MYAyABKAsyEi5rb3lvLmNoYXQudjEuUm93cyIpCghBcHBlbmRlZBIPCgdpdGVtX2lkGAEgASgJEgwKBHRleHQYAiABKAkiWgoXR2V0VGhyZWFkSGlzdG9yeVJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEhMKBmJlZm9yZRgCIAEoCUgAiAEBEgwKBHJ1bnMYAyABKA1CCQoHX2JlZm9yZSI8ChhHZXRUaHJlYWRIaXN0b3J5UmVzcG9uc2USIAoEcm93cxgBIAEoCzISLmtveW8uY2hhdC52MS5Sb3dzIoICChNVcGRhdGVUaHJlYWRSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRISCgV0aXRsZRgCIAEoCUgAiAEBEigKBW1vZGVsGAMgASgLMhkua295by5jaGF0LnYxLk1vZGVsQ2hvaWNlEioKBmVmZm9ydBgEIAEoCzIaLmtveW8uY2hhdC52MS5FZmZvcnRDaG9pY2USEQoEZmFzdBgFIAEoCEgBiAEBEiwKCnBlcm1pc3Npb24YBiABKAsyGC5rb3lvLmNoYXQudjEuTW9kZUNob2ljZRIRCgRwbGFuGAcgASgISAKIAQFCCAoGX3RpdGxlQgcKBV9mYXN0QgcKBV9wbGFuIisKC01vZGVsQ2hvaWNlEhIKBW1vZGVsGAEgASgJSACIAQFCCAoGX21vZGVsIjQKDEVmZm9ydENob2ljZRIkCgZlZmZvcnQYASABKA4yFC5rb3lvLmNoYXQudjEuRWZmb3J0Ii4KCk1vZGVDaG9pY2USIAoEbW9kZRgBIAEoDjISLmtveW8uY2hhdC52MS5Nb2RlIjwKFFVwZGF0ZVRocmVhZFJlc3BvbnNlEiQKBnRocmVhZBgBIAEoCzIULmtveW8uY2hhdC52MS5UaHJlYWQiNgoTU2V0VGhyZWFkVGFiUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSDAoEb3BlbhgCIAEoCCIkChRTZXRUaHJlYWRUYWJSZXNwb25zZRIMCgR0b2xkGAEgASgEIioKFU1hcmtUaHJlYWRSZWFkUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkiGAoWTWFya1RocmVhZFJlYWRSZXNwb25zZSIoChNEZWxldGVUaHJlYWRSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCSIWChREZWxldGVUaHJlYWRSZXNwb25zZSI4ChNHZXRGaWxlc0JhY2tSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkiQwoUR2V0RmlsZXNCYWNrUmVzcG9uc2USKwoKZmlsZXNfYmFjaxgBIAEoCzIXLmtveW8uY2hhdC52MS5GaWxlc0JhY2siYwoJRmlsZXNCYWNrEg0KBWZpbGVzGAEgAygJEhIKCmluc2VydGlvbnMYAiABKAQSEQoJZGVsZXRpb25zGAMgASgEEhQKB2Jsb2NrZWQYBCABKAlIAIgBAUIKCghfYmxvY2tlZCJPChNSZXdpbmRUaHJlYWRSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSFQoNcmVzdG9yZV9maWxlcxgDIAEoCCI8ChRSZXdpbmRUaHJlYWRSZXNwb25zZRIkCgZwcm9tcHQYASABKAsyFC5rb3lvLmNoYXQudjEuUHJvbXB0InQKD1NlbmRUdXJuUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSJAoGcHJvbXB0GAIgASgLMhQua295by5jaGF0LnYxLlByb21wdBIoCghkZWxpdmVyeRgDIAEoDjIWLmtveW8uY2hhdC52MS5EZWxpdmVyeSJQChBTZW5kVHVyblJlc3BvbnNlEg4KBnJ1bl9pZBgBIAEoCRIsCglkZWxpdmVyZWQYAiABKA4yGS5rb3lvLmNoYXQudjEuRGVsaXZlcmVkQXMiMwoPU3RvcFR1cm5SZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRINCgVmb3JjZRgCIAEoCCISChBTdG9wVHVyblJlc3BvbnNlIikKFENvbXBhY3RUaHJlYWRSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCSInChVDb21wYWN0VGhyZWFkUmVzcG9uc2USDgoGcnVuX2lkGAEgASgJIjgKE1JlbW92ZVF1ZXVlZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCSIWChRSZW1vdmVRdWV1ZWRSZXNwb25zZSJzChFFZGl0UXVldWVkUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJEgwKBHRleHQYAyABKAkSLQoLYXR0YWNobWVudHMYBCADKAsyGC5rb3lvLmNoYXQudjEuQXR0YWNobWVudCIUChJFZGl0UXVldWVkUmVzcG9uc2UiOQoUU2VuZFF1ZXVlZE5vd1JlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCSJFChVTZW5kUXVldWVkTm93UmVzcG9uc2USLAoJZGVsaXZlcmVkGAEgASgOMhkua295by5jaGF0LnYxLkRlbGl2ZXJlZEFzIicKElJlc3VtZVF1ZXVlUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkiFQoTUmVzdW1lUXVldWVSZXNwb25zZSJqChdSZXNwb25kVG9SZXF1ZXN0UmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIoCghyZXNwb25zZRgDIAEoCzIWLmtveW8uY2hhdC52MS5SZXNwb25zZSIaChhSZXNwb25kVG9SZXF1ZXN0UmVzcG9uc2UiUAoWV3JpdGVBdHRhY2htZW50UmVxdWVzdBIMCgRkYXRhGAEgASgMEigKA2VuZBgCIAEoCzIbLmtveW8uY2hhdC52MS5BdHRhY2htZW50RW5kIisKDUF0dGFjaG1lbnRFbmQSDAoEbmFtZRgBIAEoCRIMCgRtaW1lGAIgASgJIkcKF1dyaXRlQXR0YWNobWVudFJlc3BvbnNlEiwKCmF0dGFjaG1lbnQYASABKAsyGC5rb3lvLmNoYXQudjEuQXR0YWNobWVudCIlChVSZWFkQXR0YWNobWVudFJlcXVlc3QSDAoEZmlsZRgBIAEoCSImChZSZWFkQXR0YWNobWVudFJlc3BvbnNlEgwKBGRhdGEYASABKAwqlwEKCkNsaWVudEtpbmQSGwoXQ0xJRU5UX0tJTkRfVU5TUEVDSUZJRUQQABITCg9DTElFTlRfS0lORF9BUFAQARIWChJDTElFTlRfS0lORF9NT0JJTEUQAhIUChBDTElFTlRfS0lORF9LT1lPEAMSEwoPQ0xJRU5UX0tJTkRfQ0xJEAQSFAoQQ0xJRU5UX0tJTkRfVEVTVBAFKksKCERlbGl2ZXJ5EhgKFERFTElWRVJZX1VOU1BFQ0lGSUVEEAASEQoNREVMSVZFUllfQVVUTxABEhIKDkRFTElWRVJZX1FVRVVFEAIqeAoLRGVsaXZlcmVkQXMSHAoYREVMSVZFUkVEX0FTX1VOU1BFQ0lGSUVEEAASGAoUREVMSVZFUkVEX0FTX1NUQVJURUQQARIXChNERUxJVkVSRURfQVNfUVVFVUVEEAISGAoUREVMSVZFUkVEX0FTX1NURUVSRUQQAzKtEwoLQ2hhdFNlcnZpY2USVAoLT3BlblNlc3Npb24SIC5rb3lvLmNoYXQudjEuT3BlblNlc3Npb25SZXF1ZXN0GiEua295by5jaGF0LnYxLk9wZW5TZXNzaW9uUmVzcG9uc2UwARJYCg1HZXRIb3N0U3RhdHVzEiIua295by5jaGF0LnYxLkdldEhvc3RTdGF0dXNSZXF1ZXN0GiMua295by5jaGF0LnYxLkdldEhvc3RTdGF0dXNSZXNwb25zZRJJCghTaHV0ZG93bhIdLmtveW8uY2hhdC52MS5TaHV0ZG93blJlcXVlc3QaHi5rb3lvLmNoYXQudjEuU2h1dGRvd25SZXNwb25zZRJbCg5TZXRQcmVmZXJlbmNlcxIjLmtveW8uY2hhdC52MS5TZXRQcmVmZXJlbmNlc1JlcXVlc3QaJC5rb3lvLmNoYXQudjEuU2V0UHJlZmVyZW5jZXNSZXNwb25zZRJeCg9HZXRBY3RpbmdXaW5kb3cSJC5rb3lvLmNoYXQudjEuR2V0QWN0aW5nV2luZG93UmVxdWVzdBolLmtveW8uY2hhdC52MS5HZXRBY3RpbmdXaW5kb3dSZXNwb25zZRJYCg1SZWxvYWRNYWNoaW5lEiIua295by5jaGF0LnYxLlJlbG9hZE1hY2hpbmVSZXF1ZXN0GiMua295by5jaGF0LnYxLlJlbG9hZE1hY2hpbmVSZXNwb25zZRJYCg1MaXN0UHJvdmlkZXJzEiIua295by5jaGF0LnYxLkxpc3RQcm92aWRlcnNSZXF1ZXN0GiMua295by5jaGF0LnYxLkxpc3RQcm92aWRlcnNSZXNwb25zZRJPCgpHZXRDYXRhbG9nEh8ua295by5jaGF0LnYxLkdldENhdGFsb2dSZXF1ZXN0GiAua295by5jaGF0LnYxLkdldENhdGFsb2dSZXNwb25zZRJaCg1Gb2xsb3dUaHJlYWRzEiIua295by5jaGF0LnYxLkZvbGxvd1RocmVhZHNSZXF1ZXN0GiMua295by5jaGF0LnYxLkZvbGxvd1RocmVhZHNSZXNwb25zZTABElUKDENyZWF0ZVRocmVhZBIhLmtveW8uY2hhdC52MS5DcmVhdGVUaHJlYWRSZXF1ZXN0GiIua295by5jaGF0LnYxLkNyZWF0ZVRocmVhZFJlc3BvbnNlElEKCk9wZW5UaHJlYWQSHy5rb3lvLmNoYXQudjEuT3BlblRocmVhZFJlcXVlc3QaIC5rb3lvLmNoYXQudjEuT3BlblRocmVhZFJlc3BvbnNlMAESYQoQR2V0VGhyZWFkSGlzdG9yeRIlLmtveW8uY2hhdC52MS5HZXRUaHJlYWRIaXN0b3J5UmVxdWVzdBomLmtveW8uY2hhdC52MS5HZXRUaHJlYWRIaXN0b3J5UmVzcG9uc2USVQoMVXBkYXRlVGhyZWFkEiEua295by5jaGF0LnYxLlVwZGF0ZVRocmVhZFJlcXVlc3QaIi5rb3lvLmNoYXQudjEuVXBkYXRlVGhyZWFkUmVzcG9uc2USVQoMU2V0VGhyZWFkVGFiEiEua295by5jaGF0LnYxLlNldFRocmVhZFRhYlJlcXVlc3QaIi5rb3lvLmNoYXQudjEuU2V0VGhyZWFkVGFiUmVzcG9uc2USWwoOTWFya1RocmVhZFJlYWQSIy5rb3lvLmNoYXQudjEuTWFya1RocmVhZFJlYWRSZXF1ZXN0GiQua295by5jaGF0LnYxLk1hcmtUaHJlYWRSZWFkUmVzcG9uc2USVQoMRGVsZXRlVGhyZWFkEiEua295by5jaGF0LnYxLkRlbGV0ZVRocmVhZFJlcXVlc3QaIi5rb3lvLmNoYXQudjEuRGVsZXRlVGhyZWFkUmVzcG9uc2USVQoMR2V0RmlsZXNCYWNrEiEua295by5jaGF0LnYxLkdldEZpbGVzQmFja1JlcXVlc3QaIi5rb3lvLmNoYXQudjEuR2V0RmlsZXNCYWNrUmVzcG9uc2USVQoMUmV3aW5kVGhyZWFkEiEua295by5jaGF0LnYxLlJld2luZFRocmVhZFJlcXVlc3QaIi5rb3lvLmNoYXQudjEuUmV3aW5kVGhyZWFkUmVzcG9uc2USSQoIU2VuZFR1cm4SHS5rb3lvLmNoYXQudjEuU2VuZFR1cm5SZXF1ZXN0Gh4ua295by5jaGF0LnYxLlNlbmRUdXJuUmVzcG9uc2USSQoIU3RvcFR1cm4SHS5rb3lvLmNoYXQudjEuU3RvcFR1cm5SZXF1ZXN0Gh4ua295by5jaGF0LnYxLlN0b3BUdXJuUmVzcG9uc2USWAoNQ29tcGFjdFRocmVhZBIiLmtveW8uY2hhdC52MS5Db21wYWN0VGhyZWFkUmVxdWVzdBojLmtveW8uY2hhdC52MS5Db21wYWN0VGhyZWFkUmVzcG9uc2USVQoMUmVtb3ZlUXVldWVkEiEua295by5jaGF0LnYxLlJlbW92ZVF1ZXVlZFJlcXVlc3QaIi5rb3lvLmNoYXQudjEuUmVtb3ZlUXVldWVkUmVzcG9uc2USTwoKRWRpdFF1ZXVlZBIfLmtveW8uY2hhdC52MS5FZGl0UXVldWVkUmVxdWVzdBogLmtveW8uY2hhdC52MS5FZGl0UXVldWVkUmVzcG9uc2USWAoNU2VuZFF1ZXVlZE5vdxIiLmtveW8uY2hhdC52MS5TZW5kUXVldWVkTm93UmVxdWVzdBojLmtveW8uY2hhdC52MS5TZW5kUXVldWVkTm93UmVzcG9uc2USUgoLUmVzdW1lUXVldWUSIC5rb3lvLmNoYXQudjEuUmVzdW1lUXVldWVSZXF1ZXN0GiEua295by5jaGF0LnYxLlJlc3VtZVF1ZXVlUmVzcG9uc2USYQoQUmVzcG9uZFRvUmVxdWVzdBIlLmtveW8uY2hhdC52MS5SZXNwb25kVG9SZXF1ZXN0UmVxdWVzdBomLmtveW8uY2hhdC52MS5SZXNwb25kVG9SZXF1ZXN0UmVzcG9uc2USYAoPV3JpdGVBdHRhY2htZW50EiQua295by5jaGF0LnYxLldyaXRlQXR0YWNobWVudFJlcXVlc3QaJS5rb3lvLmNoYXQudjEuV3JpdGVBdHRhY2htZW50UmVzcG9uc2UoARJdCg5SZWFkQXR0YWNobWVudBIjLmtveW8uY2hhdC52MS5SZWFkQXR0YWNobWVudFJlcXVlc3QaJC5rb3lvLmNoYXQudjEuUmVhZEF0dGFjaG1lbnRSZXNwb25zZTABYgZwcm90bzM", [file_koyo_chat_v1_records]);
+  fileDesc("Chdrb3lvL2NoYXQvdjEvY2hhdC5wcm90bxIMa295by5jaGF0LnYxIk0KEk9wZW5TZXNzaW9uUmVxdWVzdBImCgRraW5kGAEgASgOMhgua295by5jaGF0LnYxLkNsaWVudEtpbmQSDwoHcmVsZWFzZRgCIAEoCSJHChNPcGVuU2Vzc2lvblJlc3BvbnNlEigKB3dlbGNvbWUYASABKAsyFS5rb3lvLmNoYXQudjEuV2VsY29tZUgAQgYKBGtpbmQiGgoHV2VsY29tZRIPCgdzZXNzaW9uGAEgASgJIhYKFEdldEhvc3RTdGF0dXNSZXF1ZXN0IlQKFUdldEhvc3RTdGF0dXNSZXNwb25zZRIPCgdyZWxlYXNlGAEgASgJEg8KB3ZlcnNpb24YAiABKA0SCwoDcGlkGAMgASgNEgwKBGJ1c3kYBCABKAgiXwoWR2V0QWN0aW5nV2luZG93UmVxdWVzdBIRCgljb250YWluZXIYASABKAkSEwoJdGhyZWFkX2lkGAIgASgJSAASFQoLY2xpX2NoYXRfaWQYAyABKAlIAEIGCgRjaGF0IikKF0dldEFjdGluZ1dpbmRvd1Jlc3BvbnNlEg4KBmRldmljZRgBIAEoDCIRCg9TaHV0ZG93blJlcXVlc3QiEgoQU2h1dGRvd25SZXNwb25zZSJHChVTZXRQcmVmZXJlbmNlc1JlcXVlc3QSLgoLcHJlZmVyZW5jZXMYASABKAsyGS5rb3lvLmNoYXQudjEuUHJlZmVyZW5jZXMiGAoWU2V0UHJlZmVyZW5jZXNSZXNwb25zZSLuAQoLUHJlZmVyZW5jZXMSKAoMZGVmYXVsdF9tb2RlGAEgASgOMhIua295by5jaGF0LnYxLk1vZGUSEgoKa295b190b29scxgCIAEoCBIQCghwcm9ncmVzcxgDIAEoCBIUCgxpbnN0cnVjdGlvbnMYBCABKAgSLwoDY2xpGAUgAygLMiIua295by5jaGF0LnYxLlByZWZlcmVuY2VzLkNsaUVudHJ5GkgKCENsaUVudHJ5EgsKA2tleRgBIAEoCRIrCgV2YWx1ZRgCIAEoCzIcLmtveW8uY2hhdC52MS5DbGlQcmVmZXJlbmNlczoCOAEidgoOQ2xpUHJlZmVyZW5jZXMSEgoFbW9kZWwYASABKAlIAIgBARIkCgZlZmZvcnQYAiABKA4yFC5rb3lvLmNoYXQudjEuRWZmb3J0EiAKBG1vZGUYAyABKA4yEi5rb3lvLmNoYXQudjEuTW9kZUIICgZfbW9kZWwiFgoUUmVsb2FkTWFjaGluZVJlcXVlc3QiFwoVUmVsb2FkTWFjaGluZVJlc3BvbnNlIicKFExpc3RQcm92aWRlcnNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgiSAoVTGlzdFByb3ZpZGVyc1Jlc3BvbnNlEi8KCXByb3ZpZGVycxgBIAMoCzIcLmtveW8uY2hhdC52MS5Qcm92aWRlclN0YXR1cyJWChFHZXRDYXRhbG9nUmVxdWVzdBIVCghwcm92aWRlchgBIAEoCUgAiAEBEgsKA2N3ZBgCIAEoCRIQCghjb21tYW5kcxgDIAEoCEILCglfcHJvdmlkZXIiPAoSR2V0Q2F0YWxvZ1Jlc3BvbnNlEiYKB2NhdGFsb2cYASABKAsyFS5rb3lvLmNoYXQudjEuQ2F0YWxvZyKvAQoHQ2F0YWxvZxIjCgZtb2RlbHMYASADKAsyEy5rb3lvLmNoYXQudjEuTW9kZWwSJwoIY29tbWFuZHMYAiADKAsyFS5rb3lvLmNoYXQudjEuQ29tbWFuZBIoCgxkZWZhdWx0X21vZGUYAyABKA4yEi5rb3lvLmNoYXQudjEuTW9kZRIaCg1kZWZhdWx0X21vZGVsGAQgASgJSACIAQFCEAoOX2RlZmF1bHRfbW9kZWwijwEKBU1vZGVsEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFbGFiZWwYAyABKAkSEQoEcnVucxgEIAEoCUgAiAEBEiUKB2VmZm9ydHMYBSADKA4yFC5rb3lvLmNoYXQudjEuRWZmb3J0EgwKBGZhc3QYBiABKAgSDAoEYXV0bxgHIAEoCEIHCgVfcnVucyJaCgdDb21tYW5kEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSGgoNYXJndW1lbnRfaGludBgDIAEoCUgAiAEBQhAKDl9hcmd1bWVudF9oaW50IhYKFEZvbGxvd1RocmVhZHNSZXF1ZXN0InYKFUZvbGxvd1RocmVhZHNSZXNwb25zZRIoCgd0aHJlYWRzGAEgASgLMhUua295by5jaGF0LnYxLlRocmVhZHNIABIrCgVldmVudBgCIAEoCzIaLmtveW8uY2hhdC52MS5UaHJlYWRzRXZlbnRIAEIGCgRraW5kIngKB1RocmVhZHMSLgoJc3VtbWFyaWVzGAEgAygLMhsua295by5jaGF0LnYxLlRocmVhZFN1bW1hcnkSLwoJY2xpX2NoYXRzGAIgAygLMhwua295by5jaGF0LnYxLkNsaUNoYXRTdW1tYXJ5EgwKBGhlbGQYAyADKAki3wIKDFRocmVhZHNFdmVudBIuCgdzdW1tYXJ5GAEgASgLMhsua295by5jaGF0LnYxLlRocmVhZFN1bW1hcnlIABIRCgdyZW1vdmVkGAIgASgJSAASLwoLZm9sZGVyX2hlbGQYAyABKAsyGC5rb3lvLmNoYXQudjEuRm9sZGVySGVsZEgAEjsKEXByb3ZpZGVyc19jaGFuZ2VkGAQgASgLMh4ua295by5jaGF0LnYxLlByb3ZpZGVyc0NoYW5nZWRIABI1Cg5hY2NvdW50X2xpbWl0cxgFIAEoCzIbLmtveW8uY2hhdC52MS5BY2NvdW50TGltaXRzSAASMwoLY2xpX3N1bW1hcnkYBiABKAsyHC5rb3lvLmNoYXQudjEuQ2xpQ2hhdFN1bW1hcnlIABIqCgZub3RpY2UYByABKAsyGC5rb3lvLmNoYXQudjEuSG9zdE5vdGljZUgAQgYKBGtpbmQiJwoKRm9sZGVySGVsZBILCgNjd2QYASABKAkSDAoEaGVsZBgCIAEoCCISChBQcm92aWRlcnNDaGFuZ2VkIkcKCkhvc3ROb3RpY2USKAoFbGV2ZWwYASABKA4yGS5rb3lvLmNoYXQudjEuTm90aWNlTGV2ZWwSDwoHbWVzc2FnZRgCIAEoCSLyAQoTQ3JlYXRlVGhyZWFkUmVxdWVzdBILCgNjd2QYASABKAkSFQoIcHJvdmlkZXIYAiABKAlIAIgBARISCgVtb2RlbBgDIAEoCUgBiAEBEiQKBmVmZm9ydBgEIAEoDjIULmtveW8uY2hhdC52MS5FZmZvcnQSDAoEZmFzdBgFIAEoCBImCgpwZXJtaXNzaW9uGAYgASgOMhIua295by5jaGF0LnYxLk1vZGUSDAoEcGxhbhgHIAEoCBIiCgVicmllZhgIIAEoDjITLmtveW8uY2hhdC52MS5CcmllZkILCglfcHJvdmlkZXJCCAoGX21vZGVsIkoKFENyZWF0ZVRocmVhZFJlc3BvbnNlEiQKBnRocmVhZBgBIAEoCzIULmtveW8uY2hhdC52MS5UaHJlYWQSDAoEdG9sZBgCIAEoBCJMChFPcGVuVGhyZWFkUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSFgoJc2luY2Vfc2VxGAIgASgESACIAQFCDAoKX3NpbmNlX3NlcSLRAQoST3BlblRocmVhZFJlc3BvbnNlEjAKCHNuYXBzaG90GAEgASgLMhwua295by5jaGF0LnYxLlRocmVhZFNuYXBzaG90SAASLQoHY2hhbmdlZBgCIAEoCzIaLmtveW8uY2hhdC52MS5UaHJlYWRDaGFuZ2VIABImCgZiZXNpZGUYAyABKAsyFC5rb3lvLmNoYXQudjEuQmVzaWRlSAASKgoIYXBwZW5kZWQYBCABKAsyFi5rb3lvLmNoYXQudjEuQXBwZW5kZWRIAEIGCgRraW5kIn4KDlRocmVhZFNuYXBzaG90EiQKBnRocmVhZBgBIAEoCzIULmtveW8uY2hhdC52MS5UaHJlYWQSJAoGYmVzaWRlGAIgASgLMhQua295by5jaGF0LnYxLkJlc2lkZRIgCgRyb3dzGAMgASgLMhIua295by5jaGF0LnYxLlJvd3MiYwoMVGhyZWFkQ2hhbmdlEgsKA3NlcRgBIAEoBBIkCgZ0aHJlYWQYAiABKAsyFC5rb3lvLmNoYXQudjEuVGhyZWFkEiAKBHJvd3MYAyABKAsyEi5rb3lvLmNoYXQudjEuUm93cyIpCghBcHBlbmRlZBIPCgdpdGVtX2lkGAEgASgJEgwKBHRleHQYAiABKAkiWgoXR2V0VGhyZWFkSGlzdG9yeVJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEhMKBmJlZm9yZRgCIAEoCUgAiAEBEgwKBHJ1bnMYAyABKA1CCQoHX2JlZm9yZSI8ChhHZXRUaHJlYWRIaXN0b3J5UmVzcG9uc2USIAoEcm93cxgBIAEoCzISLmtveW8uY2hhdC52MS5Sb3dzIi4KGUxpc3RUaHJlYWRQaWN0dXJlc1JlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJIkgKGkxpc3RUaHJlYWRQaWN0dXJlc1Jlc3BvbnNlEioKCHBpY3R1cmVzGAEgAygLMhgua295by5jaGF0LnYxLkF0dGFjaG1lbnQiggIKE1VwZGF0ZVRocmVhZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEhIKBXRpdGxlGAIgASgJSACIAQESKAoFbW9kZWwYAyABKAsyGS5rb3lvLmNoYXQudjEuTW9kZWxDaG9pY2USKgoGZWZmb3J0GAQgASgLMhoua295by5jaGF0LnYxLkVmZm9ydENob2ljZRIRCgRmYXN0GAUgASgISAGIAQESLAoKcGVybWlzc2lvbhgGIAEoCzIYLmtveW8uY2hhdC52MS5Nb2RlQ2hvaWNlEhEKBHBsYW4YByABKAhIAogBAUIICgZfdGl0bGVCBwoFX2Zhc3RCBwoFX3BsYW4iKwoLTW9kZWxDaG9pY2USEgoFbW9kZWwYASABKAlIAIgBAUIICgZfbW9kZWwiNAoMRWZmb3J0Q2hvaWNlEiQKBmVmZm9ydBgBIAEoDjIULmtveW8uY2hhdC52MS5FZmZvcnQiLgoKTW9kZUNob2ljZRIgCgRtb2RlGAEgASgOMhIua295by5jaGF0LnYxLk1vZGUiPAoUVXBkYXRlVGhyZWFkUmVzcG9uc2USJAoGdGhyZWFkGAEgASgLMhQua295by5jaGF0LnYxLlRocmVhZCI2ChNTZXRUaHJlYWRUYWJSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRIMCgRvcGVuGAIgASgIIiQKFFNldFRocmVhZFRhYlJlc3BvbnNlEgwKBHRvbGQYASABKAQiKgoVTWFya1RocmVhZFJlYWRSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCSIYChZNYXJrVGhyZWFkUmVhZFJlc3BvbnNlIigKE0RlbGV0ZVRocmVhZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJIhYKFERlbGV0ZVRocmVhZFJlc3BvbnNlIjgKE0dldEZpbGVzQmFja1JlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCSJDChRHZXRGaWxlc0JhY2tSZXNwb25zZRIrCgpmaWxlc19iYWNrGAEgASgLMhcua295by5jaGF0LnYxLkZpbGVzQmFjayJjCglGaWxlc0JhY2sSDQoFZmlsZXMYASADKAkSEgoKaW5zZXJ0aW9ucxgCIAEoBBIRCglkZWxldGlvbnMYAyABKAQSFAoHYmxvY2tlZBgEIAEoCUgAiAEBQgoKCF9ibG9ja2VkIk8KE1Jld2luZFRocmVhZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEg4KBnJ1bl9pZBgCIAEoCRIVCg1yZXN0b3JlX2ZpbGVzGAMgASgIIjwKFFJld2luZFRocmVhZFJlc3BvbnNlEiQKBnByb21wdBgBIAEoCzIULmtveW8uY2hhdC52MS5Qcm9tcHQidAoPU2VuZFR1cm5SZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRIkCgZwcm9tcHQYAiABKAsyFC5rb3lvLmNoYXQudjEuUHJvbXB0EigKCGRlbGl2ZXJ5GAMgASgOMhYua295by5jaGF0LnYxLkRlbGl2ZXJ5IlAKEFNlbmRUdXJuUmVzcG9uc2USDgoGcnVuX2lkGAEgASgJEiwKCWRlbGl2ZXJlZBgCIAEoDjIZLmtveW8uY2hhdC52MS5EZWxpdmVyZWRBcyIzCg9TdG9wVHVyblJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJEg0KBWZvcmNlGAIgASgIIhIKEFN0b3BUdXJuUmVzcG9uc2UiKQoUQ29tcGFjdFRocmVhZFJlcXVlc3QSEQoJdGhyZWFkX2lkGAEgASgJIicKFUNvbXBhY3RUaHJlYWRSZXNwb25zZRIOCgZydW5faWQYASABKAkiOAoTUmVtb3ZlUXVldWVkUmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJIhYKFFJlbW92ZVF1ZXVlZFJlc3BvbnNlInMKEUVkaXRRdWV1ZWRSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRIOCgZydW5faWQYAiABKAkSDAoEdGV4dBgDIAEoCRItCgthdHRhY2htZW50cxgEIAMoCzIYLmtveW8uY2hhdC52MS5BdHRhY2htZW50IhQKEkVkaXRRdWV1ZWRSZXNwb25zZSI5ChRTZW5kUXVldWVkTm93UmVxdWVzdBIRCgl0aHJlYWRfaWQYASABKAkSDgoGcnVuX2lkGAIgASgJIkUKFVNlbmRRdWV1ZWROb3dSZXNwb25zZRIsCglkZWxpdmVyZWQYASABKA4yGS5rb3lvLmNoYXQudjEuRGVsaXZlcmVkQXMiJwoSUmVzdW1lUXVldWVSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCSIVChNSZXN1bWVRdWV1ZVJlc3BvbnNlImoKF1Jlc3BvbmRUb1JlcXVlc3RSZXF1ZXN0EhEKCXRocmVhZF9pZBgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEigKCHJlc3BvbnNlGAMgASgLMhYua295by5jaGF0LnYxLlJlc3BvbnNlIhoKGFJlc3BvbmRUb1JlcXVlc3RSZXNwb25zZSJQChZXcml0ZUF0dGFjaG1lbnRSZXF1ZXN0EgwKBGRhdGEYASABKAwSKAoDZW5kGAIgASgLMhsua295by5jaGF0LnYxLkF0dGFjaG1lbnRFbmQiKwoNQXR0YWNobWVudEVuZBIMCgRuYW1lGAEgASgJEgwKBG1pbWUYAiABKAkiRwoXV3JpdGVBdHRhY2htZW50UmVzcG9uc2USLAoKYXR0YWNobWVudBgBIAEoCzIYLmtveW8uY2hhdC52MS5BdHRhY2htZW50IlEKFVJlYWRBdHRhY2htZW50UmVxdWVzdBIMCgRmaWxlGAEgASgJEioKCXJlbmRpdGlvbhgCIAEoDjIXLmtveW8uY2hhdC52MS5SZW5kaXRpb24iJgoVUmVhZFRodW1ibmFpbHNSZXF1ZXN0Eg0KBWZpbGVzGAEgAygJIjQKFlJlYWRUaHVtYm5haWxzUmVzcG9uc2USDAoEZmlsZRgBIAEoCRIMCgRkYXRhGAIgASgMIiYKFlJlYWRBdHRhY2htZW50UmVzcG9uc2USDAoEZGF0YRgBIAEoDCqXAQoKQ2xpZW50S2luZBIbChdDTElFTlRfS0lORF9VTlNQRUNJRklFRBAAEhMKD0NMSUVOVF9LSU5EX0FQUBABEhYKEkNMSUVOVF9LSU5EX01PQklMRRACEhQKEENMSUVOVF9LSU5EX0tPWU8QAxITCg9DTElFTlRfS0lORF9DTEkQBBIUChBDTElFTlRfS0lORF9URVNUEAUqSwoIRGVsaXZlcnkSGAoUREVMSVZFUllfVU5TUEVDSUZJRUQQABIRCg1ERUxJVkVSWV9BVVRPEAESEgoOREVMSVZFUllfUVVFVUUQAip4CgtEZWxpdmVyZWRBcxIcChhERUxJVkVSRURfQVNfVU5TUEVDSUZJRUQQABIYChRERUxJVkVSRURfQVNfU1RBUlRFRBABEhcKE0RFTElWRVJFRF9BU19RVUVVRUQQAhIYChRERUxJVkVSRURfQVNfU1RFRVJFRBADKjwKCVJlbmRpdGlvbhIZChVSRU5ESVRJT05fVU5TUEVDSUZJRUQQABIUChBSRU5ESVRJT05fU0NSRUVOEAEy9RQKC0NoYXRTZXJ2aWNlElQKC09wZW5TZXNzaW9uEiAua295by5jaGF0LnYxLk9wZW5TZXNzaW9uUmVxdWVzdBohLmtveW8uY2hhdC52MS5PcGVuU2Vzc2lvblJlc3BvbnNlMAESWAoNR2V0SG9zdFN0YXR1cxIiLmtveW8uY2hhdC52MS5HZXRIb3N0U3RhdHVzUmVxdWVzdBojLmtveW8uY2hhdC52MS5HZXRIb3N0U3RhdHVzUmVzcG9uc2USSQoIU2h1dGRvd24SHS5rb3lvLmNoYXQudjEuU2h1dGRvd25SZXF1ZXN0Gh4ua295by5jaGF0LnYxLlNodXRkb3duUmVzcG9uc2USWwoOU2V0UHJlZmVyZW5jZXMSIy5rb3lvLmNoYXQudjEuU2V0UHJlZmVyZW5jZXNSZXF1ZXN0GiQua295by5jaGF0LnYxLlNldFByZWZlcmVuY2VzUmVzcG9uc2USXgoPR2V0QWN0aW5nV2luZG93EiQua295by5jaGF0LnYxLkdldEFjdGluZ1dpbmRvd1JlcXVlc3QaJS5rb3lvLmNoYXQudjEuR2V0QWN0aW5nV2luZG93UmVzcG9uc2USWAoNUmVsb2FkTWFjaGluZRIiLmtveW8uY2hhdC52MS5SZWxvYWRNYWNoaW5lUmVxdWVzdBojLmtveW8uY2hhdC52MS5SZWxvYWRNYWNoaW5lUmVzcG9uc2USWAoNTGlzdFByb3ZpZGVycxIiLmtveW8uY2hhdC52MS5MaXN0UHJvdmlkZXJzUmVxdWVzdBojLmtveW8uY2hhdC52MS5MaXN0UHJvdmlkZXJzUmVzcG9uc2USTwoKR2V0Q2F0YWxvZxIfLmtveW8uY2hhdC52MS5HZXRDYXRhbG9nUmVxdWVzdBogLmtveW8uY2hhdC52MS5HZXRDYXRhbG9nUmVzcG9uc2USWgoNRm9sbG93VGhyZWFkcxIiLmtveW8uY2hhdC52MS5Gb2xsb3dUaHJlYWRzUmVxdWVzdBojLmtveW8uY2hhdC52MS5Gb2xsb3dUaHJlYWRzUmVzcG9uc2UwARJVCgxDcmVhdGVUaHJlYWQSIS5rb3lvLmNoYXQudjEuQ3JlYXRlVGhyZWFkUmVxdWVzdBoiLmtveW8uY2hhdC52MS5DcmVhdGVUaHJlYWRSZXNwb25zZRJRCgpPcGVuVGhyZWFkEh8ua295by5jaGF0LnYxLk9wZW5UaHJlYWRSZXF1ZXN0GiAua295by5jaGF0LnYxLk9wZW5UaHJlYWRSZXNwb25zZTABEmEKEEdldFRocmVhZEhpc3RvcnkSJS5rb3lvLmNoYXQudjEuR2V0VGhyZWFkSGlzdG9yeVJlcXVlc3QaJi5rb3lvLmNoYXQudjEuR2V0VGhyZWFkSGlzdG9yeVJlc3BvbnNlEmcKEkxpc3RUaHJlYWRQaWN0dXJlcxInLmtveW8uY2hhdC52MS5MaXN0VGhyZWFkUGljdHVyZXNSZXF1ZXN0Gigua295by5jaGF0LnYxLkxpc3RUaHJlYWRQaWN0dXJlc1Jlc3BvbnNlElUKDFVwZGF0ZVRocmVhZBIhLmtveW8uY2hhdC52MS5VcGRhdGVUaHJlYWRSZXF1ZXN0GiIua295by5jaGF0LnYxLlVwZGF0ZVRocmVhZFJlc3BvbnNlElUKDFNldFRocmVhZFRhYhIhLmtveW8uY2hhdC52MS5TZXRUaHJlYWRUYWJSZXF1ZXN0GiIua295by5jaGF0LnYxLlNldFRocmVhZFRhYlJlc3BvbnNlElsKDk1hcmtUaHJlYWRSZWFkEiMua295by5jaGF0LnYxLk1hcmtUaHJlYWRSZWFkUmVxdWVzdBokLmtveW8uY2hhdC52MS5NYXJrVGhyZWFkUmVhZFJlc3BvbnNlElUKDERlbGV0ZVRocmVhZBIhLmtveW8uY2hhdC52MS5EZWxldGVUaHJlYWRSZXF1ZXN0GiIua295by5jaGF0LnYxLkRlbGV0ZVRocmVhZFJlc3BvbnNlElUKDEdldEZpbGVzQmFjaxIhLmtveW8uY2hhdC52MS5HZXRGaWxlc0JhY2tSZXF1ZXN0GiIua295by5jaGF0LnYxLkdldEZpbGVzQmFja1Jlc3BvbnNlElUKDFJld2luZFRocmVhZBIhLmtveW8uY2hhdC52MS5SZXdpbmRUaHJlYWRSZXF1ZXN0GiIua295by5jaGF0LnYxLlJld2luZFRocmVhZFJlc3BvbnNlEkkKCFNlbmRUdXJuEh0ua295by5jaGF0LnYxLlNlbmRUdXJuUmVxdWVzdBoeLmtveW8uY2hhdC52MS5TZW5kVHVyblJlc3BvbnNlEkkKCFN0b3BUdXJuEh0ua295by5jaGF0LnYxLlN0b3BUdXJuUmVxdWVzdBoeLmtveW8uY2hhdC52MS5TdG9wVHVyblJlc3BvbnNlElgKDUNvbXBhY3RUaHJlYWQSIi5rb3lvLmNoYXQudjEuQ29tcGFjdFRocmVhZFJlcXVlc3QaIy5rb3lvLmNoYXQudjEuQ29tcGFjdFRocmVhZFJlc3BvbnNlElUKDFJlbW92ZVF1ZXVlZBIhLmtveW8uY2hhdC52MS5SZW1vdmVRdWV1ZWRSZXF1ZXN0GiIua295by5jaGF0LnYxLlJlbW92ZVF1ZXVlZFJlc3BvbnNlEk8KCkVkaXRRdWV1ZWQSHy5rb3lvLmNoYXQudjEuRWRpdFF1ZXVlZFJlcXVlc3QaIC5rb3lvLmNoYXQudjEuRWRpdFF1ZXVlZFJlc3BvbnNlElgKDVNlbmRRdWV1ZWROb3cSIi5rb3lvLmNoYXQudjEuU2VuZFF1ZXVlZE5vd1JlcXVlc3QaIy5rb3lvLmNoYXQudjEuU2VuZFF1ZXVlZE5vd1Jlc3BvbnNlElIKC1Jlc3VtZVF1ZXVlEiAua295by5jaGF0LnYxLlJlc3VtZVF1ZXVlUmVxdWVzdBohLmtveW8uY2hhdC52MS5SZXN1bWVRdWV1ZVJlc3BvbnNlEmEKEFJlc3BvbmRUb1JlcXVlc3QSJS5rb3lvLmNoYXQudjEuUmVzcG9uZFRvUmVxdWVzdFJlcXVlc3QaJi5rb3lvLmNoYXQudjEuUmVzcG9uZFRvUmVxdWVzdFJlc3BvbnNlEmAKD1dyaXRlQXR0YWNobWVudBIkLmtveW8uY2hhdC52MS5Xcml0ZUF0dGFjaG1lbnRSZXF1ZXN0GiUua295by5jaGF0LnYxLldyaXRlQXR0YWNobWVudFJlc3BvbnNlKAESXQoOUmVhZEF0dGFjaG1lbnQSIy5rb3lvLmNoYXQudjEuUmVhZEF0dGFjaG1lbnRSZXF1ZXN0GiQua295by5jaGF0LnYxLlJlYWRBdHRhY2htZW50UmVzcG9uc2UwARJdCg5SZWFkVGh1bWJuYWlscxIjLmtveW8uY2hhdC52MS5SZWFkVGh1bWJuYWlsc1JlcXVlc3QaJC5rb3lvLmNoYXQudjEuUmVhZFRodW1ibmFpbHNSZXNwb25zZTABYgZwcm90bzM", [file_koyo_chat_v1_records]);
 
 /**
  * Open a session.
@@ -1208,6 +1208,48 @@ export const GetThreadHistoryResponseSchema: GenMessage<GetThreadHistoryResponse
   messageDesc(file_koyo_chat_v1_chat, 37);
 
 /**
+ * List a chat's pictures.
+ *
+ * @generated from message koyo.chat.v1.ListThreadPicturesRequest
+ */
+export type ListThreadPicturesRequest = Message<"koyo.chat.v1.ListThreadPicturesRequest"> & {
+  /**
+   * The chat.
+   *
+   * @generated from field: string thread_id = 1;
+   */
+  threadId: string;
+};
+
+/**
+ * Describes the message koyo.chat.v1.ListThreadPicturesRequest.
+ * Use `create(ListThreadPicturesRequestSchema)` to create a new message.
+ */
+export const ListThreadPicturesRequestSchema: GenMessage<ListThreadPicturesRequest> = /*@__PURE__*/
+  messageDesc(file_koyo_chat_v1_chat, 38);
+
+/**
+ * A chat's pictures.
+ *
+ * @generated from message koyo.chat.v1.ListThreadPicturesResponse
+ */
+export type ListThreadPicturesResponse = Message<"koyo.chat.v1.ListThreadPicturesResponse"> & {
+  /**
+   * The pictures, in the order the chat's timeline shows them.
+   *
+   * @generated from field: repeated koyo.chat.v1.Attachment pictures = 1;
+   */
+  pictures: Attachment[];
+};
+
+/**
+ * Describes the message koyo.chat.v1.ListThreadPicturesResponse.
+ * Use `create(ListThreadPicturesResponseSchema)` to create a new message.
+ */
+export const ListThreadPicturesResponseSchema: GenMessage<ListThreadPicturesResponse> = /*@__PURE__*/
+  messageDesc(file_koyo_chat_v1_chat, 39);
+
+/**
  * Change a chat. What's left out stays as it is.
  *
  * @generated from message koyo.chat.v1.UpdateThreadRequest
@@ -1268,7 +1310,7 @@ export type UpdateThreadRequest = Message<"koyo.chat.v1.UpdateThreadRequest"> & 
  * Use `create(UpdateThreadRequestSchema)` to create a new message.
  */
 export const UpdateThreadRequestSchema: GenMessage<UpdateThreadRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 38);
+  messageDesc(file_koyo_chat_v1_chat, 40);
 
 /**
  * A chat's model, chosen.
@@ -1289,7 +1331,7 @@ export type ModelChoice = Message<"koyo.chat.v1.ModelChoice"> & {
  * Use `create(ModelChoiceSchema)` to create a new message.
  */
 export const ModelChoiceSchema: GenMessage<ModelChoice> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 39);
+  messageDesc(file_koyo_chat_v1_chat, 41);
 
 /**
  * A chat's effort, chosen.
@@ -1310,7 +1352,7 @@ export type EffortChoice = Message<"koyo.chat.v1.EffortChoice"> & {
  * Use `create(EffortChoiceSchema)` to create a new message.
  */
 export const EffortChoiceSchema: GenMessage<EffortChoice> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 40);
+  messageDesc(file_koyo_chat_v1_chat, 42);
 
 /**
  * A chat's mode, chosen.
@@ -1331,7 +1373,7 @@ export type ModeChoice = Message<"koyo.chat.v1.ModeChoice"> & {
  * Use `create(ModeChoiceSchema)` to create a new message.
  */
 export const ModeChoiceSchema: GenMessage<ModeChoice> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 41);
+  messageDesc(file_koyo_chat_v1_chat, 43);
 
 /**
  * The chat changed.
@@ -1352,7 +1394,7 @@ export type UpdateThreadResponse = Message<"koyo.chat.v1.UpdateThreadResponse"> 
  * Use `create(UpdateThreadResponseSchema)` to create a new message.
  */
 export const UpdateThreadResponseSchema: GenMessage<UpdateThreadResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 42);
+  messageDesc(file_koyo_chat_v1_chat, 44);
 
 /**
  * Say whether a tab shows a chat.
@@ -1380,7 +1422,7 @@ export type SetThreadTabRequest = Message<"koyo.chat.v1.SetThreadTabRequest"> & 
  * Use `create(SetThreadTabRequestSchema)` to create a new message.
  */
 export const SetThreadTabRequestSchema: GenMessage<SetThreadTabRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 43);
+  messageDesc(file_koyo_chat_v1_chat, 45);
 
 /**
  * Noted.
@@ -1402,7 +1444,7 @@ export type SetThreadTabResponse = Message<"koyo.chat.v1.SetThreadTabResponse"> 
  * Use `create(SetThreadTabResponseSchema)` to create a new message.
  */
 export const SetThreadTabResponseSchema: GenMessage<SetThreadTabResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 44);
+  messageDesc(file_koyo_chat_v1_chat, 46);
 
 /**
  * Say the person read a chat.
@@ -1423,7 +1465,7 @@ export type MarkThreadReadRequest = Message<"koyo.chat.v1.MarkThreadReadRequest"
  * Use `create(MarkThreadReadRequestSchema)` to create a new message.
  */
 export const MarkThreadReadRequestSchema: GenMessage<MarkThreadReadRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 45);
+  messageDesc(file_koyo_chat_v1_chat, 47);
 
 /**
  * Noted.
@@ -1438,7 +1480,7 @@ export type MarkThreadReadResponse = Message<"koyo.chat.v1.MarkThreadReadRespons
  * Use `create(MarkThreadReadResponseSchema)` to create a new message.
  */
 export const MarkThreadReadResponseSchema: GenMessage<MarkThreadReadResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 46);
+  messageDesc(file_koyo_chat_v1_chat, 48);
 
 /**
  * Delete a chat.
@@ -1459,7 +1501,7 @@ export type DeleteThreadRequest = Message<"koyo.chat.v1.DeleteThreadRequest"> & 
  * Use `create(DeleteThreadRequestSchema)` to create a new message.
  */
 export const DeleteThreadRequestSchema: GenMessage<DeleteThreadRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 47);
+  messageDesc(file_koyo_chat_v1_chat, 49);
 
 /**
  * The chat deleted.
@@ -1474,7 +1516,7 @@ export type DeleteThreadResponse = Message<"koyo.chat.v1.DeleteThreadResponse"> 
  * Use `create(DeleteThreadResponseSchema)` to create a new message.
  */
 export const DeleteThreadResponseSchema: GenMessage<DeleteThreadResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 48);
+  messageDesc(file_koyo_chat_v1_chat, 50);
 
 /**
  * Read what going back would do to the files.
@@ -1502,7 +1544,7 @@ export type GetFilesBackRequest = Message<"koyo.chat.v1.GetFilesBackRequest"> & 
  * Use `create(GetFilesBackRequestSchema)` to create a new message.
  */
 export const GetFilesBackRequestSchema: GenMessage<GetFilesBackRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 49);
+  messageDesc(file_koyo_chat_v1_chat, 51);
 
 /**
  * What going back would do to the files.
@@ -1523,7 +1565,7 @@ export type GetFilesBackResponse = Message<"koyo.chat.v1.GetFilesBackResponse"> 
  * Use `create(GetFilesBackResponseSchema)` to create a new message.
  */
 export const GetFilesBackResponseSchema: GenMessage<GetFilesBackResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 50);
+  messageDesc(file_koyo_chat_v1_chat, 52);
 
 /**
  * What going back to before a turn would do to the files the chat changed since.
@@ -1565,7 +1607,7 @@ export type FilesBack = Message<"koyo.chat.v1.FilesBack"> & {
  * Use `create(FilesBackSchema)` to create a new message.
  */
 export const FilesBackSchema: GenMessage<FilesBack> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 51);
+  messageDesc(file_koyo_chat_v1_chat, 53);
 
 /**
  * Go back to before a turn.
@@ -1600,7 +1642,7 @@ export type RewindThreadRequest = Message<"koyo.chat.v1.RewindThreadRequest"> & 
  * Use `create(RewindThreadRequestSchema)` to create a new message.
  */
 export const RewindThreadRequestSchema: GenMessage<RewindThreadRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 52);
+  messageDesc(file_koyo_chat_v1_chat, 54);
 
 /**
  * Gone back.
@@ -1621,7 +1663,7 @@ export type RewindThreadResponse = Message<"koyo.chat.v1.RewindThreadResponse"> 
  * Use `create(RewindThreadResponseSchema)` to create a new message.
  */
 export const RewindThreadResponseSchema: GenMessage<RewindThreadResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 53);
+  messageDesc(file_koyo_chat_v1_chat, 55);
 
 /**
  * Send a message.
@@ -1656,7 +1698,7 @@ export type SendTurnRequest = Message<"koyo.chat.v1.SendTurnRequest"> & {
  * Use `create(SendTurnRequestSchema)` to create a new message.
  */
 export const SendTurnRequestSchema: GenMessage<SendTurnRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 54);
+  messageDesc(file_koyo_chat_v1_chat, 56);
 
 /**
  * The message sent.
@@ -1684,7 +1726,7 @@ export type SendTurnResponse = Message<"koyo.chat.v1.SendTurnResponse"> & {
  * Use `create(SendTurnResponseSchema)` to create a new message.
  */
 export const SendTurnResponseSchema: GenMessage<SendTurnResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 55);
+  messageDesc(file_koyo_chat_v1_chat, 57);
 
 /**
  * Stop a chat's turn.
@@ -1712,7 +1754,7 @@ export type StopTurnRequest = Message<"koyo.chat.v1.StopTurnRequest"> & {
  * Use `create(StopTurnRequestSchema)` to create a new message.
  */
 export const StopTurnRequestSchema: GenMessage<StopTurnRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 56);
+  messageDesc(file_koyo_chat_v1_chat, 58);
 
 /**
  * Asked to stop.
@@ -1727,7 +1769,7 @@ export type StopTurnResponse = Message<"koyo.chat.v1.StopTurnResponse"> & {
  * Use `create(StopTurnResponseSchema)` to create a new message.
  */
 export const StopTurnResponseSchema: GenMessage<StopTurnResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 57);
+  messageDesc(file_koyo_chat_v1_chat, 59);
 
 /**
  * Compact a chat's conversation.
@@ -1748,7 +1790,7 @@ export type CompactThreadRequest = Message<"koyo.chat.v1.CompactThreadRequest"> 
  * Use `create(CompactThreadRequestSchema)` to create a new message.
  */
 export const CompactThreadRequestSchema: GenMessage<CompactThreadRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 58);
+  messageDesc(file_koyo_chat_v1_chat, 60);
 
 /**
  * The compaction queued.
@@ -1769,7 +1811,7 @@ export type CompactThreadResponse = Message<"koyo.chat.v1.CompactThreadResponse"
  * Use `create(CompactThreadResponseSchema)` to create a new message.
  */
 export const CompactThreadResponseSchema: GenMessage<CompactThreadResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 59);
+  messageDesc(file_koyo_chat_v1_chat, 61);
 
 /**
  * Take a turn off the queue.
@@ -1797,7 +1839,7 @@ export type RemoveQueuedRequest = Message<"koyo.chat.v1.RemoveQueuedRequest"> & 
  * Use `create(RemoveQueuedRequestSchema)` to create a new message.
  */
 export const RemoveQueuedRequestSchema: GenMessage<RemoveQueuedRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 60);
+  messageDesc(file_koyo_chat_v1_chat, 62);
 
 /**
  * Taken off.
@@ -1812,7 +1854,7 @@ export type RemoveQueuedResponse = Message<"koyo.chat.v1.RemoveQueuedResponse"> 
  * Use `create(RemoveQueuedResponseSchema)` to create a new message.
  */
 export const RemoveQueuedResponseSchema: GenMessage<RemoveQueuedResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 61);
+  messageDesc(file_koyo_chat_v1_chat, 63);
 
 /**
  * Change a queued turn.
@@ -1854,7 +1896,7 @@ export type EditQueuedRequest = Message<"koyo.chat.v1.EditQueuedRequest"> & {
  * Use `create(EditQueuedRequestSchema)` to create a new message.
  */
 export const EditQueuedRequestSchema: GenMessage<EditQueuedRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 62);
+  messageDesc(file_koyo_chat_v1_chat, 64);
 
 /**
  * Changed.
@@ -1869,7 +1911,7 @@ export type EditQueuedResponse = Message<"koyo.chat.v1.EditQueuedResponse"> & {
  * Use `create(EditQueuedResponseSchema)` to create a new message.
  */
 export const EditQueuedResponseSchema: GenMessage<EditQueuedResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 63);
+  messageDesc(file_koyo_chat_v1_chat, 65);
 
 /**
  * Send a queued turn now.
@@ -1897,7 +1939,7 @@ export type SendQueuedNowRequest = Message<"koyo.chat.v1.SendQueuedNowRequest"> 
  * Use `create(SendQueuedNowRequestSchema)` to create a new message.
  */
 export const SendQueuedNowRequestSchema: GenMessage<SendQueuedNowRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 64);
+  messageDesc(file_koyo_chat_v1_chat, 66);
 
 /**
  * Sent.
@@ -1918,7 +1960,7 @@ export type SendQueuedNowResponse = Message<"koyo.chat.v1.SendQueuedNowResponse"
  * Use `create(SendQueuedNowResponseSchema)` to create a new message.
  */
 export const SendQueuedNowResponseSchema: GenMessage<SendQueuedNowResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 65);
+  messageDesc(file_koyo_chat_v1_chat, 67);
 
 /**
  * Let a held queue go on.
@@ -1939,7 +1981,7 @@ export type ResumeQueueRequest = Message<"koyo.chat.v1.ResumeQueueRequest"> & {
  * Use `create(ResumeQueueRequestSchema)` to create a new message.
  */
 export const ResumeQueueRequestSchema: GenMessage<ResumeQueueRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 66);
+  messageDesc(file_koyo_chat_v1_chat, 68);
 
 /**
  * Going on.
@@ -1954,7 +1996,7 @@ export type ResumeQueueResponse = Message<"koyo.chat.v1.ResumeQueueResponse"> & 
  * Use `create(ResumeQueueResponseSchema)` to create a new message.
  */
 export const ResumeQueueResponseSchema: GenMessage<ResumeQueueResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 67);
+  messageDesc(file_koyo_chat_v1_chat, 69);
 
 /**
  * Answer a request.
@@ -1989,7 +2031,7 @@ export type RespondToRequestRequest = Message<"koyo.chat.v1.RespondToRequestRequ
  * Use `create(RespondToRequestRequestSchema)` to create a new message.
  */
 export const RespondToRequestRequestSchema: GenMessage<RespondToRequestRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 68);
+  messageDesc(file_koyo_chat_v1_chat, 70);
 
 /**
  * Answered.
@@ -2004,7 +2046,7 @@ export type RespondToRequestResponse = Message<"koyo.chat.v1.RespondToRequestRes
  * Use `create(RespondToRequestResponseSchema)` to create a new message.
  */
 export const RespondToRequestResponseSchema: GenMessage<RespondToRequestResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 69);
+  messageDesc(file_koyo_chat_v1_chat, 71);
 
 /**
  * A piece of a file sent.
@@ -2032,7 +2074,7 @@ export type WriteAttachmentRequest = Message<"koyo.chat.v1.WriteAttachmentReques
  * Use `create(WriteAttachmentRequestSchema)` to create a new message.
  */
 export const WriteAttachmentRequestSchema: GenMessage<WriteAttachmentRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 70);
+  messageDesc(file_koyo_chat_v1_chat, 72);
 
 /**
  * What a file sent is.
@@ -2060,7 +2102,7 @@ export type AttachmentEnd = Message<"koyo.chat.v1.AttachmentEnd"> & {
  * Use `create(AttachmentEndSchema)` to create a new message.
  */
 export const AttachmentEndSchema: GenMessage<AttachmentEnd> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 71);
+  messageDesc(file_koyo_chat_v1_chat, 73);
 
 /**
  * The file sent.
@@ -2081,7 +2123,7 @@ export type WriteAttachmentResponse = Message<"koyo.chat.v1.WriteAttachmentRespo
  * Use `create(WriteAttachmentResponseSchema)` to create a new message.
  */
 export const WriteAttachmentResponseSchema: GenMessage<WriteAttachmentResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 72);
+  messageDesc(file_koyo_chat_v1_chat, 74);
 
 /**
  * Read a file back.
@@ -2095,6 +2137,13 @@ export type ReadAttachmentRequest = Message<"koyo.chat.v1.ReadAttachmentRequest"
    * @generated from field: string file = 1;
    */
   file: string;
+
+  /**
+   * How much of a picture to read.
+   *
+   * @generated from field: koyo.chat.v1.Rendition rendition = 2;
+   */
+  rendition: Rendition;
 };
 
 /**
@@ -2102,7 +2151,56 @@ export type ReadAttachmentRequest = Message<"koyo.chat.v1.ReadAttachmentRequest"
  * Use `create(ReadAttachmentRequestSchema)` to create a new message.
  */
 export const ReadAttachmentRequestSchema: GenMessage<ReadAttachmentRequest> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 73);
+  messageDesc(file_koyo_chat_v1_chat, 75);
+
+/**
+ * Read pictures at a tile's size.
+ *
+ * @generated from message koyo.chat.v1.ReadThumbnailsRequest
+ */
+export type ReadThumbnailsRequest = Message<"koyo.chat.v1.ReadThumbnailsRequest"> & {
+  /**
+   * Their names in the host's attachments folder.
+   *
+   * @generated from field: repeated string files = 1;
+   */
+  files: string[];
+};
+
+/**
+ * Describes the message koyo.chat.v1.ReadThumbnailsRequest.
+ * Use `create(ReadThumbnailsRequestSchema)` to create a new message.
+ */
+export const ReadThumbnailsRequestSchema: GenMessage<ReadThumbnailsRequest> = /*@__PURE__*/
+  messageDesc(file_koyo_chat_v1_chat, 76);
+
+/**
+ * A picture at a tile's size.
+ *
+ * @generated from message koyo.chat.v1.ReadThumbnailsResponse
+ */
+export type ReadThumbnailsResponse = Message<"koyo.chat.v1.ReadThumbnailsResponse"> & {
+  /**
+   * The picture's name, as it was asked for.
+   *
+   * @generated from field: string file = 1;
+   */
+  file: string;
+
+  /**
+   * The WebP.
+   *
+   * @generated from field: bytes data = 2;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message koyo.chat.v1.ReadThumbnailsResponse.
+ * Use `create(ReadThumbnailsResponseSchema)` to create a new message.
+ */
+export const ReadThumbnailsResponseSchema: GenMessage<ReadThumbnailsResponse> = /*@__PURE__*/
+  messageDesc(file_koyo_chat_v1_chat, 77);
 
 /**
  * A piece of a file read back.
@@ -2123,7 +2221,7 @@ export type ReadAttachmentResponse = Message<"koyo.chat.v1.ReadAttachmentRespons
  * Use `create(ReadAttachmentResponseSchema)` to create a new message.
  */
 export const ReadAttachmentResponseSchema: GenMessage<ReadAttachmentResponse> = /*@__PURE__*/
-  messageDesc(file_koyo_chat_v1_chat, 74);
+  messageDesc(file_koyo_chat_v1_chat, 78);
 
 /**
  * What a client of the host is.
@@ -2277,6 +2375,42 @@ export const DeliveredAsSchema: GenEnum<DeliveredAs> = /*@__PURE__*/
   enumDesc(file_koyo_chat_v1_chat, 2);
 
 /**
+ * How much of a picture is read: the file as it's kept, or a light copy the host makes of it, a
+ * WebP no bigger than what it's shown at.
+ *
+ * @generated from enum koyo.chat.v1.Rendition
+ */
+export const Rendition = {
+  /**
+   * Not said: the file as it's kept.
+   *
+   * @generated from enum value: RENDITION_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED: 0,
+
+  /**
+   * A picture at a phone's screen's size: 2048 pixels on its longest side at most.
+   *
+   * @generated from enum value: RENDITION_SCREEN = 1;
+   */
+  SCREEN: 1,
+} as const;
+
+/**
+ * How much of a picture is read: the file as it's kept, or a light copy the host makes of it, a
+ * WebP no bigger than what it's shown at.
+ *
+ * @generated from enum koyo.chat.v1.Rendition
+ */
+export type Rendition = (typeof Rendition)[keyof typeof Rendition] | UnknownEnum;
+
+/**
+ * Describes the enum koyo.chat.v1.Rendition.
+ */
+export const RenditionSchema: GenEnum<Rendition> = /*@__PURE__*/
+  enumDesc(file_koyo_chat_v1_chat, 3);
+
+/**
  * The agent host's chats: the session every client keeps, its chats as lists show them and as a
  * chat's view follows one, and what the person asks of each. A refusal carries a `Failure` among
  * its status's details; a call the host lacks is `UNIMPLEMENTED`, the host being behind the
@@ -2421,6 +2555,17 @@ export const ChatService: GenService<{
     methodKind: "unary";
     input: typeof GetThreadHistoryRequestSchema;
     output: typeof GetThreadHistoryResponseSchema;
+  },
+  /**
+   * Every picture of a chat, whatever of it a client holds: those its messages attach, its tools
+   * gave back and its answers show.
+   *
+   * @generated from rpc koyo.chat.v1.ChatService.ListThreadPictures
+   */
+  listThreadPictures: {
+    methodKind: "unary";
+    input: typeof ListThreadPicturesRequestSchema;
+    output: typeof ListThreadPicturesResponseSchema;
   },
   /**
    * Changes what a chat runs with, or its title, and answers it as it is then.
@@ -2579,7 +2724,9 @@ export const ChatService: GenService<{
     output: typeof WriteAttachmentResponseSchema;
   },
   /**
-   * Reads a file a message attaches back, in pieces of 4 MiB at most, in order.
+   * Reads a file a message attaches, a tool gave back or an answer shows, in pieces of 4 MiB at
+   * most, in order.
+   * Refused with `BAD_REQUEST` for a light copy of a file that's no picture.
    *
    * @generated from rpc koyo.chat.v1.ChatService.ReadAttachment
    */
@@ -2587,6 +2734,18 @@ export const ChatService: GenService<{
     methodKind: "server_streaming";
     input: typeof ReadAttachmentRequestSchema;
     output: typeof ReadAttachmentResponseSchema;
+  },
+  /**
+   * Reads many pictures at a tile's size, each whole in a message of its own, in the order asked:
+   * a WebP, 480 pixels on its shorter side at most. A file the host hasn't, or that's no picture,
+   * is left out.
+   *
+   * @generated from rpc koyo.chat.v1.ChatService.ReadThumbnails
+   */
+  readThumbnails: {
+    methodKind: "server_streaming";
+    input: typeof ReadThumbnailsRequestSchema;
+    output: typeof ReadThumbnailsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_koyo_chat_v1_chat, 0);

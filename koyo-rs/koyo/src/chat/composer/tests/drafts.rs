@@ -384,10 +384,8 @@ fn words_taken_back_go_after_whats_typed_with_their_files_read_back_from_the_hos
     (place.chats).update(cx, |chats, cx| chats.use_over(host.connecting(), cx));
     let open = Open::thread(&place, cx);
     open.write("typed", cx);
-    let on_host = |file: &str, name: &str| Attachment {
-        file: file.into(),
-        name: name.into(),
-        mime: "application/octet-stream".into(),
+    let on_host = |file: &str, name: &str| {
+        Attachment::new(file, name, "application/octet-stream")
     };
 
     open.with(cx, |composer, window, cx| {

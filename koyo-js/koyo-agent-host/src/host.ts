@@ -5,6 +5,7 @@ import type { ChatViewStatus } from "./protocol/methods";
 import type { ChatView, Provider, ProviderReport } from "./providers/provider";
 import type { Showing } from "./showing";
 import type { Uploads } from "./threads/attachments";
+import type { Pictures } from "./threads/renditions";
 import type { Threads } from "./threads/threads";
 
 export interface Host {
@@ -18,6 +19,8 @@ export interface Host {
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
+  /** The pictures among them, with their light copies. */
+  readonly pictures: Pictures;
   /** The attachments on their way in, in pieces. */
   readonly uploads: Uploads;
   /** What a workspace service asks of the host as it moves a worktree's chats. */

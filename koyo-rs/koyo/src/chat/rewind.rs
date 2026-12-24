@@ -35,10 +35,14 @@ const FILES_STAY: &str = "Files stay as they are.";
 const WHAT_RESTORING_LEAVES: &str = "What commands and subagents changed stays as it is.";
 
 impl Chats {
-    /// Asks for `M` on its own thread, ahead of the queue: the host reads the conversation for
-    /// these and every chat's messages shouldn't wait for that. Nothing's on its way to the chat by
-    /// now, as the button only shows when it's still.
-    fn ahead_of_queue<M>(&self, params: M::Params, cx: &App) -> Task<Result<M::Result, ClientError>>
+    /// Asks for `M` on its own thread, ahead of the queue: for what the host reads the conversation
+    /// or its store for, which every chat's messages shouldn't wait for, and which has nothing on
+    /// its way to come in order with.
+    pub(super) fn ahead_of_queue<M>(
+        &self,
+        params: M::Params,
+        cx: &App,
+    ) -> Task<Result<M::Result, ClientError>>
     where
         M: Method + 'static,
         M::Params: Send + 'static,

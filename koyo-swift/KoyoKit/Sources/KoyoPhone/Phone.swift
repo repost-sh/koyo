@@ -73,6 +73,9 @@ public final class Phone {
         }
     }
 
+    /// Whether this phone is on Tailscale, as of when the network last changed or a host's state did.
+    private(set) var onTailscale = true
+    @ObservationIgnored private let looksForTailscale: @Sendable () -> Bool
     @ObservationIgnored private var core: PhoneCore?
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let name: String
@@ -83,6 +86,7 @@ public final class Phone {
     @ObservationIgnored var chats: [ChatKey: Weak<ChatSession>] = [:]
     @ObservationIgnored let chatCache = ChatCache()
     @ObservationIgnored let chatDiskCache: ChatDiskCache
+    @ObservationIgnored private(set) lazy var pictures = ChatPictures(reader: pictureReader)
     @ObservationIgnored private var terminals: [TerminalKey: Weak<TerminalSession>] = [:]
     private typealias ActTask = Task<Result<Answer, PhoneFailure>?, Never>
 
@@ -121,9 +125,11 @@ public final class Phone {
         name: String,
         release: String,
         commit: String,
-        clock: C
+        clock: C,
+        looksForTailscale: @escaping @Sendable () -> Bool = { Tailscale.isConnected() }
     ) {
         self.folder = folder
+        self.looksForTailscale = looksForTailscale
         chatDiskCache = ChatDiskCache(folder: folder)
         drafts = Draft.read(in: folder)
         self.name = name
@@ -362,10 +368,16 @@ public final class Phone {
         }
     }
 
+    func lookForTailscale() {
+        let now = looksForTailscale()
+        if onTailscale != now { onTailscale = now }
+    }
+
     func take(_ delivery: Delivery) {
         switch delivery {
         case .update(.state(let state)):
             self.state = state
+            lookForTailscale()
             let listing = PoolListing(state)
             if let listing { say(listing.joined(since: known)) }
             known = listing
@@ -447,6 +459,7 @@ public final class Phone {
         chats = [:]
         chatCache.clear()
         chatDiskCache.clear()
+        pictures.clear()
         terminals = [:]
         acting = [:]
         watchers = [:]

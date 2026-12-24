@@ -11,8 +11,10 @@ import { Store } from "../../src/store/store";
 import { ThreadActor } from "../../src/threads/actor";
 import type { Context } from "../../src/threads/context";
 import { textPrompt } from "../../src/threads/records";
+import { Pictures } from "../../src/threads/renditions";
 import { PLACES } from "./places";
 import { thread } from "./records";
+import { scratch } from "./scratch";
 import { settle } from "./wait";
 
 export class Harness {
@@ -91,6 +93,7 @@ export class Harness {
       config: () => this.config,
       place: this.#place,
       attachments: "/attachments",
+      pictures: Pictures.open("/attachments", scratch()),
       now: () => {
         this.#tick += 1;
         return new Date(Date.UTC(2026, 10, 3, 18, 0, this.#tick)).toISOString();

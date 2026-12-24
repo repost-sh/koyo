@@ -79,7 +79,10 @@ pub fn item(id: &str, ordinal: u64, body: ItemBody, seq: u64) -> Item {
 }
 
 pub fn answer(text: &str) -> ItemBody {
-    ItemBody::AssistantText(Text { text: text.into() })
+    ItemBody::AssistantText(Text {
+        text: text.into(),
+        images: Vec::new(),
+    })
 }
 
 pub fn message(text: &str) -> ItemBody {
@@ -112,6 +115,7 @@ pub fn tool_of(family: ToolFamily, label: &str) -> Tool {
         patch: None,
         files: Vec::new(),
         server: None,
+        images: Vec::new(),
     }
 }
 
@@ -129,7 +133,10 @@ pub fn subagent(description: &str) -> Subagent {
 }
 
 pub fn reasoning(said: &str) -> ItemBody {
-    ItemBody::Reasoning(Text { text: said.into() })
+    ItemBody::Reasoning(Text {
+        text: said.into(),
+        images: Vec::new(),
+    })
 }
 
 /// `body` at `ordinal` in run `r1`, done.

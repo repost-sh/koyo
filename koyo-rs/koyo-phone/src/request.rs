@@ -1,12 +1,14 @@
 //! What the app asks of the phone, and what it answers: plain data both ways, so a request
 //! crosses a C boundary as JSON and its answer, or a [`PhoneError`], comes back as JSON.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use koyo_chat_api::ids::{ItemId, ThreadId};
+use koyo_chat_api::kept::Rendition;
 use koyo_chat_api::methods::{Catalog, RequestsRespond, RespondParams, UpdateParams};
-use koyo_chat_api::model::{Item, Thread};
+use koyo_chat_api::model::{Attachment, Item, Thread};
 use koyo_chat_api::verbosity::Preset;
 use koyo_app_api::accounts::AccountPick;
 use koyo_app_api::ops::shared::{Closed, PanePlace};
@@ -22,6 +24,7 @@ use crate::checkouts;
 use crate::deleting::{self, Deleting};
 use crate::error::PhoneError;
 use crate::home;
+use crate::host;
 use crate::macs;
 use crate::panes::{self, PaneAct};
 use crate::projects::Worktree;
@@ -39,6 +42,10 @@ pub enum Request {
     /// Removes `device` from the pool for good. This phone leaves, and is answered done
     /// whether or not a host could be told.
     Remove { device: DeviceId },
+    /// Reaches every host again at once: the app is back in front, or the phone's network changed,
+    /// so a connection may be gone without a word, and a host out of reach be back. A connection
+    /// that still answers stays. Answered done, the state coming as each host is reached.
+    Reconnect {},
     /// Follows what the home is made of on `host` (`home`), each part asked for again now and
     /// each time the host's connection is back: its projects and the worktrees of each, in one
     /// list with those of every other host followed (`docs/hosts.md` 6.6), its threads, its
@@ -96,6 +103,25 @@ pub enum Request {
         thread: ThreadId,
         text: String,
         files: Vec<FileToSend>,
+    },
+    /// Every picture of `thread` on `host`, however far back, in its timeline's order, as the host
+    /// lists them.
+    ThreadPictures { host: DeviceId, thread: ThreadId },
+    /// Reads the file a chat on `host` names as `file`, what a message attached or a picture a tool
+    /// gave back, as `rendition`, into `folder`, once: answered with where it is, asking no host
+    /// when it's there already.
+    ReadFile {
+        host: DeviceId,
+        file: String,
+        rendition: Rendition,
+        folder: PathBuf,
+    },
+    /// Reads the pictures a chat on `host` names as `files`, each at a tile's size, into `folder`,
+    /// once: answered with where each is, asking the host in one go for those not there already.
+    ReadThumbnails {
+        host: DeviceId,
+        files: Vec<String>,
+        folder: PathBuf,
     },
     /// Stops `thread`'s turn on `host`, which holds what its queue has for a person.
     Stop { host: DeviceId, thread: ThreadId },
@@ -231,6 +257,12 @@ pub enum Answer {
     Closed(Closed),
     /// Text copied from a terminal's active selection, or `None` when nothing is selected.
     Text(Option<String>),
+    /// The pictures of a chat.
+    Pictures(Vec<Attachment>),
+    /// Where the file of a chat was read to.
+    File(PathBuf),
+    /// Where each of a chat's pictures is at a tile's size, by its name.
+    Thumbnails(HashMap<String, PathBuf>),
     /// The full item of an open or cached chat, read locally when expanding a collapsed work row.
     Item(Option<Box<Item>>),
     /// The colour themes a Mac can pick.
@@ -251,6 +283,10 @@ pub fn handle(
             phone.join(&code).map(|()| Answer::Done)
         }
         Request::Remove { device } => phone.remove(device).map(|()| Answer::Done),
+        Request::Reconnect {} => {
+            host::reconnect(shared);
+            Ok(Answer::Done)
+        }
         Request::Home { host } => home::follow(shared, host).map(|()| Answer::Done),
         Request::HomeHost { host } => {
             home::pick(shared, host);
@@ -292,6 +328,9 @@ pub fn handle(
             text,
             files,
         } => chats::send(shared, host, thread, text, &files).map(|()| Answer::Done),
+        pictures @ (Request::ThreadPictures { .. }
+        | Request::ReadFile { .. }
+        | Request::ReadThumbnails { .. }) => handle_pictures(shared, pictures),
         Request::Stop { host, thread } => chats::stop(shared, host, thread).map(|()| Answer::Done),
         Request::Queue { host, thread, act } => {
             chats::queue::act(shared, host, thread, act).map(|()| Answer::Done)
@@ -336,6 +375,27 @@ pub fn handle(
             Ok(Answer::Done)
         }
         worktree => handle_worktree(shared, worktree),
+    }
+}
+
+/// Lists a chat's pictures, or reads some.
+fn handle_pictures(shared: &Arc<Shared>, request: Request) -> Result<Answer, PhoneError> {
+    match request {
+        Request::ThreadPictures { host, thread } => {
+            chats::pictures(shared, host, thread).map(Answer::Pictures)
+        }
+        Request::ReadFile {
+            host,
+            file,
+            rendition,
+            folder,
+        } => chats::read_file(shared, host, &file, rendition, &folder).map(Answer::File),
+        Request::ReadThumbnails {
+            host,
+            files,
+            folder,
+        } => chats::read_thumbnails(shared, host, files, &folder).map(Answer::Thumbnails),
+        _ => Ok(Answer::Done),
     }
 }
 

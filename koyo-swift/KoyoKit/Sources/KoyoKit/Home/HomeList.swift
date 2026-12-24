@@ -2,13 +2,13 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// The home's list of repositories and worktrees, a page for each space of the Mac's sidebar in
-/// the order its marks show, swiped between sideways as the Mac's sidebar is: it opens on the
-/// space the Mac shows and stays on the one swiped to (`Navigator.space`), whichever the Mac
-/// shows after, or the one its marks in the bar are dragged to. With no Mac's spaces known it's
-/// one page of every repository. The bar floats at the bottom, the spaces' marks in its
-/// middle. Kept in its own view so pushing onto `Navigator.stack` never forces the list `ForEach` to
-/// re-evaluate on the tap frame.
+/// The home's list of repositories and worktrees, a page for each space of the Mac's sidebar in the
+/// order its marks show, swiped between sideways as the Mac's sidebar is: it opens on the space the
+/// Mac shows and stays on the one swiped to (`Navigator.space`), whichever the Mac shows after, or
+/// the one its marks in the bar are dragged to. With no Mac's spaces known it's one page of every
+/// repository. The bar floats at the bottom, the spaces' marks in its middle; while no host can be
+/// reached, the pages start under what says so (`ConnectionPill`). Kept in its own view so pushing
+/// onto `Navigator.stack` never forces the list `ForEach` to re-evaluate on the tap frame.
 struct HomeList: View {
     @Environment(\.palette) private var palette
     /// The status bar's bottom, which each page starts under, and the window's width.
@@ -19,16 +19,24 @@ struct HomeList: View {
     /// Told what asking a host something came to: its failure, or nil.
     let asked: (DeviceKey, PhoneFailure?) -> Void
     @Environment(Navigator.self) private var navigator
+    @Environment(Phone.self) private var phone
 
     var body: some View {
         let directory = navigator.directory
         let pages = directory.pages
         let shown = directory.page(swiped: navigator.space)?.id
+        let unreached = phone.unreached(phone.hosts).map(Connection.unreached)
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(pages) { page in
-                    SpacePage(page: page, status: status, failures: failures, asked: asked)
-                        .containerRelativeFrame(.horizontal)
+                    SpacePage(
+                        page: page,
+                        status: status,
+                        unreached: unreached,
+                        failures: failures,
+                        asked: asked
+                    )
+                    .containerRelativeFrame(.horizontal)
                 }
             }
             .scrollTargetLayout()
@@ -48,6 +56,10 @@ struct HomeList: View {
         .overlay {
             SystemBarBlur()
                 .ignoresSafeArea()
+        }
+        .overlay(alignment: .top) {
+            ConnectionPill(connection: unreached, ground: palette.rail)
+                .padding(.horizontal, Metrics.Home.side)
         }
         .background(palette.rail)
         .safeAreaBar(edge: .bottom, spacing: 0) {

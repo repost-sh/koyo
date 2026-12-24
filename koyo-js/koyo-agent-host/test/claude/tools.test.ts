@@ -158,6 +158,7 @@ describe("a recorded turn's tools", () => {
         patch: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 1, lines: ["+one"] }],
         files: [NOTES],
         server: null,
+        images: [],
       }],
       ["toolu_edit", "completed", {
         name: "Edit",
@@ -169,6 +170,7 @@ describe("a recorded turn's tools", () => {
         patch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-one", "+two"] }],
         files: [NOTES],
         server: null,
+        images: [],
       }],
       ["toolu_bash", "completed", {
         name: "Bash",
@@ -180,6 +182,7 @@ describe("a recorded turn's tools", () => {
         patch: null,
         files: [],
         server: null,
+        images: [],
       }],
     ]);
   });
@@ -244,6 +247,22 @@ describe("a tool call", () => {
     const outputs = ofType(events, "item.updated").map((event) =>
       event.item.kind === "tool" ? event.item.payload.output : null);
     expect(outputs).toEqual(["a", "b"]);
+  });
+
+  test("gives its pictures apart from its words", () => {
+    const { events, send } = mapped();
+    const source = { type: "base64", media_type: "image/png", data: "iVBORw==" } as const;
+    send(
+      assistant(message("m1", [toolUse("t1", "Read", { file_path: "shot.png" })])),
+      toolResults([{
+        id: "t1",
+        content: [{ type: "text", text: "Read it." }, { type: "image", source }],
+      }]),
+    );
+    expect(ofType(events, "item.updated")).toMatchObject([{
+      item: { payload: { output: "Read it." } },
+      pictures: [{ mime: "image/png", data: "iVBORw==" }],
+    }]);
   });
 
   test("open at the turn's end is the actor's to close, and forgotten here", () => {

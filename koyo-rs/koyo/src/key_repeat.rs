@@ -4,7 +4,8 @@
 //! a press acts once, at once, as before; held, the arrow acts again after a short delay, then
 //! at a steady rate a second, as many steps on each frame as the time since the last is worth.
 //! Every other key repeats as macOS repeats it, and so do the arrows with the repeat turned
-//! off in the settings, and every key in a terminal, whose program sets its own pace.
+//! off in the settings, and every key in a terminal, whose program sets its own pace; and where
+//! they step through pictures, left and right don't repeat ([`SIDEWAYS_ONCE`]).
 //!
 //! macOS hands an arrow's repeats to the app as presses like the first (they come through the
 //! input method's `doCommandBySelector:`, which says nothing of a repeat), so a repeat is
@@ -22,6 +23,7 @@ use gpui_kit::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::key_contexts::SIDEWAYS_ONCE;
 use crate::settings;
 
 /// How a held arrow repeats: the settings' `key_repeat`, read each time an arrow goes down.
@@ -115,6 +117,8 @@ fn pressed(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
     let repeat = settings::get(cx).key_repeat;
     let in_terminal =
         (window.context_stack().iter()).any(|context| context.contains(koyo_term::CONTEXT));
+    let once = matches!(keystroke.key.as_str(), "left" | "right")
+        && (window.context_stack().iter()).any(|context| context.contains(SIDEWAYS_ONCE));
     let repeater = cx.default_global::<Repeater>();
     if repeater.pressing {
         return;
@@ -148,7 +152,7 @@ fn pressed(event: &KeystrokeEvent, window: &mut Window, cx: &mut App) {
         since: now,
         repeat,
         owed: 0.,
-        stopped: false,
+        stopped: once,
         looked: now,
         active: window.is_window_active(),
         press,

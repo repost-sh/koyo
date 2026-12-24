@@ -6,6 +6,13 @@ extension Metrics {
     /// The row a message is written in: round buttons either side of the field, as tall as they are
     /// while it holds one line.
     enum Composer {
+        /// How big a picture attached to the message being written shows, how round, the room
+        /// between two and round them, and the × that takes one off.
+        static let attached: CGFloat = 64
+        static let attachedCorners: CGFloat = 12
+        static let attachedGap: CGFloat = 12
+        static let attachedEdge: CGFloat = 12
+        static let cross: CGFloat = 20
         static let control: CGFloat = 40
         static let gap: CGFloat = 8
         /// From the screen's sides to the row, and from what's under it: the home indicator's room,

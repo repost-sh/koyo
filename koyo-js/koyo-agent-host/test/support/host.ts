@@ -12,6 +12,7 @@ import { Sessions } from "../../src/rpc/sessions";
 import { Showing } from "../../src/showing";
 import { Store } from "../../src/store/store";
 import { Uploads } from "../../src/threads/attachments";
+import { Pictures } from "../../src/threads/renditions";
 import { Threads } from "../../src/threads/threads";
 import { PLACES } from "./places";
 import { scratch } from "./scratch";
@@ -44,6 +45,7 @@ export function assemble(
 ): Assembled {
   const dir = folder(root);
   mkdirSync(dir.attachments, { recursive: true });
+  const pictures = Pictures.open(dir.attachments, dir.copies);
   const store = Store.open(dir.database);
   const provider = new FakeProvider();
   const providers = [provider, ...extra];
@@ -53,6 +55,7 @@ export function assemble(
     store,
     providers,
     attachments: dir.attachments,
+    pictures,
     koyo: KOYO,
     machine: dir.machine,
     readings: dir.readings,
@@ -68,6 +71,7 @@ export function assemble(
     showing,
     providers,
     attachments: dir.attachments,
+    pictures,
     uploads: Uploads.open(dir.uploads, dir.attachments),
     moves: new Moves({
       store, threads, cli, providers, attachments: dir.attachments, places: PLACES,

@@ -15,6 +15,15 @@ package final class ChatSession {
     package let key: ChatKey
     /// Its rows, newest last, as the core last laid them out; none until it opens.
     package private(set) var rows: [ChatRow] = []
+    /// Every picture of the chat, in its timeline's order: those its host listed, however far back,
+    /// and after them those that came since (`ChatSession+Pictures`).
+    package private(set) var pictures: [Attachment] = []
+    /// The pictures of what it holds.
+    package private(set) var heldPictures: [Attachment] = []
+    /// Every one of the chat's as its host last listed them.
+    @ObservationIgnored private var listedPictures: [Attachment] = []
+    /// How many of a chat's pictures, the newest, are read ahead before it's opened.
+    private static let picturesAhead = 24
     /// Its record, as the core last said; nil until it opens.
     package private(set) var thread: ChatThread?
     /// Whether a run of it is working now, which a person can stop.
@@ -39,7 +48,7 @@ package final class ChatSession {
     /// What went wrong the last time something was asked of the chat.
     package var failure: PhoneFailure?
 
-    @ObservationIgnored private let phone: Phone
+    @ObservationIgnored let phone: Phone
     /// How many screens follow it now.
     @ObservationIgnored private var followers = 0
     /// Whether this session is awaiting a preloaded snapshot from `ChatCache` while unfollowed.
@@ -88,6 +97,9 @@ package final class ChatSession {
         guard followers > 0 || expectsPreload else { return }
         expectsPreload = false
         apply(view)
+        if followers == 0 {
+            readAhead(heldPictures.suffix(Self.picturesAhead).reversed(), as: .thumbnail)
+        }
     }
 
     private func apply(_ view: ThreadView) {
@@ -95,6 +107,11 @@ package final class ChatSession {
         isWorking = view.isWorking
         atWork = view.work.pace != nil
         if info != view.info { info = view.info }
+        let pictures = view.pictures
+        if heldPictures != pictures {
+            heldPictures = pictures
+            gatherPictures()
+        }
         if heldQueue != view.held { heldQueue = view.held }
         if let edit = queuedEdit,
             !view.runs.contains(where: { $0.id == edit.run && $0.status == .queued })
@@ -176,6 +193,19 @@ package final class ChatSession {
             return loaded
         }
         return nil
+    }
+
+    /// Takes in every picture of the chat, as its host `listed` them.
+    func list(_ listed: [Attachment]) {
+        guard listedPictures != listed else { return }
+        listedPictures = listed
+        gatherPictures()
+    }
+
+    private func gatherPictures() {
+        var known: Set<String> = []
+        let every = (listedPictures + heldPictures).filter { known.insert($0.file).inserted }
+        if pictures != every { pictures = every }
     }
 
     /// Asks what its agent offers it, for its composer's chips, once the core has said what it
@@ -292,7 +322,7 @@ package final class ChatSession {
         )
     }
 
-    private static let log = Diagnostics.logger("chats")
+    static let log = Diagnostics.logger("chats")
 
     @discardableResult
     private func ask(_ request: PhoneRequest, then use: (Answer) -> Void = { _ in }) async -> Bool {

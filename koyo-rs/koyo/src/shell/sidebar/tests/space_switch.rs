@@ -67,7 +67,7 @@ fn space(cx: &TestAppContext) -> usize {
 }
 
 fn offset(shell: &Entity<Shell>, cx: &TestAppContext) -> f32 {
-    cx.read(|cx| shell.read(cx).swipe.offset)
+    cx.read(|cx| shell.read(cx).swipe.glide.offset)
 }
 
 /// The project shown, none in a space with no project, and the space shown.
@@ -257,12 +257,12 @@ fn moved(
     cx.update(|cx| settings::update(cx, |settings| settings.loose_pages = pages));
     let rest = rail(window, cx);
     shell.update(cx, |shell, cx| {
-        shell.swipe.offset = pulled;
+        shell.swipe.glide.offset = pulled;
         cx.notify();
     });
     let now = rail(window, cx);
     shell.update(cx, |shell, cx| {
-        shell.swipe.offset = 0.;
+        shell.swipe.glide.offset = 0.;
         cx.notify();
     });
     draw(window, cx);

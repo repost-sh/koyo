@@ -19,6 +19,7 @@ import { FakeProvider } from "../../src/providers/fake";
 import type { Conversations } from "../../src/providers/provider";
 import { NOTHING } from "../../src/providers/shared/given";
 import { Store } from "../../src/store/store";
+import { Pictures } from "../../src/threads/renditions";
 import { Threads } from "../../src/threads/threads";
 import { PLACES } from "../support/places";
 import { thread } from "../support/records";
@@ -189,6 +190,7 @@ function host(dir: string, places: Places): { readonly store: Store; readonly mo
   const readings = join(dir, "readings.json");
   const threads = new Threads({
     store, providers, attachments, koyo: KOYO, machine, readings, places, now,
+    pictures: Pictures.open(attachments, join(dir, "copies")),
   });
   const cli = new CliChats({ store, threads, files: join(dir, "cli"), places, koyo: {
     program: KOYO,

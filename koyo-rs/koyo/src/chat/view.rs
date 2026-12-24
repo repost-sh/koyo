@@ -9,7 +9,9 @@
 mod context_menu;
 pub(super) mod details;
 pub(super) mod floating;
+pub(super) mod library;
 pub(super) mod picture;
+pub(super) mod picture_menu;
 mod scrolling;
 
 use std::cell::Cell;
@@ -25,7 +27,7 @@ use gpui_kit::{
 };
 use koyo_agent::ids::ThreadId;
 
-use super::Chats;
+use super::{Chats, ChatsEvent};
 use super::composer::{ChatComposer, ComposerEvent};
 use super::rewind;
 use super::subagent_bar::{KEYS, OpenParent, SubagentBar, WentToParent};
@@ -35,7 +37,6 @@ use crate::place::WorktreeId;
 use crate::settings::{self, ProjectScript};
 use crate::shell::with_menu;
 use crate::theme;
-use crate::viewer::Viewer;
 use details::{Details, Workplace};
 use floating::{CARD_GUESS, Floating};
 
@@ -96,7 +97,10 @@ pub struct ChatView {
     scrolled_to: Pixels,
     hand_scrolls: u64,
     /// The picture open over the chat.
-    pub(super) picture: Option<Entity<Viewer>>,
+    pub(super) picture: Option<picture::Opened>,
+    /// The chat's library open over it, and its pictures as its host listed them.
+    pub(super) library: Option<library::Library>,
+    listed: library::Listed,
     in_sight: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -126,7 +130,10 @@ impl ChatView {
             ChatComposer::new(c_chats, at, place, provider, c_opened, window, cx)
         });
         let this = cx.weak_entity();
-        let header = cx.new(|_| details::Controls::new());
+        let header = {
+            let this = this.clone();
+            cx.new(|_| details::Controls::new(this))
+        };
         let card = cx.new(|_| details::Card::new(this));
         let subscriptions = vec![
             cx.subscribe_in(&composer, window, |view, _, event, window, cx| {
@@ -138,6 +145,11 @@ impl ChatView {
                 }
             }),
             settings::on_change(cx, Self::float),
+            cx.subscribe(&chats, |view, _, event, cx| {
+                if matches!(event, ChatsEvent::Reached) {
+                    view.ask_pictures_again(cx);
+                }
+            }),
         ];
         let mut view = ChatView {
             chats,
@@ -156,6 +168,8 @@ impl ChatView {
             scrolled_to: Pixels::ZERO,
             hand_scrolls: 0,
             picture: None,
+            library: None,
+            listed: library::Listed::default(),
             in_sight: true,
             _subscriptions: subscriptions,
         };
@@ -182,6 +196,10 @@ impl ChatView {
             ComposerEvent::Created(thread, id) => {
                 self.show(thread.clone(), None, window, cx);
                 cx.emit(ChatViewEvent::Created(id.clone()));
+            }
+            ComposerEvent::PictureClicked(file) => {
+                self.open_picture(picture::Album::Draft, file.clone(), window, cx);
+                return;
             }
             ComposerEvent::ProviderChanged(provider) => {
                 cx.emit(ChatViewEvent::ProviderChanged(provider.clone()));
@@ -389,12 +407,20 @@ impl Render for ChatView {
             let list = (shown.timeline.clone()).cached(StyleRefinement::default().size_full());
             div().absolute().inset_0().child(list)
         });
-        div()
+        let chat = div()
             .id("chat")
             .debug_selector(|| "chat".into())
             .relative()
             .size_full()
-            .text_color(theme::palette(cx).text)
+            .on_action(cx.listener(Self::on_picture));
+        self.step_pictures(window, cx);
+        if self.picture.is_some() {
+            cx.defer_in(window, Self::ready_pages);
+        }
+        if let Some(picture) = self.picture_shown(window, cx) {
+            return chat.child(picture);
+        }
+        chat.text_color(theme::palette(cx).text)
             .when(self.bar().is_some(), |chat| {
                 chat.key_context(KEYS)
                     .on_action(cx.listener(|this, _: &OpenParent, window, cx| {
@@ -413,6 +439,6 @@ impl Render for ChatView {
             .children(self.floating_prompt(cx))
             .children(self.scroll_pill(cx))
             .child(self.composer_in_place(cx))
-            .children(self.picture_over(cx))
+            .children(self.library_over(cx))
     }
 }

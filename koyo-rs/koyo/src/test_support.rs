@@ -45,7 +45,8 @@ pub use panes::{grouped, iphone, launcher_in, term, terminal_pane, terminals_lis
 pub use pinned::{loose, pin, pinned, shown};
 #[cfg(test)]
 pub use pointer::{
-    GRAB, carry, drag, fingers, hold, hover, let_go, let_go_on, move_held, take_up, wheel,
+    GRAB, carry, drag, fingers, fingers_over, hold, hover, let_go, let_go_on, move_held, take_up,
+    wheel,
 };
 #[cfg(test)]
 pub use shells::{

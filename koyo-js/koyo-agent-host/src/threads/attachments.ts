@@ -10,6 +10,7 @@ import {
   readSync,
   renameSync,
   rmSync,
+  writeFileSync,
   writeSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -95,7 +96,7 @@ export class Uploads {
     const file = `${randomUUIDv7()}.${extension(end)}`;
     renameSync(partial, join(this.#attachments, file));
     this.#clients.delete(id);
-    return { file, name: end.name, mime: end.mime };
+    return { file, name: end.name, mime: end.mime, keptAt: now() };
   }
 
   /** Removes the unfinished uploads of `client`, which has gone. */
@@ -119,16 +120,33 @@ function extension({ name, mime }: Ending): string {
   return picture ?? named ?? "file";
 }
 
+/** Now, as the host writes a time. */
+function now(): string {
+  return new Date().toISOString();
+}
+
+/** Keeps the file of `bytes`, called `name`, in `folder` under a name of the host's. */
+export function keepBytes(
+  folder: string,
+  name: string,
+  mime: string,
+  bytes: Uint8Array,
+): Attachment {
+  const file = `${randomUUIDv7()}.${extension({ name, mime })}`;
+  writeFileSync(join(folder, file), bytes, { mode: 0o600, flag: "wx" });
+  return { file, name, mime, keptAt: now() };
+}
+
 /** A piece of an attachment read back, base64, and whether it reaches the file's end. */
 export interface ReadPiece {
   readonly data: string;
   readonly end: boolean;
 }
 
-/** Up to `ATTACHMENT_PIECE_BYTES` of the attachment `file` of `folder`, from `offset`. */
-export function readPiece(folder: string, file: string, offset: number): ReadPiece {
+/** Where the attachment `file` of `folder` is. */
+export function attachmentPath(folder: string, file: string): string {
   checkFile(folder, file);
-  return readBytes(join(folder, file), offset);
+  return join(folder, file);
 }
 
 /** Up to `ATTACHMENT_PIECE_BYTES` of the file at `path`, from `offset`. */
@@ -169,10 +187,11 @@ export function removeAttachments(folder: string, files: readonly string[]): voi
 }
 
 /**
- * Removes the files of `folder` that no message names. A file comes into the folder as the
- * message that attaches it is sent, so one no message names is one whose message never came: what
- * a client was sending as the host before stopped, or a deleted chat's left behind. Only a host
- * that serves no client yet may sweep, for that.
+ * Removes the files of `folder` that no message, tool or answer names. A file comes into the
+ * folder as the message that attaches it is sent, or as the tool that gave it back or the answer
+ * that shows it ends, so one nothing names is one whose message or row never came: what a client
+ * was sending as the host before stopped, or a deleted chat's left behind. Only a host that serves
+ * no client yet may sweep, for that.
  */
 export function sweepAttachments(folder: string, named: ReadonlySet<string>): void {
   if (!existsSync(folder)) {

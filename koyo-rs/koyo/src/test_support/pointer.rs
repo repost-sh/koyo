@@ -108,10 +108,21 @@ pub fn wheel(
 /// Two fingers on the trackpad over the middle of the sidebar, in `phase`, moved `dx` across, and
 /// what that changed drawn.
 pub fn fingers(window: AnyWindowHandle, phase: TouchPhase, dx: f32, cx: &mut TestAppContext) {
+    fingers_over(window, "sidebar", phase, dx, cx);
+}
+
+/// The same over the middle of what's called `what`.
+pub fn fingers_over(
+    window: AnyWindowHandle,
+    what: &'static str,
+    phase: TouchPhase,
+    dx: f32,
+    cx: &mut TestAppContext,
+) {
     let mut vcx = VisualTestContext::from_window(window, cx);
-    let sidebar = vcx.debug_bounds("sidebar").expect("the sidebar");
+    let over = vcx.debug_bounds(what).expect(what);
     vcx.simulate_event(ScrollEvent {
-        position: sidebar.center(),
+        position: over.center(),
         delta: ScrollDelta::Pixels(point(px(dx), px(0.))),
         modifiers: Modifiers::none(),
         touch_phase: phase,

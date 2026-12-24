@@ -2,13 +2,15 @@
 //! pointer; the wheel, a trackpad's two fingers and a drag move about; a double click goes
 //! between fitting and the file's own size; and the keys zoom and move as a browser's do.
 
+use std::time::{Duration, Instant};
+
 use gpui_kit::{
     Context, MouseDownEvent, MouseMoveEvent, PinchEvent, Pixels, Point, ScrollEvent, Window,
     actions, px,
 };
 
 use super::canvas::{clamp, layout, step, zoom_about};
-use super::view::Viewer;
+use super::view::{Clicked, Swiped, Viewer};
 
 actions!(
     viewer,
@@ -35,6 +37,9 @@ const WHEEL_LINE: f32 = 40.;
 /// How far ⌘ and the wheel go to zoom in twice as far: a notch of a mouse's wheel zooms about
 /// 15%, a trackpad's two fingers as far as they go.
 const DOUBLING: f32 = 200.;
+
+/// How soon a second click follows the first to zoom a picture that's alone.
+const TWICE_WITHIN: Duration = Duration::from_millis(250);
 
 impl Viewer {
     /// Zooms to `zoom` about `anchor`, a point of the pane, or its middle.
@@ -87,6 +92,10 @@ impl Viewer {
                 cx,
             );
         } else {
+            let fits = layout(&self.pages, self.camera.zoom).size.0 <= self.viewport.0;
+            if self.alone && fits {
+                cx.emit(Swiped(event.clone()));
+            }
             self.scroll_by((-dx, -dy), cx);
         }
     }
@@ -112,8 +121,12 @@ impl Viewer {
     ) {
         window.focus(&self.focus, cx);
         let at = local(event.position, origin);
-        if event.click_count == 2 {
+        self.dragged = false;
+        if self.is_second(event.click_count) {
             self.drag = None;
+            if self.alone {
+                cx.emit(Clicked);
+            }
             if self.camera.fit && (self.camera.zoom - 1.).abs() > 0.01 {
                 self.zoom_to(1., Some(at), cx);
             } else {
@@ -140,7 +153,29 @@ impl Viewer {
         }
         let at = local(event.position, origin);
         self.drag = Some(at);
+        self.dragged |= at != from;
         self.scroll_by((from.0 - at.0, from.1 - at.1), cx);
+    }
+
+    /// Whether a press, the `count`th in its place, is the second of two that zoom: as the system
+    /// counts them, but sooner after the first for a picture that's alone, where a click on its own
+    /// does something, and is as often followed by another.
+    fn is_second(&mut self, count: usize) -> bool {
+        if !self.alone {
+            return count == 2;
+        }
+        let first = self.clicked.take();
+        count > 1 && first.is_some_and(|at| at.elapsed() < TWICE_WITHIN)
+    }
+
+    /// The press ends: where it moved nothing, it was a click.
+    pub(super) fn let_go(&mut self, cx: &mut Context<Self>) {
+        self.drag = None;
+        if self.alone && !self.dragged {
+            self.clicked = Some(Instant::now());
+            cx.emit(Clicked);
+        }
+        cx.notify();
     }
 
     pub(super) fn zoom_in(&mut self, _: &ZoomIn, _: &mut Window, cx: &mut Context<Self>) {

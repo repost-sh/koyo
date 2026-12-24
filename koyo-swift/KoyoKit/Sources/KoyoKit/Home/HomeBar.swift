@@ -9,7 +9,7 @@ import SwiftUI
 /// the spaces' marks in the middle of the screen, on a capsule of glass, which a finger drags
 /// along to go between them (`SpaceMarks`), or over the line once there are too many to fit it.
 /// While this phone calls a host again a glass pill says so, as Mail's bar says it's updating
-/// (`ReconnectingPill`): between the buttons, or, where the marks are there, over them, the list
+/// (`ConnectionPill`): between the buttons, or, where the marks are there, over them, the list
 /// under it staying where it is.
 struct HomeBar: View {
     /// The marks of the spaces the list swipes between; none with one page.
@@ -45,7 +45,7 @@ struct HomeBar: View {
             settings
             Spacer(minLength: 0)
             if along == nil {
-                ReconnectingPill()
+                reconnecting
                 Spacer(minLength: 0)
             }
             if let mac { AccountsButton(mac: mac) }
@@ -53,11 +53,18 @@ struct HomeBar: View {
         .overlay { along?.accessibilityIdentifier("spaces") }
         .overlay(alignment: .top) {
             if along != nil {
-                ReconnectingPill()
+                reconnecting
                     .frame(height: 0, alignment: .bottom)
                     .offset(y: -Metrics.Home.overLine)
             }
         }
+    }
+
+    /// What says this phone calls hosts again, while it does.
+    private var reconnecting: ConnectionPill {
+        let calling = phone.hosts.filter { $0.state == .reconnecting }
+        let said = calling.isEmpty || phone.unreached(phone.hosts) != nil
+        return ConnectionPill(connection: said ? nil : .calling(calling))
     }
 
     private var settings: some View {

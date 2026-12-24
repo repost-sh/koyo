@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 
+import { PICTURED_INDEX } from "./attached";
 import { placeCliChats } from "./cli-folders";
 
 /** A step that brings the store's schema, and what it holds, one version on. */
@@ -101,4 +102,5 @@ export const MIGRATIONS: readonly Migration[] = [
     held INTEGER NOT NULL
   ) STRICT;
   `),
+  sql(PICTURED_INDEX),
 ];

@@ -26,10 +26,14 @@ struct RowView: View {
     private func shown(_ shows: RowShows, words: RowWords) -> some View {
         switch shows {
         case .user(let item):
-            UserMessage(item: item)
+            UserMessage(item: item, session: session)
         case .answer(let item):
-            if case .assistantText(let text) = item.body {
-                AnswerView(text: text, streams: item.status == .running)
+            if case .assistantText(let text, let images) = item.body {
+                VStack(alignment: .leading, spacing: 10) {
+                    AnswerView(text: text, streams: item.status == .running)
+                        .shows(images)
+                    AnswerPictures(pictures: images, session: session)
+                }
             }
         case .work(let steps, let folded):
             WorkGroup(line: words.line, steps: steps, folded: folded, session: session)

@@ -6,7 +6,8 @@
 //! when another size is active, for the renderer to scale. Each frame the VT thread
 //! publishes, at most once a display refresh and only when the screen changed, goes to the app
 //! packed (`packed`). When its stream ends, an attached terminal attaches again from where its
-//! engine is, calling the host again each heartbeat, then longer, until it can. One closed on
+//! engine is: at once while its host is connected, and as soon as it's connected again, or its
+//! daemon reached again, else; again after a heartbeat, then longer, while that fails. One closed on
 //! the host, by any device, is let go, and the app told (`Update::TerminalClosed`). From the
 //! moment its stream ends until it's attached again it takes no keys, and the app is told both
 //! (`Update::TerminalLink`). The app turns its wheel as the Mac's wheel turns over a terminal,
@@ -21,7 +22,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crossbeam_channel::{RecvTimeoutError, bounded};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, bounded};
 use futures::channel::mpsc::unbounded;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::client::REQUEST_TIMEOUT;
@@ -49,9 +50,6 @@ use following::{follow, hand_on};
 use page::PageGrid;
 pub use pointer::SelectUnit;
 use pointer::{clear_selection, click, copy, select, wheel};
-
-/// The longest the phone waits between tries to attach a terminal again, in heartbeats.
-const LONGEST_WAIT: u32 = 12;
 
 /// Does `act` to `terminal` on `host`.
 pub fn act(
@@ -130,6 +128,10 @@ struct Attached {
     detached: AtomicBool,
     /// Whether its stream is up: false from the moment it ended until it's attached again.
     linked: AtomicBool,
+    /// Has it attached again at once while its stream is down.
+    wake: Sender<()>,
+    /// What `wake` wakes.
+    woken: Receiver<()>,
 }
 
 /// The terminals attached, by host, and what they're drawn in.
@@ -151,11 +153,25 @@ impl Terminals {
         });
     }
 
+    /// Has each terminal attached on `host` whose stream is down attached again at once.
+    fn wake(&self, host: DeviceId) {
+        let attached = self.attached.lock();
+        for (_, attached) in attached.iter().filter(|((on, _), _)| *on == host) {
+            let _ = attached.wake.try_send(());
+        }
+    }
+
     fn get(&self, host: DeviceId, terminal: &Handle) -> Result<Arc<Attached>, PhoneError> {
         (self.attached.lock().get(&(host, terminal.clone())))
             .map(Arc::clone)
             .ok_or_else(|| PhoneError::NotAttached(terminal.clone()))
     }
+}
+
+/// `host`'s connection is up again, or its terminal daemon reached again: each terminal attached
+/// there whose stream is down is attached again at once.
+pub fn wake(shared: &Shared, host: DeviceId) {
+    shared.terminals_open.wake(host);
 }
 
 /// `host`'s terminals, each with the worktree it's in.
@@ -247,8 +263,15 @@ fn start(
     let attachment = shared.answer(host, attaching)?;
     let (updates, received) = unbounded();
     let colors = shared.terminals_open.colors(host);
-    let vt = Vt::start(terminal.as_str(), attachment.typist, attachment.stream, colors, updates)
-        .map_err(|error| PhoneError::Failed(error.to_string()))?;
+    let vt = Vt::start(
+        terminal.as_str(),
+        attachment.typist,
+        attachment.stream,
+        colors,
+        updates,
+    )
+    .map_err(|error| PhoneError::Failed(error.to_string()))?;
+    let (wake, woken) = bounded(1);
     let attached = Arc::new(Attached {
         vt,
         view: Mutex::new(attachment.view),
@@ -258,6 +281,8 @@ fn start(
         sent: Mutex::new(None),
         detached: AtomicBool::new(false),
         linked: AtomicBool::new(true),
+        wake,
+        woken,
     });
     let following = (Arc::downgrade(shared), Arc::downgrade(&attached));
     (shared.terminals_open.attached.lock()).insert((host, terminal.clone()), attached);

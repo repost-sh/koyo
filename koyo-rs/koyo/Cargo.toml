@@ -200,6 +200,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   # Liquid Glass, and the buttons on it, which a press or a click sends from (native/glass.rs).
   "NSGlassEffectView",
   "NSEvent",
+  # The menu of what shares a picture (native/share.rs).
+  "NSSharingService",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",

@@ -4,7 +4,8 @@
 //! opened, the composer while each construct is typed and with the caret in one, a chat of three
 //! prompts at each place a scroll stops with what floats there (nothing until a scroll up, then
 //! as far down as it went), the next prompt pushing a floating one up, a floating prompt opened
-//! and gone to, the same places with the setting off and Settings › Chat, and a picture clicked
+//! and gone to, the same places with the setting off and Settings › Chat, the pictures an agent's
+//! tools gave back, in the chat, all together and one of them open, and a picture clicked
 //! open in the viewer and closed with Esc. What each picture should show is checked before it's
 //! saved. Native controls, a switch among them, aren't in a picture.
 //!
@@ -83,6 +84,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
     check.composer()?;
     check.floating()?;
     check.picture()?;
+    check.library()?;
     let data = settings::data_dir().ok_or("there's no data folder")?;
     let host = koyo_daemon::agent_host::dir(&data);
     koyo_agent::client::stop_host(&host, env!("CARGO_PKG_VERSION"))

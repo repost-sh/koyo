@@ -26,9 +26,15 @@ use crate::shared::Shared;
 use crate::state::State;
 use crate::update::Update;
 
-/// How long the phone waits to dial a host again once its connection ended: one heartbeat, then
-/// twice as long each time the host can't be reached (`host`).
-pub const HEARTBEAT: Duration = Duration::from_secs(5);
+/// How long the phone waits to dial a host again once a dial of it failed: one heartbeat, then
+/// twice as long each time the host can't be reached (`host`). It's short, as iOS lets the phone
+/// run only while the person looks at it.
+pub const HEARTBEAT: Duration = Duration::from_secs(1);
+
+/// How often the phone asks a host's connection for a sign of life while it hears nothing on it
+/// ([`koyo_rpc::channel::silence`]): with none for five of these, the host is out of reach. A ping
+/// each second costs next to nothing, as the phone runs only while the person looks at it.
+pub const BEAT: Duration = Duration::from_secs(1);
 
 /// What a phone is told when it starts, its key's seed aside.
 #[derive(Clone, Debug)]
@@ -41,9 +47,12 @@ pub struct Config {
     /// Info.plist says as `script/phone` wrote it there. It is what the phone says it runs in its
     /// entry of the pool.
     pub build: Build,
-    /// How long it waits to dial a host again once its connection ended: [`HEARTBEAT`], unless a
+    /// How long it waits to dial a host again once a dial of it failed: [`HEARTBEAT`], unless a
     /// test sets less.
     pub heartbeat: Duration,
+    /// How often it asks a connection that's silent for a sign of life: [`BEAT`], unless a test sets
+    /// another.
+    pub beat: Duration,
 }
 
 impl Config {
@@ -53,6 +62,7 @@ impl Config {
             name,
             build,
             heartbeat: HEARTBEAT,
+            beat: BEAT,
         }
     }
 }

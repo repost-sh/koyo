@@ -4,23 +4,26 @@
 //! chooses another; text the agent streams into an item handed on as only that, in order with
 //! the rest.
 //! A message goes with its files, each sent up in pieces as it is sent (`docs/remote.md` 6.4),
-//! and waits in the thread's queue while a turn is on, where the app works it (`queue`).
+//! and waits in the thread's queue while a turn is on, where the app works it (`queue`). A file a
+//! chat names, a picture above all, is read back from its host into a folder of the app's.
 //! The threads open on a host are kept followed (`follows`): as its agent host or its connection
 //! comes back, each is opened again from where it was.
 
+use std::collections::HashMap;
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 
 use futures::executor::block_on_stream;
 use koyo_chat_api::events::Event;
 use koyo_chat_api::ids::{ItemId, MessageId, ThreadId};
+use koyo_chat_api::kept::{self, Rendition};
 use koyo_chat_api::methods::{
     Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams,
-    TabParams, ThreadParams, ThreadsCreate, ThreadsRead, ThreadsTab, ThreadsUpdate, TurnsSend,
-    TurnsStop, UpdateParams,
+    TabParams, ThreadParams, ThreadsCreate, ThreadsPictures, ThreadsRead, ThreadsTab,
+    ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
-use koyo_chat_api::model::{Item, Prompt, Thread};
+use koyo_chat_api::model::{Attachment, Item, Prompt, Thread};
 use koyo_chat_api::session::Notice;
 use koyo_chat_api::verbosity::Preset;
 use koyo_pool_api::DeviceId;
@@ -39,12 +42,15 @@ use crate::shared::Shared;
 use crate::update::{ThreadView, Update, slim_item};
 use held::{Held, OpenOutcome, Slot, publish_thread};
 
-/// A file to send with a message: where the app put it, and the name and type it goes by.
+/// A file to send with a message: where the app put it, and the name and type it goes by; or, for one
+/// the chat's host has already, as a picture of the chat included in it, its name there, by which it's sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileToSend {
     pub path: PathBuf,
     pub name: String,
     pub mime: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_host: Option<String>,
 }
 
 /// The threads open, by host, and how much of their work shows.
@@ -241,8 +247,9 @@ pub fn close(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(
     Ok(())
 }
 
-/// Sends `text` to `thread` on `host`, its `files` first sent up in pieces: a turn of its own,
-/// or, while one is on, a message that waits in the queue after it, as the Mac's Enter sends.
+/// Sends `text` to `thread` on `host`, those of its `files` the host hasn't first sent up in
+/// pieces: a turn of its own, or, while one is on, a message that waits in the queue after it, as
+/// the Mac's Enter sends.
 pub fn send(
     shared: &Arc<Shared>,
     host: DeviceId,
@@ -253,6 +260,10 @@ pub fn send(
     let services = shared.services(host)?;
     let mut attachments = Vec::with_capacity(files.len());
     for file in files {
+        if let Some(there) = &file.on_host {
+            attachments.push(Attachment::new(there, &file.name, &file.mime));
+            continue;
+        }
         let mut bytes = File::open(&file.path)
             .map_err(|error| PhoneError::File(format!("{}: {error}", file.path.display())))?;
         let sent = services.chats.upload(&file.name, &file.mime, &mut bytes);
@@ -270,6 +281,49 @@ pub fn send(
     shared
         .answer(host, services.chats.request::<TurnsSend>(&params))
         .map(drop)
+}
+
+/// Every picture of `thread` on `host`, however far back, in its timeline's order.
+pub fn pictures(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    thread: ThreadId,
+) -> Result<Vec<Attachment>, PhoneError> {
+    let services = shared.services(host)?;
+    let params = ThreadParams { thread_id: thread };
+    shared.answer(host, services.chats.request::<ThreadsPictures>(&params))
+}
+
+/// Where the file `file` of a chat on `host` is in `folder` as `rendition`, read from the host the
+/// first time.
+pub fn read_file(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    file: &str,
+    rendition: Rendition,
+    folder: &Path,
+) -> Result<PathBuf, PhoneError> {
+    let path = kept::place(folder, file, rendition)
+        .map_err(|error| PhoneError::File(error.to_string()))?;
+    if !path.exists() {
+        let services = shared.services(host)?;
+        shared.answer(host, services.chats.save(file, rendition, &path))?;
+    }
+    Ok(path)
+}
+
+/// Where each of the pictures `files` of a chat on `host` is in `folder` at a tile's size, those not
+/// there yet read from the host all at once; one it has none of is left out.
+pub fn read_thumbnails(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    files: Vec<String>,
+    folder: &Path,
+) -> Result<HashMap<String, PathBuf>, PhoneError> {
+    kept::thumbnails(files, folder, |missing| {
+        let services = shared.services(host)?;
+        shared.answer(host, services.chats.save_thumbnails(missing, folder))
+    })
 }
 
 /// Stops `thread`'s turn on `host`.

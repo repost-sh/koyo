@@ -64,7 +64,7 @@ fn rows(window: AnyWindowHandle, cx: &mut TestAppContext) -> Vec<Bounds<Pixels>>
 }
 
 fn offset(shell: &Entity<Shell>, cx: &TestAppContext) -> f32 {
-    cx.read(|cx| shell.read(cx).swipe.offset)
+    cx.read(|cx| shell.read(cx).swipe.glide.offset)
 }
 
 fn space(cx: &TestAppContext) -> usize {

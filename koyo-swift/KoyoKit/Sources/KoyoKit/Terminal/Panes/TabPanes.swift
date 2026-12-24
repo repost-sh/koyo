@@ -270,7 +270,7 @@ private struct TerminalSplitPane: View {
     @Environment(\.palette) private var palette
 
     var body: some View {
-        let ground = terminals.ground(of: .terminal(session.key))
+        let ground = terminals.ground(of: .terminal(session.key))?.color ?? palette.terminalCard
         let bottomReserve = SharedPaneBar.bottomOffset(
             for: info,
             insetBottom: insets.bottom,
@@ -282,6 +282,7 @@ private struct TerminalSplitPane: View {
             input: terminals.input,
             name: info.title,
             fontSize: fontSize,
+            ground: ground,
             active: active,
             visible: visible
         )
@@ -291,7 +292,7 @@ private struct TerminalSplitPane: View {
                 .frame(height: PaneStrip.height + bottomReserve)
                 .allowsHitTesting(false)
         }
-        .background(ground?.color ?? palette.terminalCard)
+        .background(ground)
         .reading(as: .terminal(session.key), of: terminals)
     }
 }

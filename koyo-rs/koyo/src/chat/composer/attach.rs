@@ -1,12 +1,13 @@
 //! What's attached to the message being written (`docs/chat.md` 5.3): pasted, dropped or chosen,
 //! or read back from the host with a message taken back, each shown as a tile above what's typed
-//! from the moment it's asked for, while it's kept off the main thread. What's sent goes with the
-//! message; anything else goes with its tile.
+//! from the moment it's asked for, while it's kept off the main thread; or a picture of the chat
+//! included in it, which its host has. A click on a picture opens it over the chat (`view/picture.rs`).
+//! What's sent goes with the message; anything else goes with its tile.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use gpui_kit::component::attachment::{Attachment as Tile, AttachmentMedia, AttachmentStatus};
+use gpui_kit::component::attachment::{AttachmentMedia, AttachmentStatus};
 use gpui_kit::{
     App, AppContext as _, Axis, ClickEvent, ClipboardItem, Context, Div, ExternalPaths,
     InteractiveElement as _, ParentElement as _, PathPromptOptions, Styled as _, Task, Window, div,
@@ -14,10 +15,12 @@ use gpui_kit::{
 };
 use koyo_agent::model::Attachment;
 
-use super::ChatComposer;
+use super::{ChatComposer, ComposerEvent};
 use crate::blocking;
-use crate::chat::attachments::{self, Picture, Source};
+use crate::chat::attachments::{self, Source};
+use crate::chat::drafts::{self, Drafted};
 use crate::chat::host_files;
+use crate::chat::thumbnails::Picture;
 use crate::theme::Palette;
 
 /// How wide and tall a tile of a picture is.
@@ -28,7 +31,7 @@ pub(super) struct Attached {
     /// Tells its tile from the others.
     id: usize,
     /// What the message will name, once it's kept.
-    kept: Option<Attachment>,
+    kept: Option<Drafted>,
     _keeping: Task<()>,
 }
 
@@ -46,7 +49,7 @@ impl ChatComposer {
     }
 
     /// Attaches `sources`, each with a tile at once, kept off the main thread.
-    pub(super) fn attach(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
+    pub(in crate::chat) fn attach(&mut self, sources: Vec<Source>, cx: &mut Context<Self>) {
         let Some(folder) = self.attachments.clone() else {
             return;
         };
@@ -76,6 +79,26 @@ impl ChatComposer {
         cx.notify();
     }
 
+    /// Keeps what's attached in `folder`, a test's own.
+    #[cfg(test)]
+    pub(in crate::chat) fn keep_attached_in(&mut self, folder: PathBuf) {
+        self.attachments = Some(folder);
+    }
+
+    /// Attaches `picture`, one of the chat's, for the person to say something of it, unless it is
+    /// already: its host has it, so nothing's read.
+    pub(in crate::chat) fn include(&mut self, picture: Attachment, cx: &mut Context<Self>) {
+        let picture = Drafted {
+            attachment: picture,
+            on_host: true,
+        };
+        if self.drafted().any(|drafted| *drafted == picture) {
+            return;
+        }
+        self.give_back_attached(vec![picture]);
+        cx.notify();
+    }
+
     /// A tile for what `kept` keeps, which has it once that's done.
     fn keeping(&mut self, kept: Task<Result<Attachment, String>>, cx: &mut Context<Self>) {
         let id = self.next_tile();
@@ -99,7 +122,10 @@ impl ChatComposer {
         match kept {
             Ok(kept) => {
                 if let Some(attached) = self.attached.iter_mut().find(|held| held.id == id) {
-                    attached.kept = Some(kept);
+                    attached.kept = Some(Drafted {
+                        attachment: kept,
+                        on_host: false,
+                    });
                 }
             }
             Err(why) => {
@@ -149,15 +175,15 @@ impl ChatComposer {
     }
 
     /// Everything attached, for a message that's going, which it now goes with.
-    pub(super) fn take_attached(&mut self) -> Vec<Attachment> {
+    pub(super) fn take_attached(&mut self) -> Vec<Drafted> {
         std::mem::take(&mut self.attached)
             .into_iter()
             .filter_map(|held| held.kept)
             .collect()
     }
 
-    /// A message didn't go, so what it attached comes back.
-    pub(super) fn give_back_attached(&mut self, attachments: Vec<Attachment>) {
+    /// Attaches what's kept already: a message didn't go, so what it attached comes back.
+    pub(super) fn give_back_attached(&mut self, attachments: Vec<Drafted>) {
         for kept in attachments {
             let id = self.next_tile();
             self.attached.push(Attached {
@@ -178,15 +204,40 @@ impl ChatComposer {
         cx.notify();
     }
 
-    /// The files of `attached`, which no message will name.
-    pub(super) fn forget(&self, attached: Vec<Attached>, cx: &App) {
-        let kept = attached.into_iter().filter_map(|held| held.kept).collect();
-        attachments::forget(self.attachments.clone(), kept, cx);
+    /// The same for what's kept as `file`.
+    pub(in crate::chat) fn detach_file(&mut self, file: &str, cx: &mut Context<Self>) {
+        let is = |held: &&Attached| {
+            (held.kept.as_ref()).is_some_and(|kept| kept.attachment.file == file)
+        };
+        if let Some(id) = self.attached.iter().find(is).map(|held| held.id) {
+            self.detach(id, cx);
+        }
     }
 
-    /// What's attached that a message could name.
-    pub(super) fn kept_attachments(&self) -> impl Iterator<Item = &Attachment> {
+    /// Where the picture attached as `file` is read from: the draft's folder, or its host.
+    pub(in crate::chat) fn attached_picture(&self, file: &str, cx: &App) -> Option<Picture> {
+        let drafted = self.drafted().find(|drafted| drafted.attachment.file == file)?;
+        if drafted.on_host {
+            let files = self.chats.read(cx).host_files()?;
+            return Some(Picture::OnHost(files.file(file)));
+        }
+        Some(Picture::Here(self.attachments.as_ref()?.join(file)))
+    }
+
+    /// The draft's own files of `attached`, which no message will name.
+    pub(super) fn forget(&self, attached: Vec<Attached>, cx: &App) {
+        let kept = attached.into_iter().filter_map(|held| held.kept).collect();
+        attachments::forget(self.attachments.clone(), drafts::own(kept), cx);
+    }
+
+    /// What's attached that a message could name, as its draft keeps it.
+    pub(super) fn drafted(&self) -> impl Iterator<Item = &Drafted> {
         self.attached.iter().filter_map(|held| held.kept.as_ref())
+    }
+
+    /// The same, as the message would.
+    pub(in crate::chat) fn kept_attachments(&self) -> impl Iterator<Item = &Attachment> {
+        self.drafted().map(|drafted| &drafted.attachment)
     }
 
     /// The tiles, if anything's attached.
@@ -200,14 +251,21 @@ impl ChatComposer {
         })
     }
 
-    fn tile(&self, attached: &Attached, p: Palette, cx: &Context<Self>) -> Tile {
+    fn tile(&self, attached: &Attached, p: Palette, cx: &Context<Self>) -> Div {
         let id = attached.id;
         let keyed = ("chat-attached", id);
         let tile = match &attached.kept {
-            Some(kept) => {
-                let read = (self.attachments.as_ref())
-                    .map(|folder| Picture::Here(folder.join(&kept.file)));
-                attachments::tile(keyed, kept, read, TILE, p)
+            Some(Drafted { attachment: kept, .. }) => {
+                let read = self.attached_picture(&kept.file, cx);
+                let tile = attachments::tile(keyed, kept, read, &self.thumbnails, TILE, p);
+                if kept.is_picture() {
+                    let file = kept.file.clone();
+                    tile.on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                        cx.emit(ComposerEvent::PictureClicked(file.clone()));
+                    }))
+                } else {
+                    tile
+                }
             }
             None => attachments::bare_tile(keyed, p)
                 .status(AttachmentStatus::Processing)
@@ -215,7 +273,10 @@ impl ChatComposer {
                 .size(px(TILE))
                 .media(AttachmentMedia::new()),
         };
-        tile.on_remove(cx.listener(move |this, _: &ClickEvent, _, cx| this.detach(id, cx)))
+        let removed = cx.listener(move |this, _: &ClickEvent, _, cx| this.detach(id, cx));
+        div()
+            .debug_selector(move || format!("chat-attached-{id}"))
+            .child(tile.on_remove(removed))
     }
 
     /// `surface`, which takes files let go over it. It's the surface rather than what holds it, as

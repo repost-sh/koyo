@@ -26,6 +26,8 @@ package enum ItemBody: Hashable, Sendable {
         package let patch: [Hunk]?
         /// How a command ended.
         package let exitCode: Int?
+        /// The pictures it gave back.
+        package let images: [Attachment]
     }
 
     /// A hunk of what an edit changed: where it starts and how long it is before and after, and
@@ -55,7 +57,8 @@ package enum ItemBody: Hashable, Sendable {
     }
 
     case userMessage(text: String, attachments: [Attachment])
-    case assistantText(String)
+    /// What the agent answered, and the pictures it shows or links to, once it's whole.
+    case assistantText(String, images: [Attachment])
     case reasoning(String)
     case tool(Tool)
     case todos([Todo])
@@ -78,7 +81,10 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
         case id, runId, status, kind, payload
     }
 
-    private struct Text: Decodable { let text: String }
+    private struct Text: Decodable {
+        let text: String
+        let images: [Attachment]
+    }
     private struct Message: Decodable {
         let text: String
         let attachments: [Attachment]
@@ -97,6 +103,16 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
         self.body = body
     }
 
+    /// The pictures it has: those its message attached, its tool gave back or its answer shows.
+    package var pictures: [Attachment] {
+        switch body {
+        case .userMessage(_, let attachments): attachments.filter(\.isPicture)
+        case .tool(let tool): tool.images.filter(\.isPicture)
+        case .assistantText(_, let images): images
+        default: []
+        }
+    }
+
     /// Whether text streams into it as its agent writes it: an answer's words or a thought's.
     package var streams: Bool {
         switch body {
@@ -111,7 +127,8 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
     package func appending(_ text: String) -> Item {
         let grown: ItemBody
         switch body {
-        case .assistantText(let held): grown = .assistantText(held + text)
+        case .assistantText(let held, let images):
+            grown = .assistantText(held + text, images: images)
         case .reasoning(let held): grown = .reasoning(held + text)
         default: return self
         }
@@ -131,7 +148,9 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
         case "user_message":
             let message = try payload(Message.self)
             body = .userMessage(text: message.text, attachments: message.attachments)
-        case "assistant_text": body = .assistantText(try payload(Text.self).text)
+        case "assistant_text":
+            let answer = try payload(Text.self)
+            body = .assistantText(answer.text, images: answer.images)
         case "reasoning": body = .reasoning(try payload(Text.self).text)
         case "tool": body = .tool(try payload(ItemBody.Tool.self))
         case "todos": body = .todos(try payload(Todos.self).todos)

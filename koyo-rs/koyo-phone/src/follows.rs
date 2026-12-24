@@ -9,13 +9,15 @@
 //! on, the keeper says that it can't be: a Mac's settings and a checkout as none, and of a part of
 //! the home only that it said all it will there, what it said last staying (`home`); a Mac's look
 //! and its accounts stay as it said them last too, and nothing is said of them. Then it's followed
-//! again after a heartbeat, a list after a second, and twice as long each time that fails on the
+//! again after a heartbeat, and twice as long each time that fails on the
 //! same connection, up to the longest the phone waits to dial a host, a list only while its host is
 //! connected; and at once when its host's connection is up again, its service is reached again, its
 //! host says its app started, or a session with that app opens; until it's let go, or the phone
 //! stops. What it hands on is of the connection it was asked on, and of a Mac's app the session it
 //! was asked in, as the home takes a host's answers by (`home`): one asked with no connection up, or
-//! on one that ended since, is followed again on the connection up now as soon as it's woken.
+//! on one that ended since, is followed again on the connection up now as soon as it's woken. One
+//! that failed as another connection took the place of the one it was asked on is asked for on that
+//! one at once, and whoever waits for it is told what that comes to alone.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -33,9 +35,6 @@ use crate::shared::Shared;
 use crate::spaces::{self, Sidebar};
 use crate::update::Update;
 use crate::{chats, checkouts, layouts, lists, macs};
-
-/// The longest a list waits before it's asked for again the first time.
-const LISTED_AGAIN: Duration = Duration::from_secs(1);
 
 /// What's followed, each with its keeper.
 #[derive(Default)]
@@ -254,6 +253,9 @@ fn keep(shared: &Weak<Shared>, followed: &Followed, woken: &Receiver<()>) {
         let host = followed.host();
         let on = phone.connections.number_up(&host);
         let watched = followed.watch(&phone, on);
+        if watched.is_err() && phone.connections.replaced(&host, on) {
+            continue;
+        }
         phone.follows.tell(followed, watched.as_ref().map(drop));
         match watched {
             Ok(watching) => {
@@ -272,7 +274,7 @@ fn keep(shared: &Weak<Shared>, followed: &Followed, woken: &Receiver<()>) {
         if failed.replace(at) == Some(at) {
             wait = (wait * 2).min(heartbeat * LONGEST_WAIT);
         } else {
-            wait = if followed.is_list() { heartbeat.min(LISTED_AGAIN) } else { heartbeat };
+            wait = heartbeat;
             if let Some(lost) = followed.lost() {
                 lost.hand(&phone, on, app);
             }

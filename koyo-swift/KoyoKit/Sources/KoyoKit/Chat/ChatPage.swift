@@ -12,8 +12,9 @@ import SwiftUI
 /// changes, while the person is there; scrolled away, it stays where they left it, and a round
 /// glass button over the timeline just above the composer, which takes no room of the composer's
 /// bar, takes it back to its end. A touch on the chat lets the keyboard or the panel go, and a drag
-/// down it the keyboard. While its host isn't connected a line says so and nothing is sent, what's
-/// written staying, as the Mac keeps a draft. It follows its chat while it shows; what the chat's
+/// down it the keyboard. While its host is called again the home's pill says so over the chat, and
+/// while it's out of reach a line does, and nothing is sent, what's written staying, as the Mac
+/// keeps a draft. It follows its chat while it shows; what the chat's
 /// agent offers the composer is asked for once the agent is known, and again as the agent changes.
 struct ChatPage: View {
     @Environment(\.palette) private var palette
@@ -35,14 +36,17 @@ struct ChatPage: View {
     /// Incremented to ask the timeline to scroll back to its end when the person taps `toEnd`.
     @State private var scrollToEndTick = 0
 
-    /// What the line over the chat says while its host isn't connected; nil while it's
-    /// connected, or the pool doesn't list it.
-    private var hostLine: (words: String, calling: Bool)? {
-        phone.device(tab.session.key.host).flatMap(Words.hostLine)
+    /// The chat's host, as the pool lists it.
+    private var host: Device? { phone.device(tab.session.key.host) }
+
+    /// What there is to say of the connection to the chat's host.
+    private var connection: Connection? {
+        host.flatMap { phone.connection(to: [$0], calling: $0.state == .reconnecting ? [$0] : nil) }
     }
 
     var body: some View {
         let session = tab.session
+        let hostLine = host.flatMap(Words.hostLine)
         ChatTimeline(
             session: session,
             atEnd: $atEnd,
@@ -63,7 +67,7 @@ struct ChatPage: View {
             VStack(spacing: 0) {
                 Color.clear.frame(height: insets.top)
                 if let hostLine {
-                    HostLine(words: hostLine.words, calling: hostLine.calling)
+                    HostLine(words: hostLine)
                         .accessibilityIdentifier("chat-link")
                 }
             }
@@ -78,7 +82,7 @@ struct ChatPage: View {
                     provider: session.thread?.provider,
                     active: active,
                     typing: active && tab.made,
-                    sends: hostLine == nil,
+                    sends: host.map { $0.state == .connected } ?? true,
                     focused: $keyboard,
                     panel: panel,
                     keyboard: keyboardHeight,
@@ -104,10 +108,15 @@ struct ChatPage: View {
             if keyboard { keyboardHeight = height }
         }
         .overlay(alignment: .top) {
-            FailureBanner(failure: session.failure, host: phone.device(session.key.host))
-                .padding(.top, insets.top)
+            VStack(spacing: Metrics.Page.margin) {
+                FailureBanner(failure: session.failure, host: host)
+                ConnectionPill(connection: connection, ground: palette.chat)
+            }
+            .padding(.top, insets.top)
         }
         .background(palette.chat)
+        .opensPictures(of: session)
+        .readsPicturesAhead(of: session, while: active)
         .followChat(session)
         .readsChat(session, while: active)
         .task(id: session.thread?.provider) {
@@ -381,7 +390,7 @@ private struct ChatTimeline: View {
     private static func estimatedHeight(of row: ChatRow) -> CGFloat {
         switch row.shows {
         case .answer(let item):
-            if case .assistantText(let text) = item.body {
+            if case .assistantText(let text, _) = item.body {
                 return max(64, CGFloat(text.utf8.count) * 0.42)
             }
             return 64

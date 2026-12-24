@@ -53,8 +53,8 @@ pub enum DeviceState {
     ThisDevice,
     /// A host whose connection is up.
     Connected,
-    /// A host whose connection ended, which this phone is dialing again and hasn't yet failed to
-    /// reach.
+    /// A host this phone is dialing, since it started or since the host's connection ended, and
+    /// hasn't yet failed to reach for long.
     Reconnecting,
     /// A host this phone couldn't reach the last time it dialed, and is dialing again.
     Offline,

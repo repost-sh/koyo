@@ -8,6 +8,7 @@ import { Readings } from "../src/daemon/readings";
 import type { AccountLimits } from "../src/protocol/limits";
 import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
+import { Pictures } from "../src/threads/renditions";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
 import { PLACES } from "./support/places";
@@ -60,6 +61,7 @@ describe("the usage the chats heard", () => {
       store,
       providers: [provider],
       attachments: scratch(),
+      pictures: Pictures.open(scratch(), scratch()),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
       readings: file,

@@ -88,6 +88,28 @@ fn a_png_is_read_at_its_size_with_its_see_through_pixels_as_they_were() {
 }
 
 #[test]
+fn a_tile_is_filled_with_the_middle_of_its_picture() {
+    let folder = scratch("viewer-filling");
+    let bands = RgbaImage::from_fn(900, 300, |x, _| match x / 300 {
+        0 => Rgba([255, 0, 0, 255]),
+        1 => Rgba([0, 255, 0, 255]),
+        _ => Rgba([0, 0, 255, 255]),
+    });
+    let path = folder.join("bands.png");
+    bands.save(&path).unwrap();
+    let tile = picture::filling(&path, 144).unwrap();
+    let pixels = tile.as_bytes(0).unwrap();
+    assert_eq!(pixels.len(), 144 * 144 * 4);
+    for at in [8, 72, 135] {
+        let pixel = &pixels[(72 * 144 + at) * 4..][..4];
+        assert!(
+            pixel[1] > 200 && pixel[0] < 90 && pixel[2] < 90,
+            "{pixel:?} at {at}"
+        );
+    }
+}
+
+#[test]
 fn a_jpeg_is_decoded_no_larger_than_it_is_shown() {
     let folder = scratch("viewer-jpeg");
     let opaque = RgbaImage::from_fn(800, 400, |x, _| {

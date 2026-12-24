@@ -12,6 +12,8 @@ struct SessionScreen: View {
     let status: CGFloat
     let screenWidth: CGFloat
     @State private var closing: Session?
+    /// The chat whose library is open.
+    @State private var library: ChatKey?
     @State private var failure: PhoneFailure?
     @State private var bottomInset: CGFloat
     /// The stack's tab, kept while the screen is mounted so it still draws as it's popped, after
@@ -67,10 +69,14 @@ struct SessionScreen: View {
                 stop: tab?.stop,
                 width: Metrics.Page.headerWidth(for: screenWidth),
                 make: make,
+                showLibrary: { library = $0 },
                 closeTab: { session in
                     if let tab { closeFocus(session, tab: tab) }
                 }
             )
+        }
+        .sheet(item: $library) { key in
+            PictureLibrary(session: phone.chat(key))
         }
         .closeConfirmation(about: $closing, asked: \.askBeforeClosing) { session in
             if let tab { closeNow(session, tab: tab) }
@@ -122,16 +128,17 @@ struct SessionScreen: View {
     }
 }
 
-/// The header of a session's screen, `width` wide, kept apart so the keyboard's frames don't draw it
-/// again: iOS's back button to the list, then the tab's badge, stacked for a tab of a Mac's layout
-/// with several panes, and title, and under them its worktree, which lists the worktrees with
-/// sessions open, a worktree picked opening its first session in place of this one. It reads its
-/// session and its worktree alone, the worktrees with sessions open only while they're listed. Its menu makes a terminal or a
-/// chat in the tab's worktree, stops a chat's turn while one works (`stop`), closes it, and opens
-/// Settings; for a session a tab of a Mac's layout shows, it splits and closes the pane shown and
-/// moves and closes the tab too (`PaneMenu`), and closing the session is called so. On the tab's
-/// info, which is always there, nothing is offered to close, and it names the chat the info is
-/// about. While the home lists the session in no worktree, there's none.
+/// The header of a session's screen, `width` wide, kept apart so the keyboard's frames don't draw
+/// it again: iOS's back button to the list, then the tab's badge, stacked for a tab of a Mac's
+/// layout with several panes, and title, and under them its worktree, which lists the worktrees
+/// with sessions open, a worktree picked opening its first session in place of this one. It reads
+/// its session and its worktree alone, the worktrees with sessions open only while they're listed.
+/// Its menu makes a terminal or a chat in the tab's worktree, shows a chat's pictures all together
+/// (`PictureLibrary`), stops a chat's turn while one works (`stop`), closes it, and opens Settings;
+/// for a session a tab of a Mac's layout shows, it splits and closes the pane shown and moves and
+/// closes the tab too (`PaneMenu`), and closing the session is called so. On the tab's info, which
+/// is always there, nothing is offered to close, and it names the chat the info is about. While the
+/// home lists the session in no worktree, there's none.
 private struct SessionScreenToolbar: ToolbarContent {
     let route: Route
     /// The terminals of the tab, over whose ground the header reads; nil before the tab opens.
@@ -140,6 +147,7 @@ private struct SessionScreenToolbar: ToolbarContent {
     let stop: (() -> Void)?
     let width: CGFloat
     let make: (SessionKind, Worktree) -> Void
+    let showLibrary: (ChatKey) -> Void
     let closeTab: (Session) -> Void
     @Environment(Phone.self) private var phone
     @Environment(Navigator.self) private var navigator
@@ -175,6 +183,13 @@ private struct SessionScreenToolbar: ToolbarContent {
                     }
                     Button(Words.makeChat, systemImage: SessionKind.chat.symbol) {
                         make(.chat, worktree)
+                    }
+                }
+                if case .chat(let chat) = shownSession.id {
+                    Section {
+                        Button(Words.media, systemImage: "photo.on.rectangle") {
+                            showLibrary(chat)
+                        }
                     }
                 }
                 Section {

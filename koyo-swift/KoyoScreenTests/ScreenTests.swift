@@ -69,7 +69,7 @@ struct ScreenTests {
     }
 
     /// The page of the chat `session`, as its tab shows it.
-    private static func page(of session: ChatSession, on phone: Phone) -> some View {
+    static func page(of session: ChatSession, on phone: Phone) -> some View {
         ChatPage(
             tab: ChatTab(phone: phone, session: session),
             insets: EdgeInsets()
@@ -84,6 +84,12 @@ struct ScreenTests {
 
     @Test func terminal() async throws {
         let phone = Given.phone(taking: try Given.home())
+        try await Screen.check("terminal", try Self.terminalPage(on: phone).page)
+    }
+
+    /// The page of the first terminal the home of `phone` lists, a command run in it, and which
+    /// terminal it is.
+    static func terminalPage(on phone: Phone) throws -> (page: some View, terminal: TerminalKey) {
         let (host, _, listed) = try Given.sessions(of: try Given.listed())
         let screen = try TerminalScreen.frame(
             of: listed.record.handle,
@@ -97,9 +103,9 @@ struct ScreenTests {
             worktree: nil,
             insets: EdgeInsets()
         )
-        try await Screen.check(
-            "terminal",
-            page.environment(Navigator(phone: phone)).environment(phone)
+        return (
+            page.environment(Navigator(phone: phone)).environment(phone),
+            TerminalKey(host: host, terminal: listed.record.handle)
         )
     }
 

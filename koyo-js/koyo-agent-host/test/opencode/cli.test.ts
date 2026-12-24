@@ -16,6 +16,7 @@ import {
 import { type Config, DEFAULT_CONFIG } from "../../src/providers/provider";
 import { KOYO_TOOLS_PROMPT } from "../../src/providers/shared/prompts";
 import { Store } from "../../src/store/store";
+import { Pictures } from "../../src/threads/renditions";
 import { Threads } from "../../src/threads/threads";
 import { cliChat as chat, DATA, KOYO, koyoSettings, ready } from "../support/cli";
 import { harnessAt, nowhere } from "../support/harness";
@@ -258,6 +259,7 @@ describe("a provider whose chats run in its own CLI only", () => {
       store: Store.open(":memory:"),
       providers: [new FakeProvider(), provider(settings())],
       attachments: scratch(),
+      pictures: Pictures.open(scratch(), scratch()),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",

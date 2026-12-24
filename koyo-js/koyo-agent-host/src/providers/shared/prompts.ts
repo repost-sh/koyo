@@ -11,7 +11,9 @@ export const KOYO_PROMPT =
   + "clicked. When you name a file, or a line in one, write it as a Markdown link whose target "
   + "is its path, relative to the working directory or absolute, with #L and the line number "
   + "for a line: [viewer/mod.rs](src/viewer/mod.rs), [mod.rs:42](src/viewer/mod.rs#L42). "
-  + "Don't put these links in backticks.";
+  + "Don't put these links in backticks. To show the person a picture, write it as a Markdown "
+  + "image whose target is its file's path, ![what it shows](/path/to/picture.png): they see it "
+  + "in the chat, on their phone too.";
 
 /**
  * What an agent is told while it has Koyo's tools (docs/chat.md O1): they show their work in
@@ -125,9 +127,15 @@ export function imageMime(mime: string): ImageMime | undefined {
   }
 }
 
+/** A picture as providers send and give one: its type and its bytes, base64. */
+export interface Picture {
+  readonly mime: ImageMime;
+  readonly data: string;
+}
+
 /** Provider-agnostic turn prompt: inline base64 images plus combined text and file paths. */
 export interface PreparedPrompt {
-  readonly images: readonly { readonly mime: ImageMime; readonly data: string }[];
+  readonly images: readonly Picture[];
   readonly text: string;
 }
 

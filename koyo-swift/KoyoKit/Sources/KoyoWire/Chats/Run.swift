@@ -1,10 +1,56 @@
 import Foundation
 
-/// A file sent with a message.
-package struct Attachment: Decodable, Hashable, Sendable {
+/// A file of a chat its host keeps: one sent with a message, or a picture a tool gave back or an
+/// answer shows.
+package struct Attachment: Decodable, Hashable, Sendable, Identifiable {
+    /// The host's name for it, which no other file of the host's has.
+    package let file: String
     package let name: String
     package let mime: String
+    /// For a picture an answer shows: what it's written as there, the target of each image and link
+    /// to it that differs.
+    package let sources: [String]?
+    /// When the host kept it; nil for one kept before it noted that.
+    let keptAt: HostTime?
+    /// For a picture an answer shows: what the answer calls it, where that's more than its name.
+    package let title: String?
+
+    /// What it's called, its file's name where the chat has no better.
+    package var called: String { title ?? name }
+
+    package var id: String { file }
+
+    package var kept: Date? { keptAt?.date }
 }
+
+extension Attachment {
+    /// A file not sent yet, which the phone keeps: named by where it is.
+    package init(_ file: FileToSend) {
+        self.init(
+            file: file.path,
+            name: file.name,
+            mime: file.mime,
+            sources: nil,
+            keptAt: nil,
+            title: nil
+        )
+    }
+}
+
+/// A file attached to a message, while it's composed and once it's sent: its name and its type.
+package protocol AttachedFile {
+    var name: String { get }
+    var mime: String { get }
+}
+
+extension AttachedFile {
+    /// Whether it's a picture, which a chat shows and opens as one.
+    package var isPicture: Bool { mime.hasPrefix("image/") }
+}
+
+extension FileToSend: AttachedFile {}
+
+extension Attachment: AttachedFile {}
 
 /// What a run's message said.
 package struct Prompt: Decodable, Hashable, Sendable {

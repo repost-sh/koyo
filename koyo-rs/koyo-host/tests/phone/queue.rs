@@ -12,7 +12,7 @@ use super::chats::open;
 use super::{TestPhone, started};
 
 /// A chat made on `host` and opened on `phone`, by its id.
-fn opened(phone: &TestPhone, host: DeviceId, cwd: String) -> ThreadId {
+pub(super) fn opened(phone: &TestPhone, host: DeviceId, cwd: String) -> ThreadId {
     let made = phone.phone().request(Request::CreateThread { host, cwd });
     let Ok(Answer::Thread(thread)) = made else {
         panic!("a new thread was answered {made:?}");
@@ -22,7 +22,7 @@ fn opened(phone: &TestPhone, host: DeviceId, cwd: String) -> ThreadId {
 }
 
 /// Sends `text` to `thread` on `host` from `phone`.
-fn say(phone: &TestPhone, host: DeviceId, thread: &ThreadId, text: &str) {
+pub(super) fn say(phone: &TestPhone, host: DeviceId, thread: &ThreadId, text: &str) {
     let send = Request::Send {
         host,
         thread: thread.clone(),

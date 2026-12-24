@@ -22,7 +22,10 @@ use gpui_kit::{App, Bounds, Context, ElementId, Entity, Pixels, SharedString, Ta
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, NSObjectProtocol as _};
 use objc2::{MainThreadMarker, msg_send, sel};
-use objc2_app_kit::{NSButton, NSCellImagePosition, NSEventMask, NSGlassEffectView, NSView};
+use objc2_app_kit::{
+    NSAppearance, NSAppearanceCustomization as _, NSAppearanceNameDarkAqua, NSButton,
+    NSCellImagePosition, NSEventMask, NSGlassEffectView, NSView,
+};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::surface::Surface;
@@ -72,6 +75,13 @@ pub enum Round {
     By(f64),
 }
 
+/// Which look glass takes: the window's, or the dark one, over a black page whatever the theme.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Tone {
+    Window,
+    Dark,
+}
+
 /// The glass in its surface, the view its buttons are in, and the buttons, each sending its
 /// action to a target of its own; and the capsules of glass on it, each where it was last put.
 struct Native {
@@ -96,16 +106,18 @@ struct Placed {
     frame: Option<NSRect>,
 }
 
-/// The glass `id` names, as `round` as it says, with `buttons` on it, a part each, none where
-/// GPUI hears the part: none where there's no glass, and GPUI draws and hears all of it.
+/// The glass `id` names, as `round` as it says and in `tone`, with `buttons` on it, a part each,
+/// none where GPUI hears the part: none where there's no glass, and GPUI draws and hears all of it.
 pub fn glass(
     id: impl Into<ElementId>,
-    round: Round,
+    (round, tone): (Round, Tone),
     buttons: Vec<Option<Button>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Entity<Glass>> {
-    let glass = window.use_keyed_state(id.into(), cx, |window, cx| Glass::new(round, window, cx));
+    let glass = window.use_keyed_state(id.into(), cx, |window, cx| {
+        Glass::new((round, tone), window, cx)
+    });
     let hosted = glass.update(cx, |glass, cx| {
         glass.native.as_ref()?;
         glass.tell(buttons, window, cx);
@@ -115,8 +127,8 @@ pub fn glass(
 }
 
 impl Glass {
-    fn new(round: Round, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let native = match Native::new(round, window) {
+    fn new((round, tone): (Round, Tone), window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let native = match Native::new(round, tone, window) {
             Ok(native) => Some(native),
             Err(why) => {
                 static SAID: Once = Once::new();
@@ -202,12 +214,17 @@ impl Glass {
 }
 
 impl Native {
-    fn new(round: Round, window: &Window) -> Result<Native, String> {
+    fn new(round: Round, tone: Tone, window: &Window) -> Result<Native, String> {
         let main = MainThreadMarker::new().ok_or("not on the main thread")?;
         if AnyClass::get(c"NSGlassEffectView").is_none() {
             return Err("this macOS has no Liquid Glass".into());
         }
         let glass = NSGlassEffectView::new(main);
+        if tone == Tone::Dark {
+            // SAFETY: a constant `AppKit` defines.
+            let dark = unsafe { NSAppearanceNameDarkAqua };
+            glass.setAppearance(NSAppearance::appearanceNamed(dark).as_deref());
+        }
         let content = NSView::new(main);
         glass.setContentView(Some(&content));
         let surface = Surface::unclipped(window, &glass)?;

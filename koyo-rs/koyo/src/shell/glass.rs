@@ -25,7 +25,7 @@ use gpui_kit::{
 use gpui_kit::Entity;
 
 #[cfg(target_os = "macos")]
-use crate::native::glass::{Glass, Round};
+use crate::native::glass::{Glass, Round, Tone};
 use crate::symbol::{Spec, Symbol};
 
 /// What a button on glass does as it's pressed or clicked, with where it's laid out.
@@ -173,11 +173,36 @@ pub fn shape(
     window: &mut Window,
     cx: &mut App,
 ) -> Stateful<Div> {
-    let id = id.into();
+    toned(id.into(), (height, false), parts, faded, window, cx)
+}
+
+/// A shape of glass as [`shape`] makes one, over a black page: dark whatever the theme, what GPUI
+/// draws on it in white.
+pub fn on_black(
+    id: impl Into<ElementId>,
+    height: f32,
+    parts: Vec<Part>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    toned(id.into(), (height, true), parts, 1., window, cx).text_color(gpui_kit::white())
+}
+
+fn toned(
+    id: ElementId,
+    (height, dark): (f32, bool),
+    parts: Vec<Part>,
+    faded: f32,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
     #[cfg(target_os = "macos")]
     let hosted = {
-        let buttons = (parts.iter()).map(|part| part.on_glass(window, cx)).collect();
-        crate::native::glass::glass(id.clone(), Round::Ends, buttons, window, cx)
+        let buttons = (parts.iter())
+            .map(|part| part.on_glass(window, cx))
+            .collect();
+        let tone = if dark { Tone::Dark } else { Tone::Window };
+        crate::native::glass::glass(id.clone(), (Round::Ends, tone), buttons, window, cx)
     };
     #[cfg(target_os = "macos")]
     let on_glass = hosted.is_some();
@@ -198,7 +223,7 @@ pub fn shape(
         None => shape,
     };
     #[cfg(not(target_os = "macos"))]
-    let _ = (faded, cx);
+    let _ = (faded, dark, cx);
     shape.id(id)
 }
 
@@ -240,7 +265,8 @@ impl Pane {
         #[cfg(target_os = "macos")]
         {
             let round = Round::By(f64::from(radius));
-            let hosted = crate::native::glass::glass(id, round, Vec::new(), window, cx);
+            let hosted =
+                crate::native::glass::glass(id, (round, Tone::Window), Vec::new(), window, cx);
             Pane {
                 hosted,
                 raised: Cell::new(0),

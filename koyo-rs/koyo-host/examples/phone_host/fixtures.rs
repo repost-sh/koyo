@@ -26,6 +26,7 @@ mod layouts;
 mod lost;
 mod made;
 mod made_home;
+mod pictures;
 mod projects;
 mod terminals;
 mod worktrees;

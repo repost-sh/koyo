@@ -23,7 +23,7 @@ use parking_lot::Mutex;
 use crate::error::PhoneError;
 use crate::feed::Feed;
 use crate::follows::Follows;
-use crate::host::{self, Connections, Up};
+use crate::host::{self, Connections, Reach, Up};
 use crate::layouts::Layouts;
 use crate::lists::{self, Lists};
 use crate::phone::Config;
@@ -162,14 +162,15 @@ impl Shared {
                     DeviceState::ThisDevice
                 } else if entry.address().is_none() {
                     DeviceState::NotAHost
-                } else if self.connections.is_up(device) {
-                    DeviceState::Connected
-                } else if self.connections.is_reconnecting(device) {
-                    DeviceState::Reconnecting
-                } else if held.set_up_again.contains(device) {
-                    DeviceState::SetUpAgain
                 } else {
-                    DeviceState::Offline
+                    match self.connections.reach(device) {
+                        Reach::Up(_) => DeviceState::Connected,
+                        Reach::Calling => DeviceState::Reconnecting,
+                        Reach::Unreached if held.set_up_again.contains(device) => {
+                            DeviceState::SetUpAgain
+                        }
+                        Reach::Unreached => DeviceState::Offline,
+                    }
                 },
                 services: self.reached.stand(device),
             })
@@ -238,7 +239,7 @@ impl Shared {
     /// Whether `host`'s connection is up, or this phone is dialing it again and hasn't yet failed
     /// to reach it: not offline.
     pub fn reachable(&self, host: &DeviceId) -> bool {
-        self.connections.is_up(host) || self.connections.is_reconnecting(host)
+        self.connections.reach(host) != Reach::Unreached
     }
 
     /// The build `host` runs, as its entry says, while it's a member.

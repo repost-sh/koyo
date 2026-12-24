@@ -25,7 +25,7 @@ impl Render for List {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         track(div(), window, cx)
             .track_focus(&self.focus)
-            .key_context("RepeatList")
+            .key_context(&*format!("RepeatList {SIDEWAYS_ONCE}"))
             .on_action(cx.listener(|this, _: &Down, _, cx| {
                 this.steps += 1;
                 cx.notify();
@@ -51,6 +51,7 @@ fn list_with(repeat: KeyRepeat, cx: &mut TestAppContext) -> (AnyWindowHandle, En
         let list = Some("RepeatList");
         cx.bind_keys([
             KeyBinding::new("down", Down, list),
+            KeyBinding::new("right", Down, list),
             KeyBinding::new("backspace", Back, list),
         ]);
     });
@@ -102,6 +103,18 @@ fn frames(count: usize, every: Duration, window: AnyWindowHandle, cx: &mut TestA
 
 fn steps(list: &Entity<List>, cx: &mut TestAppContext) -> usize {
     list.read_with(cx, |list, _| list.steps)
+}
+
+#[gpui_kit::test]
+fn a_side_arrow_held_where_it_steps_a_whole_at_a_time_acts_once_a_press(cx: &mut TestAppContext) {
+    let (window, list) = list(cx);
+    press("right", window, cx);
+    frames(60, FRAME, window, cx);
+    press("right", window, cx);
+    assert_eq!(steps(&list, cx), 1);
+    release("right", window, cx);
+    press("right", window, cx);
+    assert_eq!(steps(&list, cx), 2);
 }
 
 #[gpui_kit::test]

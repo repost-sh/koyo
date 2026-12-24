@@ -16,6 +16,8 @@ struct ComposerRow: View {
     /// Whether the panel is open, whose place `+` then says the keyboard takes.
     let panelOpen: Bool
     let canSend: Bool
+    /// Whether the message is on its way.
+    let sending: Bool
     let block: Namespace.ID
     let togglePanel: () -> Void
     let takePhoto: () -> Void
@@ -40,21 +42,27 @@ struct ComposerRow: View {
         let stage = dictation.stage
         let button = Metrics.Composer.control + Metrics.Composer.gap
         ZStack(alignment: .bottom) {
-            ComposerField(session: session, dictation: dictation, says: says, focused: focused)
-                .composerGlass(
-                    .field,
-                    in: block,
-                    shape: .rect(
-                        cornerRadius: ComposerField.corners(stage),
-                        style: .continuous
-                    )
+            ComposerField(
+                session: session,
+                dictation: dictation,
+                says: says,
+                sending: sending,
+                focused: focused
+            )
+            .composerGlass(
+                .field,
+                in: block,
+                shape: .rect(
+                    cornerRadius: ComposerField.corners(stage),
+                    style: .continuous
                 )
-                .padding(.leading, stage.showsRecorder ? 0 : button)
-                .padding(.trailing, stage.isLocked ? 0 : showsCamera ? 2 * button : button)
-                .padding(
-                    .bottom,
-                    stage.isLocked ? Metrics.Composer.control + Metrics.Recorder.heardGap : 0
-                )
+            )
+            .padding(.leading, stage.showsRecorder ? 0 : button)
+            .padding(.trailing, stage.isLocked ? 0 : showsCamera ? 2 * button : button)
+            .padding(
+                .bottom,
+                stage.isLocked ? Metrics.Composer.control + Metrics.Recorder.heardGap : 0
+            )
             HStack(spacing: Metrics.Composer.gap) {
                 if stage.isLocked {
                     discard

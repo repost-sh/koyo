@@ -32,6 +32,7 @@ use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
 
+pub use attachments::EachThumbnail;
 pub use follow::{Followed, Following};
 pub use moves::Pieces;
 

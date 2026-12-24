@@ -27,6 +27,7 @@ fn a_steps_words_and_output_can_be_selected_and_a_click_still_opens_it(cx: &mut 
         patch: None,
         files: Vec::new(),
         server: None,
+        images: Vec::new(),
     });
     let (window, _, view, _) =
         shell_with_chat("chat-select", settled_with("0001", vec![("c", ran)]), cx);

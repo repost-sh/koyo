@@ -15,7 +15,8 @@ import SwiftUI
 /// followed while the app is in front, asked for again of every host as the app comes back and of
 /// a host as it connects, and the core hands the home on whole once it all answered; until it
 /// comes again, the home it handed last is drawn. A host that can't
-/// be reached keeps what it listed last, its repositories saying how it stands. What's drawn moves
+/// be reached keeps what it listed last, its repositories saying how it stands, and once none can, or
+/// a session's own can't, a pill says why (`ConnectionPill`). What's drawn moves
 /// on its own only while the app is in front.
 struct HomeView: View {
     let phone: Phone
@@ -161,11 +162,14 @@ struct HomeView: View {
         .ignoresSafeArea(.keyboard)
     }
 
-    /// What asking each host something last failed with, in the phone's words.
+    /// What asking each host something last failed with, in the phone's words; not for one out of
+    /// reach, which says how it stands.
     private var worded: [DeviceKey: String] {
         Dictionary(
-            uniqueKeysWithValues: failures.map { host, failure in
-                (host, Words.failed(failure, host: phone.device(host)))
+            uniqueKeysWithValues: failures.compactMap { key, failure in
+                let host = phone.device(key)
+                guard host.flatMap({ phone.unreached([$0]) }) == nil else { return nil }
+                return (key, Words.failed(failure, host: host))
             }
         )
     }

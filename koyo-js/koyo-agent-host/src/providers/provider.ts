@@ -28,6 +28,7 @@ import type {
   Usage,
 } from "../protocol/model";
 import type { ProviderCli } from "./cli";
+import type { Picture } from "./shared/prompts";
 
 export type Capabilities = Readonly<ProviderCapabilities>;
 
@@ -222,6 +223,8 @@ export type ItemEvent =
     readonly key: string;
     readonly item: ItemBody;
     readonly status: Item["status"];
+    /** The pictures a tool gave back that no report before had, which the thread keeps. */
+    readonly pictures?: readonly Picture[];
   }
   | { readonly type: "notice"; readonly level: NoticeLevel; readonly text: string };
 

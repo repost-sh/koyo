@@ -71,6 +71,7 @@ use self::turn::{RECALLING, STOPPABLE, Turn};
 use super::chosen::Settings;
 use super::drafts::{self, DraftOf};
 use super::thread::ChatThread;
+use super::thumbnails::Thumbnails;
 use super::{Chats, Connection};
 use crate::menu::Trigger;
 use crate::place::WorktreeId;
@@ -94,6 +95,8 @@ pub(super) enum ComposerEvent {
     Sent,
     /// The first send made the chat's thread, which the composer now sends to.
     Created(Entity<ChatThread>, ThreadId),
+    /// A picture attached to what's being written was clicked: its file in the draft.
+    PictureClicked(String),
     /// The chat's provider changed before first send, or when opened from its thread.
     ProviderChanged(String),
 }
@@ -149,6 +152,7 @@ pub(super) struct ChatComposer {
     unsent: Option<Sending>,
     /// Where what's attached is kept.
     attachments: Option<PathBuf>,
+    thumbnails: Entity<Thumbnails>,
     /// The chat whose draft it writes to, unless another composer is.
     draft: Option<DraftOf>,
     /// The text's version and the caret, as last written to its draft.
@@ -211,6 +215,7 @@ impl ChatComposer {
         let subscriptions = Self::subscriptions(&text, &chats, window, cx);
         let connection = chats.read(cx).connection().clone();
         let held = chats.read(cx).held(&cwd);
+        let thumbnails = Thumbnails::new(&chats, cx);
         let attachments = drafts::attachments_folder(cx);
         let placement = Rc::new(Placement::default());
         let activity = cx.new(|cx| Activity::new(placement.clone(), cx));
@@ -242,6 +247,7 @@ impl ChatComposer {
             tiles_made: 0,
             unsent: None,
             attachments,
+            thumbnails,
             draft: None,
             draft_written: None,
             turn: Turn::default(),

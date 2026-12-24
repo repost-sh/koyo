@@ -87,7 +87,7 @@ fn swipe(drawn: &mut Drawn, pages: LoosePages, name: &str, said: &mut Vec<String
     for _ in 0..4 {
         fingers(drawn, TouchPhase::Moved, -30.)?;
     }
-    let along = drawn.cx.read(|cx| shell.read(cx).swipe.offset);
+    let along = drawn.cx.read(|cx| shell.read(cx).swipe.glide.offset);
     let mid = first_row()?;
     let saved = save_with(drawn, &format!("sidebar-unpinned-{name}-mid-swipe"), Part::Rows)?;
     said.push(format!(

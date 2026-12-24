@@ -2,34 +2,32 @@
 //! name of its own, until the message goes and the host keeps it (`host_files.rs`). A picture goes
 //! to the model as an image, so it's made to fit what the model takes; any other file is only
 //! copied, and the agent is told its path. Keeping one reads and writes, so it's for off the main
-//! thread. The tiles that show them are made here too, each picture drawn from a small copy of it.
+//! thread. The tiles that show them are made here too, each picture drawn from a small copy of it
+//! (`thumbnails.rs`).
 
 use std::error::Error;
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder, OpenOptions};
-use std::future::Future;
-use std::io::{self, Cursor, Write as _};
+use std::io::{Cursor, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use gpui_kit::component::attachment::{
     Attachment as Tile, AttachmentContent, AttachmentMedia, AttachmentTitle,
 };
 use gpui_kit::{
-    App, AppContext as _, Asset, Axis, ClipboardEntry, ClipboardItem, ElementId, ImageCacheError,
-    ParentElement as _, RenderImage, SharedString, Styled as _, Window, px,
+    App, AppContext as _, Axis, ClipboardEntry, ClipboardItem, ElementId, Entity,
+    ParentElement as _, SharedString, Styled as _, px,
 };
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, Frame, ImageFormat, ImageReader, RgbaImage};
+use image::{DynamicImage, ImageFormat, ImageReader};
 use koyo_agent::ids::MessageId;
 use koyo_agent::model::Attachment;
 
-use super::host_files::HostFile;
-use crate::blocking::{self, Blocking};
-use crate::shell::{file_icon, file_name};
+use super::thumbnails::{self, Picture, Thumbnails};
 use crate::shell::icon;
+use crate::shell::{file_icon, file_name};
 use crate::theme::Palette;
 
 /// The longest side a picture goes to the model with.
@@ -42,8 +40,6 @@ const JPEG_QUALITIES: [u8; 3] = [85, 60, 35];
 const PASTED: &str = "Pasted image";
 /// What a file is said to be that isn't a picture, which is all the host needs to know of it.
 const SOME_FILE: &str = "application/octet-stream";
-/// The side of the small copy of a picture tiles draw: the biggest tile's, on a Retina screen.
-const THUMBNAIL: u32 = 320;
 /// How wide a tile that names a file gets.
 const FILE_TILE: f32 = 180.;
 
@@ -99,7 +95,7 @@ pub(super) fn sources_of(pasted: &ClipboardItem) -> Vec<Source> {
 pub(super) fn keep(source: Source, folder: &Path) -> Result<Attachment, String> {
     let name = source.name().to_string();
     match kept(source, folder) {
-        Ok((file, mime)) => Ok(Attachment { file, name, mime }),
+        Ok((file, mime)) => Ok(Attachment::new(file, name, mime)),
         Err(why) => Err(format!("Can't attach {name}: {why}.")),
     }
 }
@@ -202,34 +198,28 @@ pub(super) fn fresh_name(extension: &str) -> String {
 }
 
 /// The tile of what's kept: a picture filling a square `side` wide, and any other file by its name.
-/// `read` is where its picture is read from; without it there's none to read.
+/// `read` is where its picture is read from, and `thumbnails` what keeps it for the view the tile is
+/// in; without it there's none to read.
 pub(super) fn tile(
     id: impl Into<ElementId>,
     attachment: &Attachment,
     read: Option<Picture>,
+    thumbnails: &Entity<Thumbnails>,
     side: f32,
     p: Palette,
 ) -> Tile {
     let tile = bare_tile(id, p);
-    match read.filter(|_| shows_picture(attachment)) {
-        Some(picture) => tile
-            .axis(Axis::Vertical)
-            .size(px(side))
-            .media(
-                AttachmentMedia::new().src(move |window: &mut Window, cx: &mut App| {
-                    window.use_asset::<Thumbnail>(&picture, cx)
-                }),
-            ),
+    match read.filter(|_| attachment.is_picture()) {
+        Some(picture) => {
+            let small = thumbnails::filling_square(thumbnails, picture, side);
+            let drawn = AttachmentMedia::new().src(small);
+            tile.axis(Axis::Vertical).size(px(side)).media(drawn)
+        }
         None => tile
             .w(px(FILE_TILE))
             .media(AttachmentMedia::new().child(icon(file_icon(&attachment.name), 14.)))
             .content(AttachmentContent::new().title(AttachmentTitle::new(attachment.name.clone()))),
     }
-}
-
-/// Whether what's kept is a picture, which its tile shows and a click opens in Koyo's viewer.
-pub(super) fn shows_picture(attachment: &Attachment) -> bool {
-    attachment.mime.starts_with("image/")
 }
 
 /// A tile with nothing in it yet, in the theme's colours over the composer or a bubble.
@@ -238,55 +228,6 @@ pub(super) fn bare_tile(id: impl Into<ElementId>, p: Palette) -> Tile {
         .id(id)
         .bg(p.text.opacity(0.08))
         .border_color(p.hairline)
-}
-
-/// Where a tile's picture is read from: a draft's file on this client, or a message's on the host.
-#[derive(Clone, Hash)]
-pub(super) enum Picture {
-    Here(PathBuf),
-    OnHost(HostFile),
-}
-
-impl Picture {
-    fn bytes(&self, may: Blocking<'_>) -> Result<Vec<u8>, ImageCacheError> {
-        let path = match self {
-            Picture::Here(path) => path.clone(),
-            Picture::OnHost(file) => (file.here(may))
-                .map_err(|error| ImageCacheError::Asset(error.to_string().into()))?,
-        };
-        fs::read(path).map_err(|error: io::Error| ImageCacheError::Io(Arc::new(error)))
-    }
-}
-
-/// A picture as a tile draws it. The size a tile can show, as the picture itself could be 2048 px
-/// a side, and what's drawn stays in memory as long as the app runs.
-enum Thumbnail {}
-
-impl Asset for Thumbnail {
-    type Source = Picture;
-    type Output = Result<Arc<RenderImage>, ImageCacheError>;
-
-    fn load(picture: Picture, cx: &mut App) -> impl Future<Output = Self::Output> + Send + 'static {
-        let read = blocking::spawn(cx.background_executor(), move |may| picture.bytes(may));
-        async move {
-            let picture = image::load_from_memory(&read.await?)
-                .map_err(|error| ImageCacheError::Image(Arc::new(error)))?;
-            Ok(Arc::new(RenderImage::new(vec![Frame::new(thumbnail(
-                &picture,
-            ))])))
-        }
-    }
-}
-
-/// A small copy of `picture`, filling the square, its pixels in the blue-first order GPUI draws.
-fn thumbnail(picture: &DynamicImage) -> RgbaImage {
-    let mut small = picture
-        .resize_to_fill(THUMBNAIL, THUMBNAIL, FilterType::Triangle)
-        .into_rgba8();
-    for pixel in small.as_chunks_mut::<4>().0 {
-        pixel.swap(0, 2);
-    }
-    small
 }
 
 #[cfg(test)]
@@ -443,14 +384,6 @@ mod tests {
 
         let gone = keep(Source::File(root.join("gone.txt")), &folder).unwrap_err();
         assert!(gone.starts_with("Can't attach gone.txt: "), "{gone}");
-    }
-
-    #[test]
-    fn a_thumbnail_fills_its_square_with_the_pixels_blue_first() {
-        let red = RgbImage::from_pixel(1000, 500, Rgb([255, 0, 0]));
-        let small = thumbnail(&DynamicImage::ImageRgb8(red));
-        assert_eq!(small.dimensions(), (THUMBNAIL, THUMBNAIL));
-        assert_eq!(small.get_pixel(0, 0).0, [0, 0, 255, 255]);
     }
 
     #[test]

@@ -24,6 +24,7 @@ import {
   text,
   type ToolBody,
 } from "../shared/bounds";
+import type { Picture } from "../shared/prompts";
 
 const Patched: z.ZodType<Pick<FileEditOutput, "structuredPatch">> = z.object({
   structuredPatch: z.array(Hunk),
@@ -151,6 +152,7 @@ export function toolStarted(name: string, input: unknown, kept: Json = bounded(i
       patch: null,
       files: files(name, fields),
       server: mcpParts(name)?.server ?? null,
+      images: [],
     },
   };
 }
@@ -162,6 +164,8 @@ export interface ToolResult {
   readonly isError: boolean;
   /** The CLI's structured result, when the message carried only this one (pitfall 32). */
   readonly structured: unknown;
+  /** The pictures the result had. */
+  readonly pictures: readonly Picture[];
 }
 
 /** A tool call once its result came. */

@@ -32,7 +32,9 @@ use std::path::Path;
 
 use gpui_kit::{App, KeyBinding};
 
-pub use view::Viewer;
+pub use bitmap::release;
+pub use picture::{filling, within};
+pub use view::{Clicked, Swiped, Viewer};
 
 use canvas::Fit;
 

@@ -136,7 +136,7 @@ extension ScreenTests {
                 "runId": runID,
                 "status": isLive ? "running" : "completed",
                 "kind": "assistant_text",
-                "payload": ["text": answerText],
+                "payload": ["text": answerText, "images": [] as [[String: Any]]] as [String: Any],
             ])
             rows.append([
                 "id": ["item": answerID],

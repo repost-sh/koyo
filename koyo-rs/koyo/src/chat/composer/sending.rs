@@ -8,12 +8,13 @@ use gpui_kit::{Context, Entity, Window};
 use koyo_agent::client::ClientError;
 use koyo_agent::ids::{MessageId, ThreadId};
 use koyo_agent::methods::Delivery;
-use koyo_agent::model::{Attachment, Prompt};
+use koyo_agent::model::Prompt;
 use koyo_agent::requests::{Decision, Response};
 
 use super::asked::Asked;
 use super::{ChatComposer, ComposerEvent};
 use crate::blocking;
+use crate::chat::drafts::{self, Drafted};
 use crate::chat::thread::ChatThread;
 use crate::chat::{attachments, host_files};
 use crate::history;
@@ -22,7 +23,7 @@ use crate::history;
 /// prompt names as the host has them once they've gone up.
 pub(super) struct Sending {
     pub(super) prompt: Prompt,
-    pub(super) attached: Vec<Attachment>,
+    pub(super) attached: Vec<Drafted>,
 }
 
 /// What's sent of what's typed: all of it, as markdown, but the blank lines and spaces round it.
@@ -144,13 +145,13 @@ impl ChatComposer {
         }
     }
 
-    /// Sends the files of `attached`, kept in the draft's `folder`, up to the host, then `prompt`
-    /// naming them there. The next message waits meanwhile. They go up with every try, as a host
-    /// that started again since the last has let go of what came then.
+    /// Sends the files of `attached` the host hasn't, kept in the draft's `folder`, up to it, then
+    /// `prompt` naming them all there. The next message waits meanwhile. They go up with every try,
+    /// as a host that started again since the last has let go of what came then.
     fn upload(
         &mut self,
         prompt: Prompt,
-        attached: Vec<Attachment>,
+        attached: Vec<Drafted>,
         folder: PathBuf,
         delivery: Delivery,
         window: &mut Window,
@@ -216,7 +217,7 @@ impl ChatComposer {
         let folder = self.attachments.clone();
         cx.spawn_in(window, async move |this, cx| match sent.await {
             Ok(_) => {
-                cx.update(|_, cx| attachments::forget(folder, sending.attached, cx))
+                cx.update(|_, cx| attachments::forget(folder, drafts::own(sending.attached), cx))
                     .ok();
             }
             Err(error) => {

@@ -5,9 +5,12 @@ import { pathToFileURL } from "node:url";
 import { constants, Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import type { Attachment, Run } from "../src/protocol/model";
+import { toolStarted } from "../src/providers/claude/tools";
+import type { ToolBody } from "../src/providers/shared/bounds";
 import { MIGRATIONS } from "../src/store/migrations";
 import { Store } from "../src/store/store";
-import { userMessage } from "../src/threads/records";
+import { newItem, userMessage } from "../src/threads/records";
 import { prompt } from "./support/actor";
 import { request, run, text, thread } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
@@ -38,6 +41,39 @@ function store(path = ":memory:"): Store {
   open.push(opened);
   return opened;
 }
+
+test("lists a chat's pictures in its timeline's order, those of waiting messages last", () => {
+  const chats = store();
+  const chat = thread();
+  const image = (file: string): Attachment => ({ file, name: file, mime: "image/png" });
+  const sent = (attachments: Attachment[], status: Run["status"] = "completed"): Run => {
+    const made = run(chat);
+    return { ...made, status, prompt: { ...made.prompt, attachments } };
+  };
+  const gave = (...images: Attachment[]): ToolBody => {
+    const read = toolStarted("Read", { file_path: "shots" });
+    return { ...read, payload: { ...read.payload, images } };
+  };
+  const notes: Attachment = { file: "n.md", name: "n.md", mime: "application/octet-stream" };
+  const first = sent([notes, image("1.png")]);
+  const second = sent([image("4.png")]);
+  const undone = sent([image("gone.png")], "removed");
+  const waits = sent([image("5.png")], "queued");
+  chats.commit(chat.id, {
+    thread: chat,
+    runs: [first, second, undone, waits],
+    items: [
+      newItem(second, 3, gave(), "completed"),
+      userMessage(second, 2, second.prompt, "turn"),
+      newItem(first, 1, gave(image("2.png"), image("3.png")), "completed"),
+      userMessage(first, 0, first.prompt, "turn"),
+      userMessage(undone, 4, undone.prompt, "turn"),
+    ],
+  });
+  expect(chats.pictures(chat.id).map(({ file }) => file)).toStrictEqual([
+    "1.png", "2.png", "3.png", "4.png", "5.png",
+  ]);
+});
 
 describe("commit", () => {
   test("stamps every row it writes with the thread's next change number", () => {
@@ -165,7 +201,7 @@ describe("reading a thread", () => {
     expect(chats.latest(chat.id, 10)).toStrictEqual({ runs: [], items: [], requests: [] });
   });
 
-  test("names the files its messages attach, one that joined a run's too", () => {
+  test("names the files its messages attach, one that joined a run's too, and tools gave", () => {
     const chats = store();
     const chat = thread();
     const started = run(chat);
@@ -173,13 +209,18 @@ describe("reading a thread", () => {
     const b = { file: "b.png", name: "b.png", mime: "image/png" };
     const first = { ...started, prompt: { ...started.prompt, attachments: [a] } };
     const joined = { ...started.prompt, attachments: [b] };
+    const read = toolStarted("Read", { file_path: "c.png" });
+    const c = { file: "c.png", name: "c.png", mime: "image/png" };
+    const tool: ToolBody = { ...read, payload: { ...read.payload, images: [c] } };
     chats.commit(chat.id, {
       thread: chat,
       runs: [first],
-      items: [userMessage(first, 1, joined, "steer")],
+      items: [userMessage(first, 1, joined, "steer"), newItem(first, 2, tool, "completed")],
     });
-    expect(chats.attachments(chat.id).toSorted()).toStrictEqual(["a.png", "b.png"]);
-    expect(chats.allAttachments()).toStrictEqual(new Set(["a.png", "b.png"]));
+    expect(chats.attachments(chat.id).toSorted()).toStrictEqual(["a.png", "b.png", "c.png"]);
+    expect(chats.pictures(chat.id)).toStrictEqual([b, c]);
+    expect(chats.attachmentsIn(chat.cwd)).toStrictEqual(["a.png", "b.png", "c.png"]);
+    expect(chats.allAttachments()).toStrictEqual(new Set(["a.png", "b.png", "c.png"]));
   });
 
   test("lists threads, the most recently changed first", () => {

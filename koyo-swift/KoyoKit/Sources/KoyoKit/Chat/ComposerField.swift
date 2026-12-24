@@ -12,6 +12,8 @@ struct ComposerField: View {
     let dictation: Dictation
     /// What it says while nothing's written.
     let says: String
+    /// Whether the message is on its way, its files going up.
+    let sending: Bool
     let focused: FocusState<Bool>.Binding
 
     var body: some View {
@@ -46,8 +48,8 @@ struct ComposerField: View {
     private var written: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !session.draft.photos.isEmpty {
-                AttachedFiles(files: session.draft.photos)
-                    .padding(.top, Metrics.Composer.textEdge)
+                AttachedFiles(session: session, focused: focused)
+                    .disabled(sending)
             }
             TextField(says, text: $session.draft.text, axis: .vertical)
                 .lineLimit(1...8)
@@ -57,28 +59,5 @@ struct ComposerField: View {
                 .accessibilityIdentifier("composer")
         }
         .frame(minHeight: Metrics.Composer.control)
-    }
-}
-
-/// What's attached to the message, a capsule each, side by side.
-private struct AttachedFiles: View {
-    let files: [FileToSend]
-    @Environment(\.palette) private var palette
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(files, id: \.path) { file in
-                    Label(file.name, systemImage: file.symbol)
-                        .font(.caption)
-                        .fixedSize()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(palette.text.opacity(0.1), in: .capsule)
-                }
-            }
-            .padding(.horizontal, Metrics.Composer.textEdge)
-        }
-        .scrollIndicators(.hidden)
     }
 }

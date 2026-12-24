@@ -5,6 +5,7 @@ import type { Thread, ThreadSummary } from "../protocol/model";
 import type { ChatView, Config } from "../providers/provider";
 import type { Store } from "../store/store";
 import type { ThreadActor } from "./actor";
+import type { Pictures } from "./renditions";
 
 export interface Context {
   readonly store: Store;
@@ -16,6 +17,8 @@ export interface Context {
   readonly place: Place;
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
+  /** The pictures among them, with their light copies. */
+  readonly pictures: Pictures;
   readonly now: () => string;
   /** Tells the threads' watchers that what lists show of the thread changed. */
   readonly summarized: (summary: ThreadSummary) => void;
@@ -30,3 +33,12 @@ export interface Context {
   /** The actor of a subagent's new thread, working on `prompt`; `stop` asks it to stop. */
   readonly spawn: (thread: Thread, prompt: string, stop: () => void) => ThreadActor;
 }
+
+/**
+ * What a thread's state tells beyond its subscribers, the moves' holds it answers to, and where it
+ * reads the pictures its answers show and keeps them.
+ */
+export type Told = Pick<
+  Context,
+  "summarized" | "limited" | "changed" | "holds" | "pictures" | "place"
+>;

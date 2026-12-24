@@ -77,9 +77,11 @@ struct MarkdownSectionView: View, Equatable {
 
 /// `blocks` one under the other, with the room Primer leaves between them, in words `em` big:
 /// `quoted`, in a quote's quieter words; the first as far from `after`, the block before them, as
-/// Primer leaves it; the last's words revealed lately fading in, its `tail`.
+/// Primer leaves it; the last's words revealed lately fading in, its `tail`; and without what only
+/// stands for pictures the chat shows under them (`ShownPictures`).
 struct MarkdownBlocks: View {
     @Environment(\.palette) private var palette
+    @Environment(\.shownPictures) private var shown
     let blocks: [MarkdownBlock]
     let em: CGFloat
     let quoted: Bool
@@ -87,6 +89,7 @@ struct MarkdownBlocks: View {
     var tail: TailWords?
 
     var body: some View {
+        let blocks = blocks.without(shown)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { at, block in
                 MarkdownBlockView(
@@ -96,14 +99,14 @@ struct MarkdownBlocks: View {
                     tail: at == blocks.count - 1 ? tail : nil
                 )
                 .equatable()
-                .padding(.top, room(over: at))
+                .padding(.top, room(over: at, in: blocks))
             }
         }
         .foregroundStyle(quoted ? palette.muted : palette.text)
     }
 
     /// The room over the block at `at`, after the one before it here, or `after` for the first.
-    private func room(over at: Int) -> CGFloat {
+    private func room(over at: Int, in blocks: [MarkdownBlock]) -> CGFloat {
         let before = at == 0 ? after : blocks[at - 1]
         return before.map { Self.room(over: blocks[at], after: $0) } ?? 0
     }

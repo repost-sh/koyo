@@ -517,6 +517,9 @@ impl RenderOnce for Attachment {
                         this.invisible()
                             .group_hover(REMOVE_GROUP, |this| this.visible())
                     })
+                    // Koyo: the control owns its presses, as the actions slot does, so removing
+                    // an attachment doesn't also click the card under it.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(remove_button(id, on_remove, cx)),
             )
             .into_any_element()

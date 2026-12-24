@@ -47,6 +47,7 @@ fn snapshot(id: &str, item: &str, seq: u64) -> ThreadSnapshot {
             status: ItemStatus::Running,
             body: ItemBody::AssistantText(Text {
                 text: "Hello ".into(),
+                images: Vec::new(),
             }),
             seq,
         }],

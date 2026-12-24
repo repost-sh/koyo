@@ -3,10 +3,10 @@
 
 use gpui_kit::{App, Context, Focusable as _, Window};
 use koyo_agent::ids::ThreadId;
-use koyo_agent::model::{Attachment, Prompt};
+use koyo_agent::model::Prompt;
 
 use super::ChatComposer;
-use crate::chat::drafts::{self, Draft, DraftOf};
+use crate::chat::drafts::{self, Draft, DraftOf, Drafted};
 
 impl ChatComposer {
     /// Takes up its chat's draft, and shows what's in it.
@@ -61,9 +61,12 @@ impl ChatComposer {
     }
 
     /// A file of the draft's that's gone would only stop the message going.
-    fn give_back_those_there(&mut self, attachments: Vec<Attachment>) {
+    fn give_back_those_there(&mut self, attachments: Vec<Drafted>) {
         let folder = self.attachments.as_deref();
-        let there = |kept: &Attachment| folder.is_some_and(|in_it| in_it.join(&kept.file).exists());
+        let there = |kept: &Drafted| {
+            kept.on_host
+                || folder.is_some_and(|folder| folder.join(&kept.attachment.file).exists())
+        };
         self.give_back_attached(attachments.into_iter().filter(there).collect());
     }
 
@@ -76,7 +79,7 @@ impl ChatComposer {
         let text = self.text.read(cx);
         let written = Some((text.version(), text.cursor()));
         if written == self.draft_written
-            && self.kept_attachments().eq(drafts::attachments_of(of, cx))
+            && self.drafted().eq(drafts::attachments_of(of, cx))
         {
             return;
         }
@@ -84,7 +87,7 @@ impl ChatComposer {
         let draft = Draft {
             text: text.value().to_string(),
             cursor: text.cursor(),
-            attachments: self.kept_attachments().cloned().collect(),
+            attachments: self.drafted().cloned().collect(),
         };
         drafts::write(of, draft, cx);
     }

@@ -1,10 +1,12 @@
 import type { AccountLimits } from "../../protocol/limits";
 import type { Command } from "../../protocol/methods";
+import type { Item } from "../../protocol/model";
 import type { SessionSink } from "../provider";
 import type { ToolBody } from "../shared/bounds";
-import { blockText, commandsOf, mapPlan, mapToolCall } from "./mapping";
+import type { Picture } from "../shared/prompts";
+import { blockText, commandsOf, mapPlan, mapToolCall, picturesIn } from "./mapping";
 import { usageFromAcp } from "./results";
-import type { ConfigOption, Meta, SessionUpdate, UsageUpdate } from "./schema";
+import type { ConfigOption, Meta, SessionUpdate, ToolCallPayload, UsageUpdate } from "./schema";
 
 interface StreamItem {
   readonly kind: "assistant_text" | "reasoning";
@@ -35,6 +37,10 @@ export class AcpStream {
   #stream: StreamItem | undefined;
   readonly #tools = new Map<string, ToolBody>();
   readonly #declined = new Set<string>();
+  /** The pictures each running call has given back so far: an update's stand for all before. */
+  readonly #pictures = new Map<string, readonly Picture[]>();
+  /** The calls that ended, whose pictures were reported. */
+  readonly #ended = new Set<string>();
 
   constructor(sink: SessionSink, callbacks: StreamCallbacks) {
     this.#sink = sink;
@@ -58,8 +64,7 @@ export class AcpStream {
     this.#turnSeq += 1;
     this.#planStarted = false;
     this.#lastUsage = undefined;
-    this.#tools.clear();
-    this.#declined.clear();
+    this.#forgetTools();
     this.#stream = undefined;
   }
 
@@ -68,8 +73,14 @@ export class AcpStream {
     this.flush();
     this.#planStarted = false;
     this.#lastUsage = undefined;
+    this.#forgetTools();
+  }
+
+  #forgetTools(): void {
     this.#tools.clear();
     this.#declined.clear();
+    this.#pictures.clear();
+    this.#ended.clear();
   }
 
   /** Marks a tool call as declined by the user and updates its timeline row if shown. */
@@ -205,15 +216,36 @@ export class AcpStream {
     }
     const mapped = mapToolCall(update, prev, this.#declined.has(update.toolCallId));
     this.#tools.set(update.toolCallId, mapped.body);
+    const { body: item, status } = mapped;
+    const pictures = this.#picturesGiven(update, status);
     const key = `tool:${update.toolCallId}`;
     if (prev === undefined) {
-      this.#sink.event({ type: "item.started", key, item: mapped.body });
-      if (mapped.status !== "running") {
-        this.#sink.event({ type: "item.updated", key, item: mapped.body, status: mapped.status });
+      this.#sink.event({ type: "item.started", key, item });
+      if (status === "running") {
+        return;
       }
-      return;
     }
-    this.#sink.event({ type: "item.updated", key, item: mapped.body, status: mapped.status });
+    this.#sink.event({ type: "item.updated", key, item, status, pictures });
+  }
+
+  /** The pictures a call gave back, once, as it ends: until then an update may replace them. */
+  #picturesGiven(
+    { toolCallId, content }: ToolCallPayload,
+    status: Item["status"],
+  ): readonly Picture[] {
+    if (this.#ended.has(toolCallId)) {
+      return [];
+    }
+    const given = content === undefined
+      ? this.#pictures.get(toolCallId) ?? []
+      : picturesIn(content);
+    if (status === "pending" || status === "running") {
+      this.#pictures.set(toolCallId, given);
+      return [];
+    }
+    this.#ended.add(toolCallId);
+    this.#pictures.delete(toolCallId);
+    return given;
   }
 
   #append(kind: "assistant_text" | "reasoning", text: string): void {

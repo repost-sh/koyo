@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crossbeam_channel::Receiver;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use koyo_frame::Behind;
-use koyo_rpc::channel::Pipe;
+use koyo_rpc::channel::{Ended, Pipe};
 use koyo_term_api::client::{Frame, Reading, Typist};
 use koyo_term_api::{
     AttachOptions, ClientError, ClientKind, Connection, Event, EventKind, Handle, Hello, LogFrom,
@@ -149,12 +149,12 @@ impl TermClient {
     }
 
     /// A client of a host's daemon, as [`over_as`](TermClient::over_as) makes one, whose every
-    /// session is opened on the channel `connect` gives: a connection to the host that other
-    /// clients share, as a phone's connection to a host's gateway carries every client of that
-    /// host.
+    /// session is opened on the channel `connect` gives, beside its connection's end: a connection
+    /// to the host that other clients share, as a phone's connection to a host's gateway carries
+    /// every client of that host.
     pub fn on_channels(
         kind: ClientKind,
-        connect: impl Fn() -> io::Result<Channel> + Send + Sync + 'static,
+        connect: impl Fn() -> io::Result<(Channel, Ended)> + Send + Sync + 'static,
         release: &str,
     ) -> Arc<TermClient> {
         TermClient::on_channels_named(kind, "koyo", connect, release)
@@ -164,12 +164,12 @@ impl TermClient {
     pub fn on_channels_named(
         kind: ClientKind,
         name: &str,
-        connect: impl Fn() -> io::Result<Channel> + Send + Sync + 'static,
+        connect: impl Fn() -> io::Result<(Channel, Ended)> + Send + Sync + 'static,
         release: &str,
     ) -> Arc<TermClient> {
         let connection: Connect = Box::new(move |hello| {
-            let channel = connect().map_err(ClientError::Offline)?;
-            Connection::on_channel(channel, hello)
+            let (channel, ended) = connect().map_err(ClientError::Offline)?;
+            Connection::on_channel(channel, ended, hello)
         });
         TermClient::reaching(connection, kind, name, release)
     }

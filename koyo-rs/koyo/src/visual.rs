@@ -185,6 +185,7 @@ impl Drawn {
         let assets = Arc::new(gpui_kit::assets::AllAssets);
         let mut cx = VisualTestAppContext::with_asset_source(platform, assets);
         cx.executor().allow_parking();
+        crate::sight::count_unseen(true);
         let kept = cx.update(set_up);
         let (window, shell) = shell_window(&mut cx, kept)?;
         Ok(Drawn {

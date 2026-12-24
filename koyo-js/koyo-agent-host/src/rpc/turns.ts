@@ -4,10 +4,11 @@ import { create } from "@bufbuild/protobuf";
 import type { ServiceImpl } from "@connectrpc/connect";
 
 import * as pb from "../gen/koyo/chat/v1/chat_pb";
+import { log } from "../log";
 import { HostError } from "../protocol/errors";
 import { RequestId, RunId } from "../protocol/ids";
 import type { ThreadChange } from "../protocol/methods";
-import { checkMessage, readPiece } from "../threads/attachments";
+import { attachmentPath, checkMessage, readBytes } from "../threads/attachments";
 import { acted, chatOf, type Served } from "./calls";
 import { DELIVERED_AS, DELIVERY, EFFORT, MODE } from "./convert/enums";
 import { readResponse } from "./convert/requests";
@@ -40,6 +41,7 @@ type TurnCalls = Pick<
   | "respondToRequest"
   | "writeAttachment"
   | "readAttachment"
+  | "readThumbnails"
 >;
 
 /** A change to a chat as `UpdateThread` asks it: what it leaves out stays as it is. */
@@ -168,6 +170,7 @@ export function turnCalls(served: Served): TurnCalls {
           }
           const named = uploads.write(owner, upload, data, end ?? null);
           if (named !== null) {
+            served.host.pictures.prepare(named);
             written = create(pb.WriteAttachmentResponseSchema, {
               attachment: wireAttachment(named),
             });
@@ -181,15 +184,34 @@ export function turnCalls(served: Served): TurnCalls {
       }
       return written;
     },
-    async* readAttachment({ file }) {
+    async* readAttachment({ file, rendition }) {
+      const { attachments, pictures } = served.host;
+      const path = rendition === pb.Rendition.SCREEN
+        ? await pictures.of(file, "screen")
+        : attachmentPath(attachments, file);
       let offset = 0;
       for (;;) {
-        const piece = await Promise.resolve(readPiece(served.host.attachments, file, offset));
+        const piece = await Promise.resolve(readBytes(path, offset));
         const data = bytes(piece.data);
         yield { data };
         offset += data.length;
         if (piece.end) {
           return;
+        }
+      }
+    },
+    async* readThumbnails({ files }) {
+      const { pictures } = served.host;
+      const made = files.map(async (file) => {
+        return await pictures.of(file, "thumbnail").catch((error: unknown) => {
+          log.info(`A picture asked for has no small copy: ${file}`, error);
+          return null;
+        });
+      });
+      for (const [at, file] of files.entries()) {
+        const path = await made[at] ?? null;
+        if (path !== null) {
+          yield { file, data: await Bun.file(path).bytes() };
         }
       }
     },

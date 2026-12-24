@@ -202,7 +202,7 @@ impl Shared {
         let terminals = TermClient::on_channels_named(
             terminals::ClientKind::Mobile,
             self.config.name.as_str(),
-            move || connect(&reaching, host).map(|up| up.channel),
+            move || connect(&reaching, host).map(|up| (up.channel, up.ended)),
             &release,
         );
         let reaching = weak.clone();
@@ -380,8 +380,9 @@ fn follow_workspace(
         .map_err(|error| PhoneError::Failed(error.to_string()))
 }
 
-/// Takes in what `host`'s terminal daemon says of its terminals, and lists them again once it's
-/// reached again, on a thread of its own, for as long as the phone lives.
+/// Takes in what `host`'s terminal daemon says of its terminals, and lists them again, and attaches
+/// again those attached, once it's reached again, on a thread of its own, for as long as the phone
+/// lives.
 fn follow_terminals(
     shared: &Weak<Shared>,
     host: DeviceId,
@@ -400,6 +401,7 @@ fn follow_terminals(
                     TermNotice::Event(event) => lists::terminals::heard(&shared, host, event),
                     TermNotice::Reachable => {
                         follows::wake_part(&shared, host, Part::Terminals);
+                        crate::terminals::wake(&shared, host);
                     }
                     TermNotice::Disconnected => {}
                 }

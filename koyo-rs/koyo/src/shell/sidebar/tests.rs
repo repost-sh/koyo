@@ -360,7 +360,7 @@ fn a_space_slides_out_the_next_slides_in_and_both_come_to_rest(cx: &mut TestAppC
     assert_eq!(shown(&shell, cx).1, 1);
     cx.update(|cx| cx.set_reduce_motion(false));
     shell.update(cx, |shell, cx| shell.slide_to_space(0, cx));
-    let offset = |cx: &TestAppContext| shell.read_with(cx, |shell, _| shell.swipe.offset);
+    let offset = |cx: &TestAppContext| shell.read_with(cx, |shell, _| shell.swipe.glide.offset);
     let frame = std::time::Duration::from_millis(8);
     let mut seen = Vec::new();
     for _ in 0..240 {

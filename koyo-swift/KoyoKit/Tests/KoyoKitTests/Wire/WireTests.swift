@@ -22,6 +22,7 @@ struct WireTests {
             [
                 .join(code: "KOYO:100.101.102.103:6278/48219937"),
                 .remove(device: DeviceKey(hex: String(repeating: "08", count: 32))),
+                .reconnect,
                 .home(host: host),
                 .homeHost(host: host),
                 .homeHost(host: nil),
@@ -40,7 +41,8 @@ struct WireTests {
                     ]
                 ),
                 .stop(host: host, thread: "thread-1"),
-            ] + queueActs.map { .queue(host: host, thread: "thread-1", act: $0) } + [
+            ] + pictureRequests + queueActs.map { .queue(host: host, thread: "thread-1", act: $0) }
+            + [
                 .chatVerbosity(preset: .quiet),
                 respond(.approval(.allowSession, message: nil)),
                 respond(.approval(.deny, message: "Not that one")),
@@ -146,6 +148,25 @@ struct WireTests {
             .pickTheme(host: host, theme: "github-dark"),
             .accounts(host: host),
             .pickAccount(host: host, pick: AccountPick(provider: "claude", id: "ana@example.com")),
+        ]
+    }
+
+    /// What a chat's pictures are asked by: all of them listed, one read, and
+    /// some read at a tile's size.
+    private var pictureRequests: [PhoneRequest] {
+        [
+            .threadPictures(host: host, thread: "thread-1"),
+            .readFile(
+                host: host,
+                file: "0042.png",
+                rendition: .screen,
+                folder: "/tmp/pictures"
+            ),
+            .readThumbnails(
+                host: host,
+                files: ["0042.png", "0043.png"],
+                folder: "/tmp/pictures"
+            ),
         ]
     }
 
@@ -320,8 +341,8 @@ struct WireTests {
         }
         #expect(grown.host == host && grown.thread == said.id)
         let item = try #require(said.items.first { $0.id == grown.item })
-        guard case .assistantText(let text) = item.body,
-            case .assistantText(let longer) = item.appending(grown.text).body
+        guard case .assistantText(let text, _) = item.body,
+            case .assistantText(let longer, _) = item.appending(grown.text).body
         else {
             Issue.record("the item grown isn't an answer: \(item)")
             return
@@ -341,7 +362,7 @@ struct WireTests {
             return
         }
         guard case .answer(let item, _, true) = said.rows.last?.kind,
-            case .assistantText(let text) = said.items[item].body
+            case .assistantText(let text, _) = said.items[item].body
         else {
             Issue.record("the last row isn't the answer: \(said.rows)")
             return

@@ -11,8 +11,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClipboardItem, Context, Div, ElementId, Entity, Hsla, Image,
-    ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _, Pixels,
-    Stateful, StatefulInteractiveElement as _, Styled as _, Window, div, px,
+    ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ParentElement as _,
+    Stateful, StatefulInteractiveElement as _, Styled as _, div, px,
 };
 use koyo_browser_ipc::{AppRequest, Permission, SiteSetting};
 
@@ -194,41 +194,3 @@ fn button(id: impl Into<ElementId>, p: Palette) -> Stateful<Div> {
         .hover(move |button| button.bg(p.hover))
         .active(move |button| button.bg(p.selected))
 }
-
-/// macOS's share sheet for `address`, from `at` in `window`.
-#[cfg(all(target_os = "macos", not(test), not(feature = "visual-check")))]
-fn share(address: &str, at: gpui_kit::Bounds<Pixels>, window: &Window, cx: &mut App) {
-    use objc2::rc::Retained;
-    use objc2::runtime::AnyObject;
-    use objc2::{class, msg_send};
-    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-
-    let Some(view) = crate::native::window::gpui_view(window) else {
-        return;
-    };
-    let points = |pixels: Pixels| f64::from(f32::from(pixels));
-    let from = NSRect::new(
-        NSPoint::new(points(at.left()), view.frame().size.height - points(at.bottom())),
-        NSSize::new(points(at.size.width), points(at.size.height)),
-    );
-    let address = NSString::from_str(address);
-    cx.spawn(async move |_| {
-        // SAFETY: Foundation's and AppKit's own, on the main thread: an address, a list of
-        // it, and a picker shown from a view that's in a window.
-        unsafe {
-            let url: Option<Retained<AnyObject>> = msg_send![class!(NSURL), URLWithString: &*address];
-            let Some(url) = url else {
-                return;
-            };
-            let items: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObject: &*url];
-            let picker: Retained<AnyObject> =
-                msg_send![msg_send![class!(NSSharingServicePicker), alloc], initWithItems: &*items];
-            let _: () = msg_send![&*picker, showRelativeToRect: from, ofView: &*view, preferredEdge: 1usize];
-        }
-    })
-    .detach();
-}
-
-/// Nothing is shared where no person is: in tests and the visual check.
-#[cfg(not(all(target_os = "macos", not(test), not(feature = "visual-check"))))]
-fn share(_: &str, _: gpui_kit::Bounds<Pixels>, _: &Window, _: &mut App) {}

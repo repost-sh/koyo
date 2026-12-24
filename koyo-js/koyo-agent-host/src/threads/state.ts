@@ -1,3 +1,4 @@
+import { log } from "../log";
 import { carriesNote } from "../move/note";
 import { updatePlan } from "../progress/tool";
 import { HostError } from "../protocol/errors";
@@ -17,13 +18,14 @@ import {
   type ThreadSummary,
 } from "../protocol/model";
 import type { DriverEvent, ItemEvent, PlanAnswer } from "../providers/provider";
-import type { Change, Said, Store } from "../store/store";
-import type { Context } from "./context";
+import type { Change, Store } from "../store/store";
+import { picturesShown } from "./answers";
+import type { Told } from "./context";
+import { kept, spoken } from "./lists";
 import {
   lost,
   moved,
   notice,
-  opening,
   orphaned,
   queuedRun,
   settled,
@@ -32,9 +34,6 @@ import {
 } from "./records";
 import { isLive, isSettled, summary, unheld } from "./rules";
 import { LiveTurn } from "./turn";
-
-/** What a thread's state tells beyond its subscribers, and the moves' holds it answers to. */
-export type Told = Pick<Context, "summarized" | "limited" | "changed" | "holds">;
 
 /** What's said of a turn or its session that only its rows or limits follow. */
 type Heard =
@@ -99,7 +98,7 @@ export class ThreadState {
 
   /** Starts the turn of `run`, which ends with the commit that settles the run. */
   startTurn(run: Run): LiveTurn {
-    const turn = new LiveTurn(run.id, (item) => {
+    const turn = new LiveTurn(run.id, this.#told.pictures, (item) => {
       this.#store.keepText(item);
     });
     this.#turn = turn;
@@ -397,7 +396,9 @@ export class ThreadState {
       }
       case "item.started":
       case "item.updated": {
-        this.commit({ items: [turn.seen(event, live, () => this.place())] });
+        const item = turn.seen(event, live, () => this.place());
+        this.commit({ items: [item] });
+        this.#picture(item, turn);
         return;
       }
       case "item.appended": {
@@ -411,6 +412,34 @@ export class ThreadState {
         this.commit({ items: [notice(live, this.place(), event.level, event.text)] });
       }
     }
+  }
+
+  /**
+   * Has the pictures `item` shows, once it's an answer that's whole, read where its agent works and
+   * kept with it: the files may be gone by the time a person looks.
+   */
+  #picture(item: Item, turn: LiveTurn): void {
+    if (item.kind !== "assistant_text" || item.status !== "completed") {
+      return;
+    }
+    const { text } = item.payload;
+    if (turn.pictured.get(item.id) === text) {
+      return;
+    }
+    turn.pictured.set(item.id, text);
+    picturesShown(this.#told.place, this.#thread.cwd, text).then((shown) => {
+      const stands = turn.pictured.get(item.id) === text
+        && this.#store.thread(this.#thread.id) !== undefined;
+      if (stands && shown.length > 0) {
+        const images = shown.map(({ sources, title, name, mime, bytes }) => {
+          const picture = { ...this.#told.pictures.keep(name, mime, bytes), sources: [...sources] };
+          return title === undefined ? picture : { ...picture, title };
+        });
+        this.commit({ items: [{ ...item, payload: { text, images } }] });
+      }
+    }, (error: unknown) => {
+      log.error("An answer's pictures couldn't be kept", error);
+    });
   }
 
   /**
@@ -468,31 +497,4 @@ export class ThreadState {
   #overlay(items: readonly Item[], all: boolean): Item[] {
     return this.#turn?.overlay(items, all) ?? [...items];
   }
-}
-
-/** `list` with `rows` in place of the rows of the same ids, kept where `keep` says so. */
-function kept<Row extends { readonly id: string }>(
-  list: readonly Row[],
-  rows: readonly Row[],
-  keep: (row: Row) => boolean,
-): readonly Row[] {
-  if (rows.length === 0) {
-    return list;
-  }
-  const changed = new Set(rows.map((row) => row.id));
-  const rest = list.filter((row) => !changed.has(row.id));
-  return [...rest, ...rows.filter(keep)].toSorted(byId);
-}
-
-/** Ids are UUIDv7, so their order is the order they were made in. */
-function byId(a: { readonly id: string }, b: { readonly id: string }): number {
-  if (a.id === b.id) {
-    return 0;
-  }
-  return a.id < b.id ? -1 : 1;
-}
-
-/** What was said last, as a thread's state keeps it: where, and as lists show it. */
-function spoken(said: Said | null): { ordinal: number; opening: string | null } | null {
-  return said === null ? null : { ordinal: said.ordinal, opening: opening(said.text) };
 }

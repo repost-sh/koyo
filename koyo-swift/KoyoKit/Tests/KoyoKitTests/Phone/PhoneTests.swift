@@ -144,7 +144,7 @@ struct PhoneTests {
         }
         phone.take(.update(.threadAppended(grown)))
         #expect(changed.withLock { $0 } == ["the answer"])
-        guard case .answer(let item) = answer.shows, case .assistantText(let text) = item.body
+        guard case .answer(let item) = answer.shows, case .assistantText(let text, _) = item.body
         else {
             Issue.record("the last row isn't the answer: \(answer.shows)")
             return
@@ -428,7 +428,7 @@ struct PhoneTests {
         phone.letUpdatesGo()
         #expect(drawn == [frame] && phone.screens[frame.key] == frame)
         #expect(phone.home == home)
-        if case .answer(let item) = answer.shows, case .assistantText(let text) = item.body {
+        if case .answer(let item) = answer.shows, case .assistantText(let text, _) = item.body {
             #expect(text == "You said: Is it on?" + grown.text + grown.text)
         } else {
             Issue.record("expected answer row after release")

@@ -97,11 +97,8 @@ impl Through {
             workspace,
             ..
         } = member;
-        let terminals = TermClient::on_channels(
-            koyo_term_control::ClientKind::App,
-            move || terminals().map(|(channel, _)| channel),
-            RELEASE,
-        );
+        let terminals =
+            TermClient::on_channels(koyo_term_control::ClientKind::App, terminals, RELEASE);
         let chats = ChatSession::new(move || {
             let (channel, ended) = chats().map_err(ChatError::Offline)?;
             ChatClient::on_channel(channel, ended, ClientKind::App, RELEASE)

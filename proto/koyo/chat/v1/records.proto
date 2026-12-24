@@ -192,7 +192,8 @@ enum StepStatus {
   STEP_STATUS_SKIPPED = 5;
 }
 
-// A file the host keeps in its attachments folder, as a message attaches it.
+// A file the host keeps in its attachments folder, as a message attaches it, a tool gave
+// it back or an answer shows it.
 message Attachment {
   // Its name in the folder.
   string file = 1;
@@ -200,6 +201,14 @@ message Attachment {
   string name = 2;
   // Its type, as `image/png`.
   string mime = 3;
+  // For a picture an answer shows: what it's written as there, the target of each image and link to
+  // it that differs.
+  repeated string sources = 4;
+  // When the host kept it; none for one kept before it noted that.
+  optional string kept_at = 5;
+  // For a picture an answer shows: what the answer calls it, its image's description or its link's
+  // words; none where that's no more than the file's name.
+  optional string title = 6;
 }
 
 // What a person sends: the text and what it attaches.
@@ -442,6 +451,9 @@ enum Delivered {
 message Text {
   // The text so far.
   string text = 1;
+  // The pictures an answer shows or links to, each a file where its agent works, kept once the
+  // answer is whole.
+  repeated Attachment images = 2;
 }
 
 // A tool the agent used.
@@ -464,6 +476,8 @@ message Tool {
   repeated string files = 8;
   // The MCP server, for an MCP tool.
   optional string server = 9;
+  // The pictures it gave back, as a file it read or a screenshot it took.
+  repeated Attachment images = 10;
 }
 
 // An edit's change: its hunks.

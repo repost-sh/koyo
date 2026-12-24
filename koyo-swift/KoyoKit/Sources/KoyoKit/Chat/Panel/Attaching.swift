@@ -120,7 +120,7 @@ private struct Attaches: ViewModifier {
     }
 
     private func take(_ photo: UIImage) async {
-        attach(await Outbox.keep(photo, number: files.count + 1))
+        attach(await Outbox.keep(photo, named: Outbox.photoName(after: files)))
     }
 
     private func attach(_ file: FileToSend?) {

@@ -2,15 +2,17 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// A pane of the terminal's screen: while its connection is down a line above its grid says the
-/// host is being reconnected to, or can't be reached once a call to it failed; then its grid, in
-/// the font size the person pinched it to, else the one Settings gives, which shows over it while
-/// they pinch.
+/// A pane of the terminal's screen: while its connection is down the home's pill says over its grid
+/// that the host is called again or out of reach, or a line above it that it was set up again; then
+/// its grid, in the font size the person pinched it to, else the one Settings gives, which shows
+/// over it while they pinch.
 struct PaneView: View {
     let session: TerminalSession
     let input: TerminalInput
     let name: String
     let fontSize: Double
+    /// The ground the grid stands on.
+    let ground: Color
     var active = true
     var visible = true
     @State private var sizing = FontSizing()
@@ -19,8 +21,8 @@ struct PaneView: View {
     var body: some View {
         let fontSize = session.fontSize ?? fontSize
         VStack(spacing: 0) {
-            if !session.linked {
-                HostLine(words: hostLine.words, calling: hostLine.calling)
+            if let hostLine {
+                HostLine(words: hostLine)
                     .accessibilityIdentifier("terminal-link")
             }
             TerminalPane(
@@ -38,13 +40,29 @@ struct PaneView: View {
             }
             .padding([.horizontal, .top], Metrics.Page.margin)
         }
+        .overlay(alignment: .top) {
+            ConnectionPill(connection: connection, ground: ground)
+                .padding(.top, Metrics.Page.margin)
+        }
     }
 
-    /// What the line above the grid says while the connection is down: what the line over a
-    /// chat says of its host, and while that has nothing to say, as the pool lists the host
-    /// connected or not at all, that it's being called again.
-    private var hostLine: (words: String, calling: Bool) {
-        phone.device(session.key.host).flatMap(Words.hostLine) ?? (Words.reconnecting, true)
+    /// The terminal's host, as the pool lists it.
+    private var host: Device? { phone.device(session.key.host) }
+
+    /// What the line above the grid says while the connection is down and the host was set up again.
+    private var hostLine: String? {
+        session.linked ? nil : host.flatMap(Words.hostLine)
+    }
+
+    /// What there is to say of the connection to the host, which is called again while the terminal's
+    /// is down: one the pool lists connected too, as its terminal is still to be attached again, and
+    /// none by name when it lists it no more.
+    private var connection: Connection? {
+        let hosts = [host].compactMap(\.self)
+        return phone.connection(
+            to: hosts,
+            calling: session.linked || hostLine != nil ? nil : hosts
+        )
     }
 }
 

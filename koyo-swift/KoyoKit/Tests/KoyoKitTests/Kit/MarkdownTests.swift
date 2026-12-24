@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 
 @testable import KoyoKit
+@testable import KoyoWire
 
 /// An agent's markdown read into the blocks the chat sets as GitHub does: headings by level,
 /// paragraphs, lists of each kind at their depths, each starting apart from the one before it,
@@ -109,6 +110,35 @@ struct MarkdownTests {
         let styled = block.styled(words)
         let links = styled.runs.compactMap(\.link)
         #expect(links == [URL(string: "https://example.com/run.png")])
+    }
+
+    /// An answer's image, and a line that's only a link to it, aren't said beside the picture; words
+    /// about it are, and so is what stands for no picture that shows.
+    @Test func whatOnlyStandsForAPictureThatShowsIsLeftOut() throws {
+        let json = """
+            [{"file": "1.png", "name": "a lake.png", "mime": "image/png",
+              "sources": ["shots/a%20lake.png", "/tmp/a%20lake.png"]}]
+            """
+        let pictures = try JSONDecoder().decode([KoyoWire.Attachment].self, from: Data(json.utf8))
+        let text = """
+            Here it is: ![A lake](/tmp/a%20lake.png)
+
+            ![A lake](/tmp/a%20lake.png)
+
+            - [a lake.png](/tmp/a%20lake.png)
+            - [a lake.png](/tmp/a%20lake.png) is ready
+            - [lake.svg](/tmp/lake.svg)
+
+            ![Another](/tmp/another.png)
+            """
+        let blocks = MarkdownBlock.blocks(of: text)
+        let left: [MarkdownBlock] = blocks.without(ShownPictures(pictures))
+        let says: [String] = left.map { shape($0) }
+        #expect(
+            says == ["p Here it is: ", "• a lake.png is ready", "• lake.svg", "p Another"]
+        )
+        let whole: [MarkdownBlock] = blocks.without(ShownPictures())
+        #expect(whole == blocks)
     }
 
     /// `block` as a line to compare: its kind, its depth where it has one, and its words.

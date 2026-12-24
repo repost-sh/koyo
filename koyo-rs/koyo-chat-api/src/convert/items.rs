@@ -33,6 +33,20 @@ fn of_hunk(wire: pb::Hunk) -> Hunk {
     }
 }
 
+fn text(text: Text) -> pb::Text {
+    pb::Text {
+        text: text.text,
+        images: text.images.into_iter().map(Into::into).collect(),
+    }
+}
+
+fn of_text(wire: pb::Text) -> Text {
+    Text {
+        text: wire.text,
+        images: wire.images.into_iter().map(Into::into).collect(),
+    }
+}
+
 fn body(body: ItemBody) -> Option<Body> {
     Some(match body {
         ItemBody::UserMessage(message) => Body::UserMessage(pb::UserMessage {
@@ -41,8 +55,8 @@ fn body(body: ItemBody) -> Option<Body> {
             attachments: message.attachments.into_iter().map(Into::into).collect(),
             delivered: message.delivered.number(),
         }),
-        ItemBody::AssistantText(text) => Body::AssistantText(pb::Text { text: text.text }),
-        ItemBody::Reasoning(text) => Body::Reasoning(pb::Text { text: text.text }),
+        ItemBody::AssistantText(text) => Body::AssistantText(self::text(text)),
+        ItemBody::Reasoning(text) => Body::Reasoning(self::text(text)),
         ItemBody::Tool(tool) => Body::Tool(pb::Tool {
             name: tool.name,
             family: tool.family.number(),
@@ -55,6 +69,7 @@ fn body(body: ItemBody) -> Option<Body> {
             }),
             files: tool.files,
             server: tool.server,
+            images: tool.images.into_iter().map(Into::into).collect(),
         }),
         ItemBody::Todos(todos) => Body::Todos(pb::Todos {
             todos: (todos.todos.into_iter())
@@ -101,8 +116,8 @@ fn of_body(body: Option<Body>) -> Result<ItemBody, Invalid> {
             attachments: message.attachments.into_iter().map(Into::into).collect(),
             delivered: said(message.delivered, "delivered")?,
         }),
-        Some(Body::AssistantText(text)) => ItemBody::AssistantText(Text { text: text.text }),
-        Some(Body::Reasoning(text)) => ItemBody::Reasoning(Text { text: text.text }),
+        Some(Body::AssistantText(text)) => ItemBody::AssistantText(of_text(text)),
+        Some(Body::Reasoning(text)) => ItemBody::Reasoning(of_text(text)),
         Some(Body::Tool(tool)) => ItemBody::Tool(Tool {
             name: tool.name,
             family: said(tool.family, "family")?,
@@ -115,6 +130,7 @@ fn of_body(body: Option<Body>) -> Result<ItemBody, Invalid> {
                 .map(|patch| patch.hunks.into_iter().map(of_hunk).collect()),
             files: tool.files,
             server: tool.server,
+            images: tool.images.into_iter().map(Into::into).collect(),
         }),
         Some(Body::Todos(todos)) => ItemBody::Todos(Todos {
             todos: (todos.todos.into_iter())

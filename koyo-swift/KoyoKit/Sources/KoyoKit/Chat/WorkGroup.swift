@@ -5,7 +5,8 @@ import SwiftUI
 /// Work one step after the other as the Mac draws it (`chat/work.rs`, `chat/rows.rs`): a step
 /// alone its own line; several behind one line that says what they did in all, red marked where
 /// one failed, opening on a line for each, along a hairline; and a settled turn's work behind
-/// the line it folded into, opening on a line for each of its steps.
+/// the line it folded into, opening on a line for each of its steps. Closed, the pictures its
+/// steps gave back show under its line.
 struct WorkGroup: View {
     @Environment(\.palette) private var palette
     /// What the group says, all in one.
@@ -38,6 +39,9 @@ struct WorkGroup: View {
                     }
                 }
                 .foregroundStyle(palette.muted)
+                if !open {
+                    WorkPictures(pictures: steps.flatMap(\.item.pictures), session: session)
+                }
                 if open {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(steps) { step in

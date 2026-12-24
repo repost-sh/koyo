@@ -19,6 +19,7 @@ mod marks;
 mod message;
 mod notify;
 mod output;
+mod pictures;
 mod queued;
 mod rewind;
 mod rows;
@@ -32,6 +33,7 @@ mod subagent_bar;
 mod subagents;
 mod tabs;
 mod thread;
+mod thumbnails;
 mod timeline;
 mod view;
 #[cfg(feature = "visual-check")]
@@ -104,6 +106,8 @@ pub enum ChatsEvent {
     /// The host can't be reached for now, or is another build's: what waited to hear it was
     /// reached goes on without it.
     Unreached,
+    /// The host is reached, the first time or again: what couldn't be read of it can be now.
+    Reached,
     /// A thread was deleted: its tabs go.
     Removed(ThreadId),
     /// A person who isn't looking should hear what a chat says.
@@ -177,6 +181,7 @@ pub fn init(
     queued::bind_keys(cx);
     subagent_bar::bind_keys(cx);
     view::details::bind_keys(cx);
+    view::library::bind_keys(cx);
     view::picture::bind_keys(cx);
 }
 
@@ -356,15 +361,12 @@ impl Chats {
         runs: u32,
         cx: &App,
     ) -> Task<Result<Rows, ClientError>> {
-        let Some(client) = self.client() else {
-            return Task::ready(Err(ClientError::Closed));
-        };
         let params = HistoryParams {
             thread_id: id.clone(),
             before,
             runs,
         };
-        cx.background_spawn(async move { client.request::<ThreadsHistory>(&params) })
+        self.ahead_of_queue::<ThreadsHistory>(params, cx)
     }
 
     /// Asks the host for `M` in its place in the queue (`Session::ordered`).

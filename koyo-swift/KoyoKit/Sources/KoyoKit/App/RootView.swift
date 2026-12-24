@@ -9,12 +9,14 @@ import SwiftUI
 /// no code is taken until the new one is. Every screen under it finds `phone` in its
 /// environment, and the colours of the theme of the pool's first Mac, Koyo's own before one comes
 /// (`Themed`). How much of an agent's work a chat shows, as Settings has it, and the appearance
-/// the phone shows are told the phone as it starts and each time they change.
+/// the phone shows are told the phone as it starts and each time they change. As the app comes back
+/// to the front, and as the network the phone is on changes, its hosts are reached again.
 public struct RootView: View {
     private let phone: Phone
     @AppStorage(Preferences.tailscaleAcknowledged) private var tailscaleAcknowledged: Bool
     @AppStorage(Preferences.chatVerbosity) private var verbosity: VerbosityPreset
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(phone: Phone) {
         self.phone = phone
@@ -58,6 +60,11 @@ public struct RootView: View {
         .onChange(of: colorScheme, initial: true) { _, shown in
             phone.dark = shown == .dark
         }
+        .onChange(of: scenePhase) { was, _ in
+            guard was == .background else { return }
+            Task { await phone.reconnect() }
+        }
+        .task { await phone.followNetwork() }
         .task {
             TerminalGPU.warm()
             if phone.state == nil, phone.failure == nil { phone.start() }

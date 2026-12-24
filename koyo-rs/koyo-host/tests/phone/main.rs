@@ -32,6 +32,7 @@ mod mac;
 mod pool;
 mod projects;
 mod queue;
+mod reconnect;
 #[path = "../../examples/phone_host/running.rs"]
 mod running;
 #[path = "../support/scratch.rs"]

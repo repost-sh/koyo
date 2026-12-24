@@ -4,291 +4,66 @@
 //! them all, and the next call dials again.
 //!
 //! Each host has a keeper, a thread that dials it, runs the exchange while the connection is up,
-//! and dials again once it ends: after one heartbeat, and after twice as long each time the host
-//! can't be reached, up to [`LONGEST_WAIT`] heartbeats; at once when the pool says something new
-//! of it, or when a call to one of its services found no connection up and dialed one itself,
-//! which the keeper then runs the exchange on. One dial at a time per host, so the phone keeps one
-//! connection to it. A keeper ends when its host is removed, or the phone is. From a connection's
-//! end until the dial after it fails, the host is being reconnected to: it stands offline only
-//! once a dial failed. Each connection to a host is numbered, from 1 for the first: what the phone
-//! hears of a host is of the connection it heard it on (`Reach`), so what it heard on one that
-//! ended is heard again on the next before the home takes the host's answers again (`home`).
+//! and dials again once it ends: at once when the connection lasted a heartbeat, else after one,
+//! and after twice as long each time the host can't be reached, up to [`LONGEST_WAIT`] heartbeats;
+//! at once when the pool says something new of it, or when a call to one of its services found no
+//! connection up and dialed one itself, which the keeper then runs the exchange on. One dial at a
+//! time per host, so the phone keeps one connection to it. A keeper ends when its host is removed,
+//! or the phone is. From a connection's end the host is being reconnected to: it stands offline
+//! only once the dials after it failed for [`RECONNECTING`] heartbeats. A connection is asked for a
+//! sign of life each beat (`Config::beat`), so one whose network carries nothing ends a few beats
+//! later, by its silence (`koyo_rpc::channel::silence`), and its host stands offline from then: the
+//! person waited long enough to be told. Each connection to a host
+//! is numbered, from 1 for the first: what the phone hears of a host is of the connection it heard
+//! it on (`Reach`), so what it heard on one that ended is heard again on the next before the home
+//! takes the host's answers again (`home`).
+//!
+//! What a phone knew of its network doesn't outlast the app's sleep, nor the network it was on: a
+//! connection may be gone without a word, a dial under way go nowhere, and a host out of reach be
+//! back. So when the app says either happened, every host is reached again at once
+//! ([`reconnect`]): one out of reach is dialed, its waits starting over, a dial under way starts
+//! over, and a connection up is checked (`reach`), against a dial beside it rather than against
+//! the clock.
 //!
 //! A host that proves another key than the pool's was set up again; one that refuses this phone's
 //! key with the alert `certificate_revoked` removed it, which the phone believes of any member, as
 //! any member may remove one. On the exchange the phone says its own entry, keeping none of the
 //! pool's records, and takes in each pool the host sends.
 
-use std::collections::HashMap;
-use std::net::SocketAddr;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use crossbeam_channel::{Receiver, Sender, bounded};
+use crossbeam_channel::{Receiver, bounded};
 use futures::StreamExt as _;
 use koyo_pool_api::convert::{key_bytes, refused};
-use koyo_pool_api::failure::{ErrorCode, Failure};
 use koyo_pool_api::{DeviceId, Pool};
 use koyo_proto::pool::v1 as pb;
 use koyo_proto::pool::v1::pool_service_client::PoolServiceClient;
 use koyo_rpc::call::{deadline, required};
-use koyo_rpc::channel::Ended;
-use koyo_rpc::tls::{self, DialError, Expect};
-use parking_lot::Mutex;
 use tokio::sync::watch;
 use tonic::Streaming;
-use tonic::transport::Channel;
 
 use crate::error::PhoneError;
-use crate::follows;
 use crate::shared::Shared;
+
+mod connections;
+mod reach;
+
+pub use connections::{Connections, Reach, Up};
+use reach::check;
+pub use reach::{connect, reconnect, removed};
+pub(crate) use reach::runtime;
 
 /// The longest a keeper waits between dials of a host it can't reach, in heartbeats.
 pub const LONGEST_WAIT: u32 = 12;
 
+/// How long after its connection ended a host the phone's dials don't reach is still being
+/// reconnected to, in heartbeats.
+const RECONNECTING: u32 = 5;
+
 /// How long a host may take to answer a call that waits on no other device.
 const CALL_WITHIN: Duration = Duration::from_secs(10);
-
-/// A connection to a host that is up: the channel every client of the host is made on, and its
-/// end. Its clones are the one connection.
-#[derive(Clone, Debug)]
-pub struct Up {
-    pub channel: Channel,
-    pub ended: Ended,
-    /// Set once the phone lets go of the connection, which ends the exchange on it.
-    let_go: Arc<watch::Sender<bool>>,
-}
-
-impl Up {
-    fn new(channel: Channel, ended: Ended) -> Up {
-        Up {
-            channel,
-            ended,
-            let_go: Arc::new(watch::Sender::new(false)),
-        }
-    }
-
-    /// Whether it is `other`, a clone of the same connection.
-    fn is(&self, other: &Up) -> bool {
-        Arc::ptr_eq(&self.let_go, &other.let_go)
-    }
-
-    /// Lets go of it: the exchange on it ends, and the connection with the last client made on it.
-    fn let_go(&self) {
-        self.let_go.send_replace(true);
-    }
-
-    /// Comes once the connection ended, or the phone let go of it.
-    async fn over(&self) {
-        let mut let_go = self.let_go.subscribe();
-        tokio::select! {
-            () = self.ended.clone().wait() => {}
-            _ = let_go.wait_for(|gone| *gone) => {}
-        }
-    }
-}
-
-/// How a host of the pool stands from the phone, as far as what's heard of it goes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reach {
-    /// Its connection is up: the one numbered so.
-    Up(u64),
-    /// It's being dialed, for the first time since the phone started or again since its
-    /// connection ended, and no dial failed yet.
-    Calling,
-    /// The last dial of it failed: out of reach, it has said all it will until it's reached.
-    Unreached,
-}
-
-/// How a host with no connection up went out of the phone's reach, since its last connection or
-/// the phone started.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Away {
-    /// Its connection ended, and its keeper is dialing it again, not yet failing.
-    Lost,
-    /// The last dial of it failed.
-    DialFailed,
-}
-
-/// The connections up, and the hosts kept.
-#[derive(Default)]
-pub struct Connections {
-    up: Mutex<HashMap<DeviceId, Up>>,
-    /// The number of each host's connection up now or last, from 1 for the first.
-    numbers: Mutex<HashMap<DeviceId, u64>>,
-    /// The hosts lost or out of reach; none of one never dialed, or whose connection is up.
-    away: Mutex<HashMap<DeviceId, Away>>,
-    /// The hosts a keeper runs for, each with what wakes it to dial at once.
-    kept: Mutex<HashMap<DeviceId, Sender<()>>>,
-    /// What each host's dial holds while it runs, so it runs once at a time.
-    dialing: Mutex<HashMap<DeviceId, Arc<Mutex<()>>>>,
-}
-
-impl Connections {
-    /// The connection to `host`, while it's up.
-    fn up(&self, host: &DeviceId) -> Option<Up> {
-        (self.up.lock().get(host))
-            .filter(|up| !up.ended.is_ended())
-            .cloned()
-    }
-
-    pub fn is_up(&self, host: &DeviceId) -> bool {
-        self.up(host).is_some()
-    }
-
-    /// Whether `host`'s connection ended and its keeper is dialing it again, not yet failing.
-    pub fn is_reconnecting(&self, host: &DeviceId) -> bool {
-        self.away.lock().get(host) == Some(&Away::Lost)
-    }
-
-    /// How `host` stands from the phone: its connection up, and its number; being dialed; or out
-    /// of reach.
-    pub fn reach(&self, host: &DeviceId) -> Reach {
-        if let Some(number) = self.number_up(host) {
-            return Reach::Up(number);
-        }
-        match self.away.lock().get(host) {
-            Some(Away::DialFailed) => Reach::Unreached,
-            Some(Away::Lost) | None => Reach::Calling,
-        }
-    }
-
-    /// The number of `host`'s connection, while it's up.
-    pub fn number_up(&self, host: &DeviceId) -> Option<u64> {
-        let up = self.up.lock();
-        let live = up.get(host).is_some_and(|up| !up.ended.is_ended());
-        live.then(|| self.numbers.lock().get(host).copied().unwrap_or_default())
-    }
-
-    /// Keeps `up` as the connection to `host`, numbered after the one before it; one it replaces
-    /// is let go.
-    pub fn register(&self, host: DeviceId, up: Up) {
-        self.away.lock().remove(&host);
-        let mut kept = self.up.lock();
-        *self.numbers.lock().entry(host).or_default() += 1;
-        if let Some(replaced) = kept.insert(host, up) {
-            replaced.let_go();
-        }
-    }
-
-    /// A dial of `host` failed: it's out of reach, and no longer being reconnected to. Whether
-    /// that changed how it stands.
-    fn dial_failed(&self, host: DeviceId) -> bool {
-        self.away.lock().insert(host, Away::DialFailed) != Some(Away::DialFailed)
-    }
-
-    /// Forgets `up`, `host`'s connection, which ended, if it's still the one kept: the host is
-    /// being reconnected to from now. Whether it was.
-    fn lost(&self, host: DeviceId, up: &Up) -> bool {
-        let mut kept = self.up.lock();
-        if !kept.get(&host).is_some_and(|now| now.is(up)) {
-            return false;
-        }
-        kept.remove(&host);
-        self.away.lock().insert(host, Away::Lost);
-        true
-    }
-
-    /// Lets go of the connection to `host`, which isn't being reconnected to any more.
-    pub fn close(&self, host: &DeviceId) {
-        self.away.lock().remove(host);
-        if let Some(up) = self.up.lock().remove(host) {
-            up.let_go();
-        }
-    }
-
-    pub fn close_all(&self) {
-        self.away.lock().clear();
-        let closing: Vec<Up> = self.up.lock().drain().map(|(_, up)| up).collect();
-        for up in closing {
-            up.let_go();
-        }
-    }
-
-    /// The host to ask, and the connection to it: one up to any host but `avoiding`, or to
-    /// `avoiding` when it's the only one up.
-    pub fn through(&self, avoiding: DeviceId) -> Option<(DeviceId, Up)> {
-        let up = self.up.lock();
-        let live = |(_, up): &(&DeviceId, &Up)| !up.ended.is_ended();
-        (up.iter().filter(live))
-            .find(|(host, _)| **host != avoiding)
-            .or_else(|| up.get_key_value(&avoiding).filter(live))
-            .map(|(host, up)| (*host, up.clone()))
-    }
-
-    /// What `host`'s dial holds while it runs.
-    fn dialing(&self, host: DeviceId) -> Arc<Mutex<()>> {
-        Arc::clone(self.dialing.lock().entry(host).or_default())
-    }
-
-    /// Wakes `host`'s keeper to dial at once, or to take the connection up now.
-    fn wake(&self, host: &DeviceId) {
-        if let Some(wake) = self.kept.lock().get(host) {
-            let _ = wake.try_send(());
-        }
-    }
-}
-
-/// The connection to `host`, a member, up now, dialed now if none is. A connection dialed here
-/// is kept unless the phone was removed or stopped, or heard `host` removed, and `host`'s keeper
-/// is woken to run the exchange on it.
-pub fn connect(shared: &Arc<Shared>, host: DeviceId) -> Result<Up, PhoneError> {
-    if let Some(up) = shared.connections.up(&host) {
-        return Ok(up);
-    }
-    let dialing = shared.connections.dialing(host);
-    let _dialing = dialing.lock();
-    if let Some(up) = shared.connections.up(&host) {
-        return Ok(up);
-    }
-    let address = shared.address_of(host)?;
-    let up = dial(shared, host, address)?;
-    if !shared.enlist(host, &up) {
-        up.let_go();
-        return Err(PhoneError::UnknownDevice(host));
-    }
-    log::info!("connection to {host} up");
-    shared.connections.wake(&host);
-    follows::wake(shared, |followed| followed.host() == host);
-    Ok(up)
-}
-
-/// Dials `host` at `address`, pinning its key: what the handshake found of it is taken in.
-fn dial(shared: &Shared, host: DeviceId, address: SocketAddr) -> Result<Up, PhoneError> {
-    let runtime = koyo_rpc::runtime().map_err(|error| PhoneError::Failed(error.to_string()))?;
-    let expect = Expect::Key(*host.as_bytes());
-    match runtime.block_on(tls::dial(address, &shared.identity, expect)) {
-        Ok(dialed) => {
-            shared.heard(host, false);
-            Ok(Up::new(dialed.channel, dialed.ended))
-        }
-        Err(DialError::WrongKey { found }) => {
-            shared.heard(host, true);
-            Err(PhoneError::WrongKey {
-                expected: host,
-                found: DeviceId::from_bytes(found),
-            })
-        }
-        Err(DialError::Revoked) => {
-            shared.removed();
-            Err(PhoneError::Refused(removed()))
-        }
-        Err(error @ (DialError::Unreachable(_) | DialError::Handshake(_))) => {
-            Err(PhoneError::Unreachable {
-                address,
-                detail: error.to_string(),
-            })
-        }
-    }
-}
-
-/// What a host that refused this phone's key said: it removed this phone.
-pub fn removed() -> Failure {
-    Failure::new(
-        ErrorCode::NotInPool,
-        "This device was removed from the pool.",
-    )
-}
 
 /// Keeps the connection to `host`: a keeper starts, or the one running is woken to dial at once.
 pub fn keep(shared: &Arc<Shared>, host: DeviceId) {
@@ -318,63 +93,69 @@ fn goes_on(shared: &Shared, host: DeviceId) -> bool {
     let on = !shared.is_stopped() && shared.is_host(host);
     if !on {
         kept.remove(&host);
-        shared.connections.away.lock().remove(&host);
+        shared.connections.close(&host);
     }
     on
 }
 
 /// Runs the connection to `host` and dials it again, until the host isn't one of the pool;
-/// false once the phone stops. A wake that came while the connection was up asked for a dial it
-/// already had, so once it ends the keeper waits its heartbeat all the same, unless a call dialed
-/// the host meanwhile.
+/// false once the phone stops. One that lasted a heartbeat is dialed again at once, as is one a
+/// call dialed meanwhile, which is up already; one that didn't, as one that couldn't be made, after
+/// a wait, so a host that takes each connection and ends it isn't dialed without pause. A wake that
+/// came while the connection was up asked for a dial it already had. That the hosts are to be
+/// reached again starts the waits over, and is left for the exchange to check a connection still up
+/// by, one the host ended the exchange alone on.
 fn run(shared: &Arc<Shared>, host: DeviceId, wake: &Receiver<()>) -> bool {
     let heartbeat = shared.config.heartbeat;
+    let mut again = shared.connections.again.subscribe();
     let mut wait = heartbeat;
     loop {
         if !shared.is_host(host) {
             return true;
         }
+        if !shared.connections.is_up(&host) {
+            again.mark_unchanged();
+        }
         match connect(shared, host) {
             Ok(up) => {
-                exchange(shared, host, &up);
+                let since = Instant::now();
+                exchange(shared, host, &up, &mut again);
                 if up.ended.is_ended() && shared.connections.lost(host, &up) {
                     log::info!("connection to {host} down");
                     shared.feed.changed();
                 }
-                wait = heartbeat;
                 let dialed = (shared.connections.up(&host)).is_some_and(|now| !now.is(&up));
-                if dialed {
-                    continue;
-                }
                 wake.try_iter().for_each(drop);
-                if !shared.pause(heartbeat, wake) {
-                    return false;
+                if dialed || since.elapsed() >= heartbeat {
+                    wait = heartbeat;
+                    continue;
                 }
             }
             Err(error) => {
                 log::debug!("couldn't reach {host}: {error}");
-                if shared.connections.dial_failed(host) {
+                if shared
+                    .connections
+                    .dial_failed(host, heartbeat * RECONNECTING)
+                {
                     shared.feed.changed();
                 }
-                if !shared.pause(wait, wake) {
-                    return false;
-                }
-                wait = (wait * 2).min(heartbeat * LONGEST_WAIT);
             }
         }
+        if !shared.pause(wait, wake) {
+            return false;
+        }
+        let anew = again.has_changed().unwrap_or(false);
+        wait = if anew {
+            heartbeat
+        } else {
+            (wait * 2).min(heartbeat * LONGEST_WAIT)
+        };
     }
 }
 
-/// Runs the exchange with `host` on `up` until it ends, the connection ends or the phone lets go
-/// of it: this phone's entry first, then each pool the host sends taken in.
-fn exchange(shared: &Arc<Shared>, host: DeviceId, up: &Up) {
-    let runtime = match koyo_rpc::runtime() {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            log::error!("no runtime to exchange the pool with {host} on: {error}");
-            return;
-        }
-    };
+/// Runs the exchange with `host` on `up` until it ends, the connection ends or a check of it finds
+/// another in its place: this phone's entry first, then each pool the host sends taken in.
+fn exchange(shared: &Arc<Shared>, host: DeviceId, up: &Up, again: &mut watch::Receiver<()>) {
     let opening = pb::ExchangeRequest {
         kind: Some(pb::exchange_request::Kind::Opening(pb::Opening {
             pool: Some(shared.own_pool().into()),
@@ -384,12 +165,7 @@ fn exchange(shared: &Arc<Shared>, host: DeviceId, up: &Up) {
     let requests =
         futures::stream::once(std::future::ready(opening)).chain(futures::stream::pending());
     let mut client = PoolServiceClient::new(up.channel.clone());
-    let opened = runtime.block_on(async {
-        tokio::select! {
-            opened = client.exchange(requests) => Some(opened),
-            () = up.over() => None,
-        }
-    });
+    let opened = answer(shared, host, up, again, pin!(client.exchange(requests)));
     let mut answers: Streaming<pb::ExchangeResponse> = match opened {
         Some(Ok(answers)) => answers.into_inner(),
         Some(Err(status)) => {
@@ -399,19 +175,45 @@ fn exchange(shared: &Arc<Shared>, host: DeviceId, up: &Up) {
         None => return,
     };
     loop {
-        let heard = runtime.block_on(async {
-            tokio::select! {
-                heard = answers.message() => Some(heard),
-                () = up.over() => None,
-            }
-        });
-        match heard {
+        match answer(shared, host, up, again, pin!(answers.message())) {
             Some(Ok(Some(answer))) => take(shared, host, answer),
             Some(Ok(None)) | None => return,
             Some(Err(status)) => {
                 log::info!("the exchange with {host} ended: {}", status.message());
                 return;
             }
+        }
+    }
+}
+
+/// Waits for `coming`, an answer `host` gives on `up`, checking the connection each time the hosts
+/// are to be reached again meanwhile: none once it ended, or another took its place.
+fn answer<T>(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    up: &Up,
+    again: &mut watch::Receiver<()>,
+    mut coming: Pin<&mut impl Future<Output = T>>,
+) -> Option<T> {
+    let runtime = match runtime() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log::error!("no runtime to exchange the pool with {host} on: {error}");
+            return None;
+        }
+    };
+    loop {
+        let came = runtime.block_on(async {
+            tokio::select! {
+                came = coming.as_mut() => Some(Some(came)),
+                () = up.ended.clone().wait() => Some(None),
+                Ok(()) = again.changed() => None,
+            }
+        });
+        match came {
+            Some(came) => return came,
+            None if check(shared, host, up) => {}
+            None => return None,
         }
     }
 }
@@ -434,7 +236,7 @@ fn take(shared: &Arc<Shared>, host: DeviceId, answer: pb::ExchangeResponse) {
 
 /// Asks `host`, through `up`, to remove `device` for good: the pool as it is now.
 pub fn remove(host: DeviceId, up: &Up, device: DeviceId) -> Result<Pool, PhoneError> {
-    let runtime = koyo_rpc::runtime().map_err(|error| PhoneError::Failed(error.to_string()))?;
+    let runtime = runtime()?;
     let mut client = PoolServiceClient::new(up.channel.clone());
     let asked = pb::RemoveDeviceRequest {
         device: key_bytes(&device),
@@ -452,3 +254,6 @@ pub fn remove(host: DeviceId, up: &Up, device: DeviceId) -> Result<Pool, PhoneEr
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -28,9 +28,10 @@ use futures::channel::oneshot;
 use koyo_rpc::channel::Pipe;
 use parking_lot::Mutex;
 
-use crate::client::{Client, ClientError, Following};
+use crate::client::{Client, ClientError, EachThumbnail, Following};
 use crate::events::Event;
 use crate::ids::ThreadId;
+use crate::kept::{Rendition, Saving};
 use crate::methods::{
     ClientKind, Empty, Method, OpenParams, Preferences, PreferencesSet, ThreadSnapshot,
 };
@@ -69,6 +70,8 @@ pub struct Session {
     queue: Sender<Job>,
     /// The next mark a marked call puts among the notices.
     marks: AtomicU64,
+    /// The files being read of the host into a folder of this device's.
+    pub(crate) saving: Saving,
 }
 
 /// What the session and the follows of each of its connections share.
@@ -147,6 +150,7 @@ impl Session {
             }),
             queue,
             marks: AtomicU64::new(1),
+            saving: Saving::default(),
         }))
     }
 
@@ -449,9 +453,24 @@ impl Session {
         self.client()?.upload(name, mime, bytes)
     }
 
-    /// Writes the attachment `file` into `into` as the host reads it back (`Client::download`).
+    /// Writes the attachment `file`, as `rendition`, into `into` as the host reads it back
+    /// (`Client::download`). Blocks like [`Self::upload`].
+    pub fn download(
+        &self,
+        file: &str,
+        rendition: Rendition,
+        into: &mut dyn io::Write,
+    ) -> Result<(), ClientError> {
+        self.client()?.download(file, rendition, into)
+    }
+
+    /// Hands `each` the host's pictures `files` at a tile's size (`Client::download_thumbnails`).
     /// Blocks like [`Self::upload`].
-    pub fn download(&self, file: &str, into: &mut dyn io::Write) -> Result<(), ClientError> {
-        self.client()?.download(file, into)
+    pub fn download_thumbnails(
+        &self,
+        files: &[String],
+        each: &mut EachThumbnail<'_>,
+    ) -> Result<(), ClientError> {
+        self.client()?.download_thumbnails(files, each)
     }
 }

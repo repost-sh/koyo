@@ -1,8 +1,11 @@
+import { basename } from "node:path";
+
 import { log } from "../log";
 import type { ItemId, RunId } from "../protocol/ids";
 import type { Item, Run } from "../protocol/model";
-import type { ItemEvent } from "../providers/provider";
+import type { ItemBody, ItemEvent } from "../providers/provider";
 import { appended, newItem } from "./records";
+import type { Pictures } from "./renditions";
 import { isOpen } from "./rules";
 
 /** A provider's report that an item was seen or changed. */
@@ -15,14 +18,19 @@ export class LiveTurn {
   readonly runId: RunId;
   readonly #ids = new Map<string, ItemId>();
   readonly #items = new Map<ItemId, Item>();
+  /** The answers whose pictures were asked for, by their ids, as they said then. */
+  readonly pictured = new Map<ItemId, string>();
   /** Items whose text grew since the store last had it. */
   readonly #unkept = new Set<ItemId>();
+  readonly #pictures: Pictures;
   readonly #keep: (item: Item) => void;
   #keeping: Timer | undefined;
   readonly #ended = Promise.withResolvers<undefined>();
 
-  constructor(runId: RunId, keep: (item: Item) => void) {
+  /** A turn of `runId`, whose tools' pictures `pictures` keeps, and its texts `keep`. */
+  constructor(runId: RunId, pictures: Pictures, keep: (item: Item) => void) {
     this.runId = runId;
+    this.#pictures = pictures;
     this.#keep = keep;
   }
 
@@ -38,10 +46,11 @@ export class LiveTurn {
   seen(report: ItemReport, live: Run, place: () => number): Item {
     const known = this.#item(report.key);
     const status = report.type === "item.updated" ? report.status : known?.status ?? "running";
+    const body = this.#pictured(report, known);
     if (known !== undefined) {
-      return { ...known, ...report.item, status };
+      return { ...known, ...body, status };
     }
-    const item = newItem(live, place(), report.item, status);
+    const item = newItem(live, place(), body, status);
     this.#ids.set(report.key, item.id);
     this.#items.set(item.id, item);
     return item;
@@ -96,6 +105,30 @@ export class LiveTurn {
   end(): void {
     this.#keepAll();
     this.#ended.resolve(undefined);
+  }
+
+  /**
+   * What `report` says its item is, an answer's with the pictures kept of it while it says the
+   * same, and a tool's with those it gave back: those `known`, the item so far, has, then the
+   * report's, each kept in the attachments folder under what the tool read or did.
+   */
+  #pictured(report: ItemReport, known: Item | undefined): ItemBody {
+    const { item } = report;
+    if (item.kind === "assistant_text" && known?.kind === "assistant_text"
+      && known.payload.text === item.payload.text) {
+      return { ...item, payload: known.payload };
+    }
+    if (item.kind !== "tool") {
+      return item;
+    }
+    const had = known?.kind === "tool" ? known.payload.images : [];
+    const { files, label } = item.payload;
+    const name = basename(files[0] ?? label);
+    const given = report.type === "item.updated" ? report.pictures ?? [] : [];
+    const kept = given.map(({ mime, data }) => {
+      return this.#pictures.keep(name, mime, Buffer.from(data, "base64"));
+    });
+    return { ...item, payload: { ...item.payload, images: [...had, ...kept] } };
   }
 
   #item(key: string): Item | undefined {

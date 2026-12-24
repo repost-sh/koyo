@@ -4,6 +4,7 @@ import type { Thread } from "../../src/protocol/model";
 import { FakeProvider } from "../../src/providers/fake";
 import type { Capabilities } from "../../src/providers/provider";
 import { Store } from "../../src/store/store";
+import { Pictures } from "../../src/threads/renditions";
 import { Threads } from "../../src/threads/threads";
 import { prompt } from "./actor";
 import { PLACES } from "./places";
@@ -36,6 +37,7 @@ export function chat(
     store,
     providers: [provider],
     attachments: scratch(),
+    pictures: Pictures.open(scratch(), scratch()),
     koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
     machine: "/not/here/machine.json",
     readings: "/not/here/readings.json",

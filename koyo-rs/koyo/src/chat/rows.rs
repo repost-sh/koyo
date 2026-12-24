@@ -21,19 +21,19 @@ use koyo_agent::ids::{ItemId, RunId};
 use koyo_agent::methods::Catalog;
 use koyo_agent::model::{Attachment, Item, ItemBody, Run, UserMessage};
 use koyo_agent::replica::Replica;
-use koyo_agent::requests::{Request, RequestPayload};
+use koyo_agent::requests::RequestPayload;
 use koyo_agent::timeline::{Row, RowId, RowKind};
 use koyo_agent::verbosity::{Shows, Verbosity, chosen};
 use koyo_agent::words::{answer_meta, duration, fold_line, live_line, plan_parts};
 
+use super::host_files::HostFiles;
+use super::links::{ChatFolders, FileLinks};
 use super::output::PatchColours;
 use super::thread::ChatThread;
-use super::attachments::{self, Picture};
-use super::host_files::HostFiles;
+use super::thumbnails::Thumbnails;
 use super::timeline::Timeline;
 use super::work;
 use super::{asks, subagents};
-use super::links::{ChatFolders, FileLinks};
 use crate::pane::tab_button;
 use crate::settings::ChatWidth;
 use crate::shell::{cut_to_fit, icon};
@@ -45,8 +45,6 @@ const TOP: f32 = 16.;
 pub(super) const BUBBLE_RADIUS: f32 = 16.;
 /// The room over a prompt's bubble in its row: where it floats, so the two meet as it settles.
 pub(super) const PROMPT_ROOM: f32 = 8.;
-/// How big a picture a message attached shows.
-const ATTACHED_PICTURE: f32 = 160.;
 /// How often the live row's highlight moves: slow enough for the rows it redraws not to matter.
 const SHIMMER_FPS: f32 = 20.;
 
@@ -74,6 +72,8 @@ pub(super) struct Drawing {
     pub(super) rows: Rc<Vec<Row>>,
     /// The rows of the prompts that head the chat's sections, in order.
     pub(super) prompts: Rc<Vec<usize>>,
+    /// The pictures each run's tools gave back.
+    pub(super) pictures: Rc<HashMap<RunId, Vec<Attachment>>>,
     /// The row of the prompt floating over the list, lifted out of its place.
     pub(super) floating: Option<usize>,
     pub(super) open: Rc<HashSet<RowId>>,
@@ -94,6 +94,7 @@ pub(super) struct Drawing {
     pub(super) composer: FocusHandle,
     /// Where the files the messages attach are read from.
     pub(super) files: Option<HostFiles>,
+    pub(super) thumbnails: Entity<Thumbnails>,
     /// Whether a message can be gone back to.
     pub(super) can_go_back: bool,
     /// The room under the last row.
@@ -140,7 +141,8 @@ impl Drawing {
                 let answered = &item_at(item)?.id;
                 let meta = (last.then_some(run_at(run)?))
                     .map(|run| answer_meta(run, self.catalog.read(cx)));
-                self.answer(answered, thread.drawn_text(answered)?, meta)
+                let shows = self.answer_pictures(item_at(item)?);
+                self.answer(answered, thread.drawn_text(answered)?, shows, meta)
                     .into_any_element()
             }
             RowKind::Work { items } => work::group(self, replica, items, id, index),
@@ -150,7 +152,7 @@ impl Drawing {
                 self.live(working_on).into_any_element()
             }
             RowKind::Fold { run } => self
-                .fold(run_at(run)?, &replica.requests, id, index)
+                .fold(run_at(run)?, replica, id, index)
                 .into_any_element(),
             RowKind::Request {
                 request,
@@ -234,32 +236,6 @@ impl Drawing {
             .on_click(self.opens(id, index))
     }
 
-    /// What a message attached, above its words: a picture a fixed size, so the row's height is
-    /// known before it's read, and any other file by its name, each read from the host. A
-    /// picture opens in Koyo's viewer over the chat, anything else where the person would.
-    pub(super) fn attached(&self, key: &str, attachments: &[Attachment]) -> Div {
-        let tiles = attachments.iter().enumerate().map(|(at, attachment)| {
-            let id: SharedString = format!("attached-{key}-{at}").into();
-            let file = (self.files.as_ref()).map(|files| files.file(&attachment.file));
-            let read = file.clone().map(Picture::OnHost);
-            let tile = attachments::tile(id, attachment, read, ATTACHED_PICTURE, self.p);
-            let picture = attachments::shows_picture(attachment);
-            match file {
-                Some(file) => tile.on_click(self.on_timeline(move |timeline, _, cx| {
-                    timeline.open_attached(file.clone(), picture, cx);
-                })),
-                None => tile,
-            }
-        });
-        div()
-            .flex()
-            .flex_wrap()
-            .justify_end()
-            .gap_2()
-            .pb_1()
-            .children(tiles)
-    }
-
     /// A small button that copies what item `id` says, as it says it then.
     pub(super) fn copy_button(&self, id: &ItemId) -> impl IntoElement {
         let name = format!("copy-{id}");
@@ -304,7 +280,14 @@ impl Drawing {
         super::links::chat_opens_links(self.folders())
     }
 
-    fn answer(&self, id: &ItemId, text: &Entity<TextViewState>, meta: Option<String>) -> Div {
+    /// What the agent answered, in `text`, over the pictures it `shows`.
+    fn answer(
+        &self,
+        id: &ItemId,
+        text: &Entity<TextViewState>,
+        shows: Option<Div>,
+        meta: Option<String>,
+    ) -> Div {
         let group: SharedString = format!("answer-{id}").into();
         div()
             .group(group.clone())
@@ -312,6 +295,7 @@ impl Drawing {
             .flex_col()
             .gap_1()
             .child(markdown(TextView::new(text), self.folders()))
+            .children(shows)
             .child(
                 hover_meta(&group, self.p)
                     .child(self.copy_button(id))
@@ -342,12 +326,21 @@ impl Drawing {
             })
     }
 
-    fn fold(&self, run: &Run, requests: &[Request], id: &RowId, index: usize) -> impl IntoElement {
-        let label = fold_line(run, requests);
-        disclosure(("chat-fold", index), self.p)
-            .child(label)
-            .child(chevron(self.open.contains(id)))
-            .on_click(self.opens(id.clone(), index))
+    /// The line a settled run's work is behind, over the pictures it has until it's opened.
+    fn fold(&self, run: &Run, replica: &Replica, id: &RowId, index: usize) -> Div {
+        let open = self.open.contains(id);
+        let line = disclosure(("chat-fold", index), self.p)
+            .child(fold_line(run, &replica.requests))
+            .child(chevron(open))
+            .on_click(self.opens(id.clone(), index));
+        let had = (self.pictures.get(&run.id).filter(|_| !open))
+            .and_then(|pictures| self.pictures(&run.id.0, pictures.iter()));
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(line)
+            .children(had)
     }
 }
 

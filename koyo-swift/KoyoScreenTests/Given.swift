@@ -12,13 +12,14 @@ import Testing
 @MainActor
 enum Given {
     /// A phone that has taken `updates`, in order.
-    static func phone(taking updates: [Update]) -> Phone {
+    static func phone(taking updates: [Update], onTailscale: Bool = true) -> Phone {
         let phone = Phone(
             folder: URL.temporaryDirectory.appending(path: UUID().uuidString),
             name: "iPhone",
             release: "0.1.0",
             commit: String(repeating: "0", count: 40),
-            clock: ContinuousClock()
+            clock: ContinuousClock(),
+            looksForTailscale: { onTailscale }
         )
         for update in updates {
             phone.take(.update(update))
@@ -148,6 +149,27 @@ enum Given {
 
     /// The pool as the phone says it while it calls the scratch host again, its gateway gone.
     static func reconnecting() throws -> Update { try read(Update.self, "state-reconnecting") }
+
+    /// The pool as the phone says it once a call to the scratch host failed; with `address`, as
+    /// though it listened there.
+    static func offline(at address: String? = nil) throws -> Update {
+        let update = try read(Update.self, "state-offline")
+        guard let address, case .state(.member(let devices, let joins)) = update else {
+            return update
+        }
+        let moved = devices.map { device in
+            Device(
+                key: device.key,
+                name: device.name,
+                address: device.address.map { _ in address },
+                build: device.build,
+                system: device.system,
+                state: device.state,
+                services: device.services
+            )
+        }
+        return .state(.member(devices: moved, joins: joins))
+    }
 
     /// The scratch host, as its home's worktrees name it.
     static func macbook() throws -> DeviceKey {

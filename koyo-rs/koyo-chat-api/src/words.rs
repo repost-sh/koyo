@@ -78,6 +78,12 @@ pub fn clock(time: &Time) -> Option<String> {
     Some(at.format("%H:%M").to_string())
 }
 
+/// The day and the time of day something was kept, here: "23 December 20:12".
+pub fn kept_on(time: &Time) -> Option<String> {
+    let at = parsed(time)?.with_timezone(&chrono::Local);
+    Some(at.format("%-d %B %H:%M").to_string())
+}
+
 /// How long a settled run took of the agent's own time: what it waited on a person for isn't work.
 /// It doesn't wait on a plan, which is answered after the run; nor past its end on a question left
 /// when the host stopped.

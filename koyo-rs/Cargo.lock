@@ -6003,6 +6003,7 @@ version = "0.1.0"
 dependencies = [
  "crossbeam-channel",
  "futures",
+ "hyper-util",
  "koyo-app-api",
  "koyo-chat-api",
  "koyo-pool-api",
@@ -6021,6 +6022,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "tonic-health",
 ]
 
 [[package]]

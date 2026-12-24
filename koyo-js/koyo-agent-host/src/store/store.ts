@@ -9,7 +9,8 @@ import {
   ThreadId,
 } from "../protocol/ids";
 import type { Rows } from "../protocol/methods";
-import { Item, ProviderId, Request, Run, Thread } from "../protocol/model";
+import { type Attachment, Item, ProviderId, Request, Run, Thread } from "../protocol/model";
+import { ATTACHED, picturesOf } from "./attached";
 import { MIGRATIONS } from "./migrations";
 
 /** What one step of a thread's actor changed. */
@@ -255,7 +256,7 @@ export class Store {
     return this.#stored(Request, sql, id, after ?? "", count);
   }
 
-  /** The files the messages of the threads in folder `cwd` attach, in the attachments folder. */
+  /** The files the threads in folder `cwd` name, in the attachments folder. */
   attachmentsIn(cwd: string): string[] {
     const sql = `SELECT DISTINCT file FROM (${ATTACHED})
       WHERE thread_id IN (SELECT id FROM threads WHERE cwd = ?) ORDER BY file`;
@@ -319,13 +320,18 @@ export class Store {
     return this.#query(Request, `${REQUESTS} AND id = ?`, id, requestId).at(0);
   }
 
-  /** The files the thread's messages attach, in the attachments folder. */
+  /** The files the thread names, in the attachments folder. */
   attachments(id: ThreadId): string[] {
     const sql = `SELECT DISTINCT file FROM (${ATTACHED}) WHERE thread_id = ?`;
     return this.#db.query(sql).all(id).map((row) => FileRow.parse(row).file);
   }
 
-  /** The files any message attaches, in the attachments folder. */
+  /** Every picture of the thread, in its timeline's order. */
+  pictures(id: ThreadId): Attachment[] {
+    return picturesOf(this.#db, id);
+  }
+
+  /** The files any thread names, in the attachments folder. */
   allAttachments(): Set<string> {
     const rows = this.#db.query(`SELECT DISTINCT file FROM (${ATTACHED})`).all();
     return new Set(rows.map((row) => FileRow.parse(row).file));
@@ -463,14 +469,6 @@ const RUNS = "SELECT data FROM runs WHERE thread_id = ?";
 /** A removed run stays only to tell a client that held it, which catches up by what changed. */
 const SHOWN_RUNS = `${RUNS} AND status != 'removed'`;
 const UNSETTLED = "('queued', 'starting', 'running', 'stopping')";
-/** Every file a message names: where its run started, or as an item when it joined one. */
-const ATTACHED = `
-  SELECT thread_id, json_extract(attached.value, '$.file') AS file
-    FROM runs, json_each(runs.data, '$.prompt.attachments') AS attached
-  UNION
-  SELECT thread_id, json_extract(attached.value, '$.file') AS file
-    FROM items, json_each(items.data, '$.payload.attachments') AS attached
-    WHERE items.message_id IS NOT NULL`;
 /** The settled runs that count as having run: a removed one doesn't. */
 const ENDED = "('completed', 'interrupted', 'failed')";
 /** The thread a thread is a subagent's of, as the index on it has it. */

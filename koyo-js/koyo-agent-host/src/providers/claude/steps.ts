@@ -5,6 +5,7 @@ import { z } from "zod";
 import { type Item, Todo } from "../../protocol/model";
 import type { ItemBody, ItemEvent } from "../provider";
 import type { Json, ToolBody } from "../shared/bounds";
+import type { Picture } from "../shared/prompts";
 import { canonical, type ToolResult, toolSettled, toolStarted } from "./tools";
 
 type Content = Exclude<SDKUserMessage["message"]["content"], string>;
@@ -105,7 +106,8 @@ export class Steps {
     if (this.#declined.has(id)) {
       status = "declined";
     }
-    this.#emit({ type: "item.updated", key: id, item: toolSettled(body, result), status });
+    const item = toolSettled(body, result);
+    this.#emit({ type: "item.updated", key: id, item, status, pictures: result.pictures });
   }
 
   #list(input: unknown): void {
@@ -127,12 +129,33 @@ export class Steps {
 export function settleResults(steps: Steps, content: Content, structured: unknown): void {
   const results = content.flatMap((block) => block.type === "tool_result" ? [block] : []);
   for (const block of results) {
+    const { pictures, rest } = picturesOf(block.content);
     steps.settle(block.tool_use_id, {
-      text: resultText(block.content),
+      text: resultText(rest),
+      pictures,
       isError: block.is_error === true,
       structured: results.length === 1 ? structured : undefined,
     });
   }
+}
+
+/** The pictures a tool's result has with their bytes, and the rest of it. */
+function picturesOf(content: ResultContent): {
+  readonly pictures: readonly Picture[];
+  readonly rest: ResultContent;
+} {
+  if (content === undefined || typeof content === "string") {
+    return { pictures: [], rest: content };
+  }
+  const pictures: Picture[] = [];
+  const rest = content.filter((block) => {
+    if (block.type !== "image" || block.source.type !== "base64") {
+      return true;
+    }
+    pictures.push({ mime: block.source.media_type, data: block.source.data });
+    return false;
+  });
+  return { pictures, rest };
 }
 
 /** What a message or a tool's result says, as the model read it. */

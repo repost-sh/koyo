@@ -1,9 +1,14 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { log } from "../log";
 import { PROGRESS_SERVER, PROGRESS_TOOL } from "../progress/prompt";
 import { planLabel } from "../progress/tool";
 import type { FakeSession } from "./fake";
 import { carry, loadOf } from "./fake-load";
 import { MARKDOWN, SHOW_MARKDOWN, THINKING_MS, THOUGHT } from "./fake-markdown";
+import { DRAW_PICTURE, PICTURES, SHOW_PICTURES } from "./fake-pictures";
 import type { ItemBody, TurnInput } from "./provider";
 
 /**
@@ -90,7 +95,9 @@ async function showPlan(
   turn: number,
   calls: readonly unknown[],
 ): Promise<void> {
-  const base = { output: null, exitCode: null, patch: null, files: [], server: PROGRESS_SERVER };
+  const base = {
+    output: null, exitCode: null, patch: null, files: [], server: PROGRESS_SERVER, images: [],
+  };
   for (const [index, input] of calls.entries()) {
     if (index > 0) {
       await Bun.sleep(PLAN_STEP_MS);
@@ -118,7 +125,9 @@ function work(session: FakeSession, turn: number): void {
     const started = { ...payload, output: null, exitCode: null, patch: null };
     done(key, { kind: "tool", payload }, { kind: "tool", payload: started });
   };
-  const base = { input: {}, output: null, exitCode: null, patch: null, files: [], server: null };
+  const base = {
+    input: {}, output: null, exitCode: null, patch: null, files: [], server: null, images: [],
+  };
   done("thought", {
     kind: "reasoning",
     payload: { text: "The last line goes missing when a file doesn't end in a newline." },
@@ -200,6 +209,33 @@ function work(session: FakeSession, turn: number): void {
   });
 }
 
+/** Draws the first of the fake's pictures in a file of a folder of its own, and what shows it. */
+function drawn(): string {
+  const [first] = PICTURES;
+  const path = join(mkdtempSync(join(tmpdir(), "koyo-fake-")), first?.file ?? "picture.png");
+  writeFileSync(path, Buffer.from(first?.picture.data ?? "", "base64"));
+  const shown = `![A ledger, before](${path})`;
+  return `Here's your picture.\n\n${shown}\n\n- [The file](${path}) is ready to use.`;
+}
+
+/** Reads each of the fake's pictures, a file each, whose tool gives it back. */
+function givePictures(session: FakeSession, turn: number): void {
+  for (const { file, picture } of PICTURES) {
+    const key = `picture-${file}-${String(turn)}`;
+    const item: ItemBody = {
+      kind: "tool",
+      payload: {
+        name: "Read", family: "read", label: file, input: {}, output: null, exitCode: null,
+        patch: null, files: [file], server: null, images: [],
+      },
+    };
+    session.report({ type: "item.started", key, item });
+    session.report({
+      type: "item.updated", key, item, status: "completed", pictures: [picture],
+    });
+  }
+}
+
 /**
  * Answers `turn` with its text said back, streamed in two pieces: at once, or once the plan a
  * turn that asks for one keeps is all done, or has gone a few steps for one that stops partway.
@@ -240,6 +276,13 @@ export function answer(session: FakeSession, turn: TurnInput): void {
   }
   if (turn.text.startsWith(SHOW_WORK)) {
     work(session, count);
+  }
+  if (turn.text.startsWith(DRAW_PICTURE)) {
+    told(session, count, drawn());
+    return;
+  }
+  if (turn.text.startsWith(SHOW_PICTURES)) {
+    givePictures(session, count);
   }
   if (turn.text.startsWith(IN_BACKGROUND)) {
     session.report({ type: "background", tasks: 1 });

@@ -6,6 +6,7 @@ use std::time::Instant;
 use gpui_kit::{Modifiers, Pixels, Point, point, px};
 use koyo_agent::model::Prompt;
 
+use super::super::super::timeline::OpenPicture;
 use super::{Check, PARSED_IN, PATIENCE};
 use crate::visual::{Result, prompt};
 
@@ -47,9 +48,8 @@ impl Check {
         let start = Instant::now();
         self.drawn.until(PATIENCE, |drawn| {
             let drawn_yet = drawn.cx.read(|cx| {
-                view.read(cx)
-                    .picture
-                    .as_ref()
+                (view.read(cx).picture.as_ref())
+                    .and_then(|open| open.viewer())
                     .is_some_and(|viewer| viewer.read(cx).is_drawn())
             });
             Ok(drawn_yet && start.elapsed() >= PARSED_IN)
@@ -61,6 +61,42 @@ impl Check {
             return Err("Esc left the picture open".into());
         }
         self.both("picture-closed")
+    }
+
+    /// A chat whose agent's tools gave pictures back: small in the chat, all together in its
+    /// library, and one of them open over that, with the next a key away; and one whose agent's
+    /// answer shows a picture it drew.
+    pub(super) fn library(&mut self) -> Result<()> {
+        let id = self.chat(prompt("Show your pictures"))?;
+        let view = self.view(&id)?;
+        self.both("pictures-in-chat")?;
+        let window = self.drawn.window;
+        self.drawn
+            .cx
+            .update_window(window, |_, window, cx| {
+                view.update(cx, |view, cx| view.toggle_library(window, cx));
+            })
+            .map_err(|error| error.to_string())?;
+        self.drawn.until(PATIENCE, |drawn| {
+            Ok(drawn.cx.read(|cx| view.read(cx).pictures().len() == 3))
+        })?;
+        self.both("library")?;
+        let timeline = self.drawn.cx.read(|cx| {
+            let second = view
+                .read(cx)
+                .pictures()
+                .get(1)
+                .map(|picture| picture.file.clone());
+            view.read(cx)
+                .showing()
+                .map(|shown| shown.timeline.clone())
+                .zip(second)
+        });
+        let (timeline, second) = timeline.ok_or("the chat shows no pictures")?;
+        timeline.update(&mut self.drawn.cx, |_, cx| cx.emit(OpenPicture(second)));
+        self.both("library-picture")?;
+        self.chat(prompt("Draw me a picture"))?;
+        self.both("answer-picture")
     }
 
     /// Where the picture shows in the window, found by its colour: the middle of its pixels.

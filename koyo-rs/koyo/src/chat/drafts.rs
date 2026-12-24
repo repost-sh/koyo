@@ -43,7 +43,25 @@ const FILES: &str = "files";
 pub(super) struct Draft {
     pub(super) text: String,
     pub(super) cursor: usize,
-    pub(super) attachments: Vec<Attachment>,
+    pub(super) attachments: Vec<Drafted>,
+}
+
+/// A file a draft attaches: one of its own, kept with the drafts until it goes up with the message,
+/// or one the chat's host has already, as a picture of the chat, which the message names there.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Drafted {
+    #[serde(flatten)]
+    pub(super) attachment: Attachment,
+    #[serde(default)]
+    pub(super) on_host: bool,
+}
+
+/// The files of `attached` that are the draft's own.
+pub(super) fn own(attached: Vec<Drafted>) -> Vec<Attachment> {
+    (attached.into_iter())
+        .filter(|drafted| !drafted.on_host)
+        .map(|drafted| drafted.attachment)
+        .collect()
 }
 
 /// The chat a draft is for, whatever host it's on.
@@ -113,7 +131,7 @@ fn sweep(folder: &Path, kept: &HashMap<DraftOf, Draft>, _may: Blocking<'_>) {
     };
     let named: HashSet<&str> = (kept.values())
         .flat_map(|draft| &draft.attachments)
-        .map(|attachment| attachment.file.as_str())
+        .map(|drafted| drafted.attachment.file.as_str())
         .collect();
     for entry in listed.flatten() {
         let name = entry.file_name();
@@ -140,7 +158,7 @@ pub(super) fn attachments_folder(cx: &App) -> Option<PathBuf> {
 }
 
 /// What `of`'s draft attaches.
-pub(super) fn attachments_of<'a>(of: &DraftOf, cx: &'a App) -> &'a [Attachment] {
+pub(super) fn attachments_of<'a>(of: &DraftOf, cx: &'a App) -> &'a [Drafted] {
     (cx.global::<Drafts>().kept.get(of)).map_or(&[], |draft| &draft.attachments)
 }
 
@@ -191,7 +209,7 @@ pub(super) fn thread_removed(id: &ThreadId, cx: &mut App) {
         return;
     };
     let folder = drafts.attachments.clone();
-    attachments::forget(folder, draft.attachments, cx);
+    attachments::forget(folder, own(draft.attachments), cx);
     save(cx);
 }
 

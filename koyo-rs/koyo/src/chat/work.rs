@@ -12,6 +12,7 @@ use gpui_kit::{
 use koyo_agent::details::{self, Preview, call, opens, patch_of, printed};
 use koyo_agent::ids::ItemId;
 use koyo_agent::model::{Item, ItemBody, ItemStatus, Todo, TodoStatus, Tool, ToolFamily};
+use koyo_agent::pictures;
 use koyo_agent::replica::Replica;
 use koyo_agent::timeline::RowId;
 use koyo_agent::verbosity::Shows;
@@ -21,6 +22,9 @@ use super::output::{block, counts, diff, patch_counts};
 use super::rows::{Drawing, chevron, disclosure, word_button};
 use crate::shell::{cut_to_fit, icon};
 use crate::theme::Palette;
+
+/// How far what a step gave back is in from its line: past the line's mark.
+const INDENT: f32 = 21.;
 
 /// The work at `items`: its one line, or a summary that opens on one line for each.
 pub(super) fn group(
@@ -60,6 +64,14 @@ fn summary(drawing: &Drawing, lines: &[&Item], id: &RowId, index: usize) -> Div 
                 .child(chevron(open))
                 .on_click(drawing.opens(id.clone(), index)),
         )
+        .when(!open, |row| {
+            let had = lines.iter().copied().flat_map(pictures::of);
+            row.children(
+                lines
+                    .first()
+                    .and_then(|first| drawing.pictures(&first.id.0, had)),
+            )
+        })
         .when(open, |row| {
             row.child(
                 div()
@@ -74,7 +86,8 @@ fn summary(drawing: &Drawing, lines: &[&Item], id: &RowId, index: usize) -> Div 
         })
 }
 
-/// One item of work: what it did, and as much of what it gave back as shows.
+/// One item of work: what it did, and as much of what it gave back as shows, its pictures small until
+/// it's opened.
 fn line(drawing: &Drawing, item: &Item, index: usize) -> Div {
     let p = drawing.p;
     let id = RowId::Item(item.id.clone());
@@ -118,6 +131,11 @@ fn line(drawing: &Drawing, item: &Item, index: usize) -> Div {
                 .child(div().flex_shrink_0().child(chevron(open)))
                 .on_click(opens)
         });
+    let given = if open && shows == Shows::All {
+        drawing.whole(&item.id.0, pictures::of(item))
+    } else {
+        drawing.pictures(&item.id.0, pictures::of(item))
+    };
     div()
         .flex()
         .flex_col()
@@ -126,6 +144,7 @@ fn line(drawing: &Drawing, item: &Item, index: usize) -> Div {
         .when(open, |row| {
             row.children(details(drawing, item, shows, index))
         })
+        .children(given.map(|pictures| pictures.pl(px(INDENT)).pt_0p5()))
 }
 
 /// How many lines an edit added and removed, beside its line.
@@ -179,7 +198,7 @@ fn details(drawing: &Drawing, item: &Item, shows: Shows, index: usize) -> Option
         ItemBody::Todos(todos) => todo_list(&item.id, &todos.todos, p).into_any_element(),
         _ => return None,
     };
-    Some(div().pl(px(21.)).child(inner).into_any_element())
+    Some(div().pl(px(INDENT)).child(inner).into_any_element())
 }
 
 /// What a tool gave back: its diff, or what it printed, all of it or a few lines; and what an MCP

@@ -19,7 +19,7 @@ import {
   text,
   type ToolBody,
 } from "../shared/bounds";
-import type { PreparedPrompt } from "../shared/prompts";
+import { imageMime, type Picture, type PreparedPrompt } from "../shared/prompts";
 import { diffHunks } from "./diff";
 import {
   type AvailableCommand,
@@ -304,7 +304,9 @@ export function mapToolCall(
   return {
     body: {
       kind: "tool",
-      payload: { name: rawName, family, label, input, output, exitCode, patch, files, server },
+      payload: {
+        name: rawName, family, label, input, output, exitCode, patch, files, server, images: [],
+      },
     },
     status: declined ? "declined" : itemStatusOf(call.status),
   };
@@ -358,6 +360,17 @@ function extractPatch(content: readonly ToolCallContent[] | undefined): Hunk[] |
     }
   }
   return hunks.length === 0 ? null : hunks;
+}
+
+/** The pictures `content` has, of the types a chat shows. */
+export function picturesIn(content: readonly ToolCallContent[] | undefined): Picture[] {
+  return (content ?? []).flatMap((entry) => {
+    if (entry.type !== "content" || entry.content.type !== "image") {
+      return [];
+    }
+    const mime = imageMime(entry.content.mimeType);
+    return mime === undefined ? [] : [{ mime, data: entry.content.data }];
+  });
 }
 
 function extractOutput(

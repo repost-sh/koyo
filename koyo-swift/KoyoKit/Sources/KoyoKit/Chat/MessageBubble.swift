@@ -1,16 +1,26 @@
+import KoyoPhone
 import KoyoWire
 import SwiftUI
 
 /// The bubble a message of the person's shows in, as the Mac draws it (`chat/message.rs`,
-/// `chat/queued.rs`): the names of the files sent with it above its `content`; filled once it's
-/// said, and while it `waits` its turn in the queue, an outline of dashes, as it hasn't been
-/// said yet. A touch anywhere on it is a touch on it, inside the dashes too. A row places it with
-/// `messagePlaced`.
+/// `chat/queued.rs`): the pictures sent with it, then the names of its other files, above its
+/// `content`; filled once it's said, and while it `waits` its turn in the queue, an outline of
+/// dashes, as it hasn't been said yet. A touch anywhere on it is a touch on it, inside the dashes
+/// too. A row places it with `messagePlaced`.
 struct MessageBubble<Content: View>: View {
     @Environment(\.palette) private var palette
     let attachments: [Attachment]
+    let session: ChatSession
     let waits: Bool
     @ViewBuilder let content: Content
+
+    /// The pictures sent with it, two to a row.
+    private var pictures: [[Attachment]] {
+        let pictures = attachments.filter(\.isPicture)
+        return stride(from: 0, to: pictures.count, by: 2).map { at in
+            Array(pictures[at..<min(at + 2, pictures.count)])
+        }
+    }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
@@ -18,7 +28,18 @@ struct MessageBubble<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            ForEach(attachments, id: \.self) { attachment in
+            ForEach(pictures.indices, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(pictures[row]) { picture in
+                        PictureTile(
+                            picture: picture,
+                            album: session,
+                            side: Metrics.Chat.attachedPicture
+                        )
+                    }
+                }
+            }
+            ForEach(attachments.filter { !$0.isPicture }) { attachment in
                 Label(attachment.name, systemImage: attachment.symbol)
                     .font(.caption)
                     .foregroundStyle(palette.muted)

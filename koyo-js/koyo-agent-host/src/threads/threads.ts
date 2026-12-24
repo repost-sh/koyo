@@ -8,6 +8,7 @@ import type { ThreadsEvent, Watcher } from "../protocol/events";
 import type { RunId, ThreadId } from "../protocol/ids";
 import { type CreateParams, type FilesBack, Preferences } from "../protocol/methods";
 import {
+  type Attachment,
   NOTHING_BESIDE,
   type Prompt,
   type ProviderId,
@@ -29,6 +30,7 @@ import { ThreadActor } from "./actor";
 import { removeAttachments, sweepAttachments } from "./attachments";
 import type { Context } from "./context";
 import { newThread, opening } from "./records";
+import type { Pictures } from "./renditions";
 import { type Checkout, filesBack, rewind } from "./rewind";
 import { summary } from "./rules";
 
@@ -40,6 +42,8 @@ export interface Options {
   readonly providers: readonly Provider[];
   /** The folder the messages' attachments are in. */
   readonly attachments: string;
+  /** The pictures among them, with their light copies. */
+  readonly pictures: Pictures;
   /** The host's own `koyo` (`--koyo`), which a chat's session runs for Koyo's tools. */
   readonly koyo: string;
   /** The machine's settings, `machine.json` in the host's folder. */
@@ -89,12 +93,12 @@ export class Threads {
 
   /**
    * Settles what a host that stopped left live, as this one starts (4.1), and removes every file
-   * of the attachments folder no message names. Only a host that serves no client yet may sweep
+   * of the attachments folder no thread names. Only a host that serves no client yet may sweep
    * so: a file a client sends up is named by no message until the message that attaches it is
    * sent (docs/remote.md 6.4).
    */
   recover(): void {
-    const { store, attachments } = this.#options;
+    const { store, attachments, pictures } = this.#options;
     for (const id of store.unsettledThreads()) {
       const parent = store.thread(id)?.parent;
       if (parent !== null && parent !== undefined) {
@@ -103,7 +107,9 @@ export class Threads {
       this.actor(id);
     }
     try {
-      sweepAttachments(attachments, new Set(store.allAttachments()));
+      const named = new Set(store.allAttachments());
+      sweepAttachments(attachments, named);
+      pictures.sweep(named);
     } catch (error) {
       log.warn("Attachments no message names weren't swept", error);
     }
@@ -209,13 +215,18 @@ export class Threads {
     return actor;
   }
 
+  /** Every picture of thread `id`, in its timeline's order, however far back. */
+  pictures(id: ThreadId): Attachment[] {
+    return this.#options.store.pictures(this.actor(id).thread.id);
+  }
+
   /**
    * Ends the thread's live work and forgets it, its rows, its files and its subagents', which a
    * hold of its folder may have waited on.
    */
   delete(id: ThreadId): void {
     const actor = this.actor(id);
-    const { store, attachments } = this.#options;
+    const { store, attachments, pictures } = this.#options;
     const files = store.attachments(id);
     actor.dispose();
     for (const child of store.children(id)) {
@@ -225,6 +236,7 @@ export class Threads {
     this.#actors.delete(id);
     this.#sessions = this.#sessions.filter((each) => each !== actor);
     removeAttachments(attachments, files);
+    pictures.remove(files);
     this.tell({ kind: "removed", threadId: id });
     this.holds.changed(actor.thread.cwd);
   }
@@ -335,6 +347,7 @@ export class Threads {
       config: () => this.config,
       place,
       attachments: this.#options.attachments,
+      pictures: this.#options.pictures,
       now: this.#options.now,
       summarized: (shown) => {
         this.tell({ kind: "summary", summary: shown });

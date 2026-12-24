@@ -16,6 +16,7 @@ import type { Prompt, Thread } from "../src/protocol/model";
 import type { Handed } from "../src/protocol/moves";
 import { FakeProvider } from "../src/providers/fake";
 import { Store } from "../src/store/store";
+import { Pictures } from "../src/threads/renditions";
 import { Threads } from "../src/threads/threads";
 import { prompt } from "./support/actor";
 import { PLACES } from "./support/places";
@@ -78,6 +79,7 @@ function over(store: Store, attachments: string): Side {
   const threads = new Threads({
     store, providers, attachments, koyo: KOYO, machine, now, places: PLACES,
     readings: join(dir, "readings.json"),
+    pictures: Pictures.open(attachments, join(dir, "pictures")),
   });
   const koyo = { program: KOYO, dataDir: dir, door: null };
   const cli = new CliChats({ store, threads, files: join(dir, "cli"), koyo, places: PLACES });

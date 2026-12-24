@@ -38,7 +38,7 @@ impl TestPhone {
 
     /// Joins `host`'s pool, opens a terminal in a repository there and attaches it at 80 by 24:
     /// the host's device and the terminal.
-    fn opened(&self, host: &Host) -> (DeviceId, Handle) {
+    pub fn opened(&self, host: &Host) -> (DeviceId, Handle) {
         let project = host.root().join("project");
         repository(&project).unwrap();
         self.join(host);

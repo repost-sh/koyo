@@ -5,6 +5,7 @@ import type { Item, RequestPayload, Response, Thread } from "../src/protocol/mod
 import { FakeProvider, type FakeSession } from "../src/providers/fake";
 import type { ItemBody, ItemEvent, SubagentEvent } from "../src/providers/provider";
 import { Store } from "../src/store/store";
+import { Pictures } from "../src/threads/renditions";
 import { Threads } from "../src/threads/threads";
 import { closeHarnesses, type Harness, harness, prompt } from "./support/actor";
 import { PLACES } from "./support/places";
@@ -378,6 +379,7 @@ describe("the host's threads", () => {
       store,
       providers: [provider],
       attachments: scratch(),
+      pictures: Pictures.open(scratch(), scratch()),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",

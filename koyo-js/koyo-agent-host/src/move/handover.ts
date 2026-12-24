@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import { here } from "../place/here";
+import { pieces } from "../place/pieces";
 import type { Place, Places } from "../place/place";
 import type { ThreadId } from "../protocol/ids";
 import { ATTACHMENT_PIECE_BYTES, type Item, type Request, type Run } from "../protocol/model";
@@ -41,12 +42,10 @@ export async function* handOver(kept: Kept, cwd: string): AsyncGenerator<Handed,
     yield { kind: "cli", chat: id, provider, conversation };
   }
   for (const file of store.attachmentsIn(cwd)) {
-    yield* pieces(here(kept.attachments), join(kept.attachments, file), (offset, data) => ({
-      kind: "attachment",
-      file,
-      offset,
-      data,
-    }));
+    const path = join(kept.attachments, file);
+    for await (const piece of pieces(here(kept.attachments), path)) {
+      yield { kind: "attachment", file, ...piece };
+    }
   }
   const said = [
     ...threads.map(({ provider, sessionId }) => ({ provider, id: sessionId })),
@@ -69,34 +68,9 @@ async function* conversationFiles(
 ): AsyncGenerator<Handed, void, undefined> {
   const folder = await conversations.folder(place);
   for (const path of await conversations.files(place, id)) {
-    yield* pieces(place, join(folder, path), (offset, data) => ({
-      kind: "conversation",
-      provider,
-      id,
-      path,
-      offset,
-      data,
-    }));
-  }
-}
-
-/**
- * The file at `path` in `place` as pieces, each made by `piece` of its bytes from an offset: one
- * at least.
- */
-async function* pieces(
-  place: Place,
-  path: string,
-  piece: (offset: number, data: string) => Handed,
-): AsyncGenerator<Handed, void, undefined> {
-  let offset = 0;
-  for (;;) {
-    const read = await place.readAt(path, offset);
-    yield piece(offset, read.data);
-    if (read.end) {
-      return;
+    for await (const piece of pieces(place, join(folder, path))) {
+      yield { kind: "conversation", provider, id, path, ...piece };
     }
-    offset += Buffer.byteLength(read.data, "base64");
   }
 }
 

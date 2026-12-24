@@ -30,7 +30,7 @@ use rustls::server::NoServerSessionStorage;
 use rustls::sign::{CertifiedKey, SingleCertAndKey};
 use rustls::{ClientConfig, ConnectionCommon, ServerConfig};
 
-pub use dial::{DialError, Dialed, dial};
+pub use dial::{DialError, Dialed, dial, dial_beating};
 pub use inbound::{Inbound, accept};
 pub use verify::{Expect, PinnedHost, PoolPeers, WrongKey};
 

@@ -100,6 +100,7 @@ struct Composer: View {
             focused: focused,
             panelOpen: panel.open,
             canSend: canSend,
+            sending: sending,
             block: block,
             togglePanel: togglePanel,
             takePhoto: {

@@ -173,7 +173,7 @@ fn pressed_again_while_the_space_slides_they_go_on_from_the_project_coming_in(
     assert_eq!(at(&shell, cx), (Some(app.clone()), 0));
     cx.update(|cx| cx.set_reduce_motion(false));
     let go = |key, cx: &mut TestAppContext| press(window, &shell, key, cx);
-    let offset = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).swipe.offset);
+    let offset = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).swipe.glide.offset);
 
     assert_eq!(go("alt-right", cx), (Some(app.clone()), 0), "on its way");
     assert_eq!(go("alt-right", cx), (Some(app), 0), "still on its way");

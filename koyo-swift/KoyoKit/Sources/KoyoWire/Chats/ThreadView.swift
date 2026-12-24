@@ -20,4 +20,11 @@ package struct ThreadView: Decodable, Hashable, Sendable {
 
     /// Whether a run of it is working now, which a person can stop.
     package var isWorking: Bool { runs.contains(where: \.status.isLive) }
+
+    /// Every picture it holds, in the order its timeline shows them, as the Mac goes through them
+    /// (`koyo_chat_api::pictures`): its items', then those of the messages that wait their turn.
+    package var pictures: [Attachment] {
+        let waiting = runs.filter { $0.status == .queued }.flatMap(\.prompt.attachments)
+        return items.flatMap(\.pictures) + waiting.filter(\.isPicture)
+    }
 }

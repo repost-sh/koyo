@@ -4,11 +4,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use futures::StreamExt as _;
 use gpui_kit::{
-    AppContext as _, Context, FocusHandle, Focusable, RenderImage, SharedString, Task, Window,
+    AppContext as _, Context, EventEmitter, FocusHandle, Focusable, RenderImage, ScrollEvent,
+    SharedString, Task, Window,
 };
 
 use super::Kind;
@@ -19,9 +20,23 @@ use super::picture::Probe;
 use super::tiles::{Level, TileKey};
 use super::{pdf, picture, svg};
 
+/// Two fingers moved over a picture that's alone and no wider than its place: for what has others
+/// beside it.
+pub struct Swiped(pub ScrollEvent);
+
+impl EventEmitter<Swiped> for Viewer {}
+
+/// A click on a picture that's alone, told as it ends: one of two that zoom it too, so what each
+/// click turns is as it was after both.
+pub struct Clicked;
+
+impl EventEmitter<Clicked> for Viewer {}
+
 pub struct Viewer {
     pub(super) path: PathBuf,
     pub(super) kind: Kind,
+    /// Whether it's its pages alone, with no bar under them.
+    pub(super) alone: bool,
     pub(super) focus: FocusHandle,
     pub(super) state: State,
     /// Each page's size in points, upright: a picture's one, at its density.
@@ -51,6 +66,9 @@ pub struct Viewer {
     pub(super) settling: Task<()>,
     /// Where a drag that moves the pages started, while it's under way.
     pub(super) drag: Option<(f32, f32)>,
+    /// Whether it moved them since it started, and when the last click was, for a second to follow.
+    pub(super) dragged: bool,
+    pub(super) clicked: Option<Instant>,
     /// The file's size and when it was written, as it was read.
     pub(super) stamp: Option<(u64, Option<SystemTime>)>,
     lane: Option<Lane>,
@@ -79,6 +97,7 @@ impl Viewer {
         let mut viewer = Viewer {
             path,
             kind,
+            alone: false,
             focus: cx.focus_handle(),
             state: State::Opening,
             pages: Arc::default(),
@@ -96,6 +115,8 @@ impl Viewer {
             stale: Vec::new(),
             settling: Task::ready(()),
             drag: None,
+            dragged: false,
+            clicked: None,
             stamp: None,
             lane: None,
             _reading: Task::ready(()),
@@ -105,8 +126,16 @@ impl Viewer {
         viewer
     }
 
-    /// The file it shows, as tests look at it.
-    #[cfg(test)]
+    /// A viewer of the picture at `path` alone, over black: what's round it says what it is and holds
+    /// what's done with it.
+    pub fn alone(path: PathBuf, cx: &mut Context<Self>) -> Self {
+        Viewer {
+            alone: true,
+            ..Viewer::new(path, Kind::Picture, cx)
+        }
+    }
+
+    /// The file it shows.
     pub fn path(&self) -> &Path {
         &self.path
     }

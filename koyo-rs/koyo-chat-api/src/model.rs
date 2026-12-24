@@ -12,6 +12,9 @@ use super::ids::{ItemId, MessageId, RequestId, RunId, ThreadId, Time};
 use super::moves::Arrival;
 use super::progress::Timed;
 pub use super::summary::{Beside, Status, ThreadSummary};
+pub use attachment::Attachment;
+
+mod attachment;
 
 /// How much the agent may do without asking (C12), each more than the one before; the plan toggle
 /// is separate.
@@ -48,14 +51,6 @@ impl Effort {
         Effort::Xhigh,
         Effort::Max,
     ];
-}
-
-/// A file the app put in the host's attachments folder, named there.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Attachment {
-    pub file: String,
-    pub name: String,
-    pub mime: String,
 }
 
 /// What a person sends: the text and what's attached to it.
@@ -391,6 +386,9 @@ pub struct UserMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Text {
     pub text: String,
+    /// The pictures an answer shows or links to, once it's whole.
+    #[serde(default)]
+    pub images: Vec<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -407,6 +405,8 @@ pub struct Tool {
     pub files: Vec<String>,
     /// The MCP server, for an MCP tool.
     pub server: Option<String>,
+    /// The pictures it gave back.
+    pub images: Vec<Attachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

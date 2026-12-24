@@ -168,7 +168,7 @@ fn gives(drawn: &mut Drawn, key: &'static str, name: &str, said: &mut Vec<String
     let shell = drawn.shell.clone();
     let (action, _) = press(drawn, key)?;
     frames(drawn, 4, FRAME)?;
-    let offset = drawn.cx.read(|cx| shell.read(cx).swipe.offset);
+    let offset = drawn.cx.read(|cx| shell.read(cx).swipe.glide.offset);
     let path = drawn.save(name)?;
     settle(drawn)?;
     said.push(format!(

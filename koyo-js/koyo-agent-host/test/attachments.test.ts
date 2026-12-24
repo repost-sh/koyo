@@ -6,11 +6,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { type Attachment, ATTACHMENT_PIECE_BYTES } from "../src/protocol/model";
 import { Store } from "../src/store/store";
 import {
+  attachmentPath,
   type Ending,
-  readPiece,
+  readBytes,
   sweepAttachments,
   Uploads,
 } from "../src/threads/attachments";
+import { Pictures } from "../src/threads/renditions";
 import { Threads } from "../src/threads/threads";
 import { PLACES } from "./support/places";
 import { run, thread } from "./support/records";
@@ -55,6 +57,7 @@ describe("sweeping the attachments", () => {
       store,
       providers: [],
       attachments: folder,
+      pictures: Pictures.open(folder, scratch()),
       koyo: "/Applications/Koyo.app/Contents/MacOS/koyo",
       machine: "/not/here/machine.json",
       readings: "/not/here/readings.json",
@@ -108,7 +111,8 @@ describe("uploads", () => {
     expect(attachment.file).toMatch(/^[0-9a-f-]{36}\.png$/u);
     expect(attachment).toMatchObject(PICTURE);
     expect(readdirSync(folder)).toStrictEqual([]);
-    const pieces = [0, PIECE, 2 * PIECE].map((at) => readPiece(attachments, attachment.file, at));
+    const path = attachmentPath(attachments, attachment.file);
+    const pieces = [0, PIECE, 2 * PIECE].map((at) => readBytes(path, at));
     expect(pieces.map(({ end }) => end)).toStrictEqual([false, false, true]);
     const back = Buffer.concat(pieces.map(({ data }) => Buffer.from(data, "base64")));
     expect(back.equals(file)).toBe(true);
@@ -149,12 +153,12 @@ describe("reading an attachment back", () => {
   test("reads an empty file as one piece at its end", () => {
     const { uploads, attachments } = opened();
     const { file } = named(uploads.write({}, UPLOAD, new Uint8Array(), PICTURE));
-    expect(readPiece(attachments, file, 0)).toStrictEqual({ data: "", end: true });
+    expect(readBytes(attachmentPath(attachments, file), 0)).toStrictEqual({ data: "", end: true });
   });
 
   test("reads only a plain file of the attachments folder", () => {
     const { attachments } = opened();
-    expect(() => readPiece(attachments, "../host.lock", 0)).toThrow("isn't a file");
-    expect(() => readPiece(attachments, "gone.png", 0)).toThrow("isn't a file");
+    expect(() => readBytes(attachmentPath(attachments, "../host.lock"), 0)).toThrow("isn't a file");
+    expect(() => readBytes(attachmentPath(attachments, "gone.png"), 0)).toThrow("isn't a file");
   });
 });

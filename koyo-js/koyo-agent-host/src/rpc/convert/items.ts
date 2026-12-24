@@ -31,7 +31,9 @@ function wireBody(item: Item): pb.Item["body"] {
       };
     }
     case "assistant_text": {
-      return { case: "assistantText", value: create(pb.TextSchema, item.payload) };
+      const { text, images } = item.payload;
+      const value = create(pb.TextSchema, { text, images: images?.map(wireAttachment) ?? [] });
+      return { case: "assistantText", value };
     }
     case "reasoning": {
       return { case: "reasoning", value: create(pb.TextSchema, item.payload) };
@@ -60,6 +62,7 @@ function wireBody(item: Item): pb.Item["body"] {
               },
           files: payload.files,
           server: orNone(payload.server),
+          images: payload.images.map(wireAttachment),
         }),
       };
     }
@@ -150,7 +153,9 @@ function readBody(body: pb.Item["body"], base: ItemBase): Item {
       };
     }
     case "assistantText": {
-      return { ...base, kind: "assistant_text", payload: { text: body.value.text } };
+      const { text, images } = body.value;
+      const kept = images.length === 0 ? {} : { images: images.map(readAttachment) };
+      return { ...base, kind: "assistant_text", payload: { text, ...kept } };
     }
     case "reasoning": {
       return { ...base, kind: "reasoning", payload: { text: body.value.text } };
@@ -176,6 +181,7 @@ function readBody(body: pb.Item["body"], base: ItemBase): Item {
           })) ?? null,
           files: value.files,
           server: orNull(value.server),
+          images: value.images.map(readAttachment),
         },
       };
     }

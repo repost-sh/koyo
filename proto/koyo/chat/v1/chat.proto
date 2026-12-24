@@ -50,6 +50,9 @@ service ChatService {
   rpc OpenThread(OpenThreadRequest) returns (stream OpenThreadResponse);
   // A page of a chat's turns, with their rows.
   rpc GetThreadHistory(GetThreadHistoryRequest) returns (GetThreadHistoryResponse);
+  // Every picture of a chat, whatever of it a client holds: those its messages attach, its tools
+  // gave back and its answers show.
+  rpc ListThreadPictures(ListThreadPicturesRequest) returns (ListThreadPicturesResponse);
   // Changes what a chat runs with, or its title, and answers it as it is then.
   rpc UpdateThread(UpdateThreadRequest) returns (UpdateThreadResponse);
   // Says whether a tab shows a chat, so its tab comes back with the app. A chat no tab shows is
@@ -86,8 +89,14 @@ service ChatService {
   // piece, which names it in the host's attachments folder. A stream that ends before that is
   // dropped.
   rpc WriteAttachment(stream WriteAttachmentRequest) returns (WriteAttachmentResponse);
-  // Reads a file a message attaches back, in pieces of 4 MiB at most, in order.
+  // Reads a file a message attaches, a tool gave back or an answer shows, in pieces of 4 MiB at
+  // most, in order.
+  // Refused with `BAD_REQUEST` for a light copy of a file that's no picture.
   rpc ReadAttachment(ReadAttachmentRequest) returns (stream ReadAttachmentResponse);
+  // Reads many pictures at a tile's size, each whole in a message of its own, in the order asked:
+  // a WebP, 480 pixels on its shorter side at most. A file the host hasn't, or that's no picture,
+  // is left out.
+  rpc ReadThumbnails(ReadThumbnailsRequest) returns (stream ReadThumbnailsResponse);
 }
 
 // Open a session.
@@ -442,6 +451,18 @@ message GetThreadHistoryResponse {
   Rows rows = 1;
 }
 
+// List a chat's pictures.
+message ListThreadPicturesRequest {
+  // The chat.
+  string thread_id = 1;
+}
+
+// A chat's pictures.
+message ListThreadPicturesResponse {
+  // The pictures, in the order the chat's timeline shows them.
+  repeated Attachment pictures = 1;
+}
+
 // Change a chat. What's left out stays as it is.
 message UpdateThreadRequest {
   // The chat.
@@ -710,6 +731,31 @@ message WriteAttachmentResponse {
 message ReadAttachmentRequest {
   // Its name in the host's attachments folder.
   string file = 1;
+  // How much of a picture to read.
+  Rendition rendition = 2;
+}
+
+// How much of a picture is read: the file as it's kept, or a light copy the host makes of it, a
+// WebP no bigger than what it's shown at.
+enum Rendition {
+  // Not said: the file as it's kept.
+  RENDITION_UNSPECIFIED = 0;
+  // A picture at a phone's screen's size: 2048 pixels on its longest side at most.
+  RENDITION_SCREEN = 1;
+}
+
+// Read pictures at a tile's size.
+message ReadThumbnailsRequest {
+  // Their names in the host's attachments folder.
+  repeated string files = 1;
+}
+
+// A picture at a tile's size.
+message ReadThumbnailsResponse {
+  // The picture's name, as it was asked for.
+  string file = 1;
+  // The WebP.
+  bytes data = 2;
 }
 
 // A piece of a file read back.

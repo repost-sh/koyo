@@ -1,3 +1,4 @@
+import KoyoPhone
 import KoyoWire
 import SwiftUI
 
@@ -7,6 +8,7 @@ import SwiftUI
 struct UserMessage: View {
     @Environment(\.palette) private var palette
     let item: Item
+    let session: ChatSession
     @State private var open = false
     /// How tall its words are, all of them.
     @State private var height: CGFloat = 0
@@ -18,7 +20,7 @@ struct UserMessage: View {
     var body: some View {
         if case .userMessage(let text, let attachments) = item.body {
             let long = height > cut + 1
-            MessageBubble(attachments: attachments, waits: false) {
+            MessageBubble(attachments: attachments, session: session, waits: false) {
                 if !text.isEmpty {
                     MarkdownView(text: text, fills: false)
                         .equatable()

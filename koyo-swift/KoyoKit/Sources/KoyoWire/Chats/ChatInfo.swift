@@ -60,7 +60,7 @@ package struct Timed: Decodable, Hashable, Sendable {
 }
 
 /// A time as a host writes it: ISO 8601 in UTC, to the millisecond.
-struct HostTime: Decodable {
+struct HostTime: Decodable, Hashable, Sendable {
     let date: Date
 
     private static let written = Date.ISO8601FormatStyle(includingFractionalSeconds: true)

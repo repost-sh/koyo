@@ -32,6 +32,7 @@ mod floating;
 mod hosts;
 mod keys;
 mod marks;
+mod pictures;
 mod pointer;
 mod progress;
 mod recent;
@@ -162,7 +163,10 @@ fn answer(id: &str, ordinal: u64, text: &str, seq: u64) -> Item {
         ordinal,
         status: ItemStatus::Running,
         seq,
-        body: ItemBody::AssistantText(Text { text: text.into() }),
+        body: ItemBody::AssistantText(Text {
+            text: text.into(),
+            images: Vec::new(),
+        }),
     }
 }
 

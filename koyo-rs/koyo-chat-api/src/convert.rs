@@ -10,6 +10,7 @@ mod items;
 mod lists;
 mod model;
 mod moves;
+mod pictures;
 mod requests;
 pub mod served;
 

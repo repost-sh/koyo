@@ -17,6 +17,7 @@ use std::io::Cursor;
 
 use clients::{connecting, real};
 use koyo_agent::ATTACHMENT_PIECE_BYTES;
+use koyo_agent::kept::Rendition;
 use koyo_chat_api::stand_in::Reply;
 use serde_json::json;
 use support::{scratch, stand_in};
@@ -51,7 +52,9 @@ fn a_file_of_nine_mib_goes_up_to_the_host_and_comes_back_the_same() {
         "the host kept another file"
     );
     let mut back = Vec::new();
-    client.download(&attachment.file, &mut back).unwrap();
+    client
+        .download(&attachment.file, Rendition::Whole, &mut back)
+        .unwrap();
     assert!(back == file, "the file came back changed");
     own.stop_for_good().unwrap();
 }

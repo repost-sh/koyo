@@ -25,6 +25,8 @@ export interface Folder {
   readonly log: string;
   readonly database: string;
   readonly attachments: string;
+  /** The light copies of the pictures among the attachments (`Pictures`). */
+  readonly copies: string;
   /** The attachments on their way in, a file each until its last piece names it. */
   readonly uploads: string;
   /** What the machine runs, which only someone on it writes (`ReloadMachine`). */
@@ -65,6 +67,7 @@ export function folder(root: string): Folder {
     log: join(root, "host.log"),
     database: join(root, "chats.sqlite"),
     attachments: join(root, "attachments"),
+    copies: join(root, "copies"),
     uploads: join(root, "uploads"),
     machine: join(root, "machine.json"),
     readings: join(root, "readings.json"),

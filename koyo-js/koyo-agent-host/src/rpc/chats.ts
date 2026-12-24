@@ -18,7 +18,7 @@ import {
   wireSummary,
   wireThreadsEvent,
 } from "./convert/lists";
-import { wireBeside, wireRows, wireThread } from "./convert/thread";
+import { wireAttachment, wireBeside, wireRows, wireThread } from "./convert/thread";
 import { id, orNull } from "./convert/values";
 import { ended, Feed } from "./feed";
 import { caller, session } from "./served";
@@ -168,6 +168,9 @@ export function chatService(served: Served): ServiceImpl<typeof pb.ChatService> 
       const from = before === undefined ? null : id(RunId, before, "A turn");
       const page = threads.actor(chatOf(threadId)).history(from, runs);
       return { rows: wireRows(page) };
+    },
+    listThreadPictures({ threadId }) {
+      return { pictures: threads.pictures(chatOf(threadId)).map(wireAttachment) };
     },
     ...turnCalls(served),
   };

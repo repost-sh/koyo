@@ -65,7 +65,7 @@ impl Render for Viewer {
             .on_action(cx.listener(Self::home))
             .on_action(cx.listener(Self::end))
             .child(body)
-            .child(self.bar(p, cx))
+            .children((!self.alone).then(|| self.bar(p, cx)))
     }
 }
 

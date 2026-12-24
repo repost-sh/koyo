@@ -29,7 +29,7 @@ package enum RowShows: Hashable, Sendable {
 
     /// The markdown text of an assistant answer row; nil for all other row kinds.
     package var answerText: String? {
-        if case .answer(let item) = self, case .assistantText(let text) = item.body {
+        if case .answer(let item) = self, case .assistantText(let text, _) = item.body {
             return text
         }
         return nil

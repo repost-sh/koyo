@@ -4,8 +4,10 @@
 //! in a pool of one Mac it never reached, its folder under the checkout's `target/`.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crossbeam_channel::{Sender, bounded};
 use koyo_pool_api::{Description, Entry, KeyPair, Pool, Signer as _};
@@ -24,10 +26,13 @@ use koyo_term_api::{
 use koyo_workspace_api::{self as workspace, Head, Key, WorktreeId};
 
 use crate::layouts::LaidTab;
-use crate::phone::Config;
+use crate::phone::{Config, HEARTBEAT};
 use crate::projects::Held;
 use crate::shared::Shared;
 use crate::update::{ListedTerminal, ListedThread};
+
+/// The seed of the key of the Mac a phone's shared state has in its pool.
+pub const MAC_SEED: [u8; 32] = [3; 32];
 
 /// Two hosts, the first by its key.
 pub fn hosts() -> (DeviceId, DeviceId) {
@@ -210,13 +215,25 @@ pub fn build() -> Build {
 /// a pool of one Mac it never reached, at an address on this machine nothing listens at: the state,
 /// the Mac, and what keeps the phone going, which it stops once dropped.
 pub fn shared(folder: &str) -> (Arc<Shared>, DeviceId, Sender<()>) {
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/koyo-phone-tests").join(folder);
+    shared_at(folder, SocketAddr::from(([127, 0, 0, 1], 9)), HEARTBEAT)
+}
+
+/// A phone's shared state as [`shared`] makes it, its Mac, whose key [`MAC_SEED`] makes, listening
+/// at `address`, its heartbeat `heartbeat`.
+pub fn shared_at(
+    folder: &str,
+    address: SocketAddr,
+    heartbeat: Duration,
+) -> (Arc<Shared>, DeviceId, Sender<()>) {
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/koyo-phone-tests")
+        .join(folder);
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
-    let mac = KeyPair::from_seed(&[3; 32]).unwrap();
+    let mac = KeyPair::from_seed(&MAC_SEED).unwrap();
     let described = Description {
         name: "koyo-macbook".parse().unwrap(),
-        address: Some("127.0.0.1:9".parse().unwrap()),
+        address: Some(address),
         system: System::MacOs,
         build: build(),
     };
@@ -233,8 +250,11 @@ pub fn shared(folder: &str) -> (Arc<Shared>, DeviceId, Sender<()>) {
         },
         None,
     );
-    pool.merge(&Pool::of_one(key.device(), own.clone()), &|_| true).unwrap();
-    let config = Config::new(folder, "iPhone".parse().unwrap(), build());
+    pool.merge(&Pool::of_one(key.device(), own.clone()), &|_| true)
+        .unwrap();
+    let mut config = Config::new(folder, "iPhone".parse().unwrap(), build());
+    config.heartbeat = heartbeat;
+    config.beat = heartbeat;
     let (going, stop) = bounded(0);
     (Shared::new((key, identity), config, own, pool, stop), mac.device(), going)
 }

@@ -1,14 +1,15 @@
-//! The card's controls, in the chat pane's header after its title (`docs/chat.md` 5.3): the menu
-//! of what the card shows while the sidebar is open on it, how far the plan has come while it's
-//! closed, and the button that opens the sidebar or closes it, lit while it's open. They're a
-//! view of their own, which the chat tells what to show once it's drawn, and which is drawn again
-//! only when that or the settings change: the chat is drawn at each blink of its caret.
+//! The card's controls, in the chat pane's header after its title (`docs/chat.md` 5.3): the menu of
+//! what the card shows while the sidebar is open on it, how far the plan has come while it's
+//! closed, and the button that opens the sidebar or closes it, lit while it's open; and last the
+//! button that opens the chat's pictures all together (`library.rs`). They're a view of their own,
+//! which the chat tells what to show once it's drawn, and which is drawn again only when that or
+//! the settings change: the chat is drawn at each blink of its caret.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     App, ClickEvent, Context, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    WeakEntity, Window, div, px,
 };
 
 use super::super::ChatView;
@@ -18,6 +19,7 @@ use crate::settings;
 use crate::theme::{self, Palette, header};
 
 pub struct Controls {
+    chat: WeakEntity<ChatView>,
     shows: Option<Shows>,
 }
 
@@ -31,9 +33,9 @@ struct Shows {
 }
 
 impl Controls {
-    /// The controls of a chat's card, which show nothing until the chat's drawn.
-    pub(in crate::chat) fn new() -> Self {
-        Controls { shows: None }
+    /// The controls of `chat`'s card, which show nothing until the chat's drawn.
+    pub(in crate::chat) fn new(chat: WeakEntity<ChatView>) -> Self {
+        Controls { chat, shows: None }
     }
 }
 
@@ -74,9 +76,21 @@ impl Render for Controls {
         let details = header::button("chat-details-toggle", IconName::Info, up, p)
             .debug_selector(|| "chat-details-toggle".into())
             .on_click(toggles);
+        let chat = self.chat.clone();
+        let media = header::button("chat-media-toggle", IconName::Images, false, p)
+            .debug_selector(|| "chat-media-toggle".into())
+            .on_click(move |_, window, cx| {
+                chat.update(cx, |chat, cx| chat.toggle_library(window, cx))
+                    .ok();
+            });
         row.children(up.then(|| choosing(focus, p)))
             .children(share)
-            .child(header::tip(details, "Details", Some(Box::new(ToggleDetails))))
+            .child(header::tip(
+                details,
+                "Details",
+                Some(Box::new(ToggleDetails)),
+            ))
+            .child(header::tip(media, "Media", None))
     }
 }
 

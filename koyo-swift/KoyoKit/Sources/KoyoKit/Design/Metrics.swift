@@ -106,6 +106,17 @@ enum Metrics {
         static let bubbleCorners: CGFloat = 18
         /// The room a bubble leaves on the leading side, so it never runs the full width.
         static let bubbleInset: CGFloat = 56
+        /// How big a picture a message attached shows, the one picture an answer shows, and one a
+        /// tool gave back.
+        static let attachedPicture: CGFloat = 112
+        static let answerPicture: CGFloat = 160
+        static let workPicture: CGFloat = 56
+        /// How high a picture a step of work gave back gets once the step is opened.
+        static let openedPicture: CGFloat = 240
+        /// How round a picture's corners are.
+        static let pictureCorners: CGFloat = 8
+        /// How far a picture open is pulled down for letting it go to close it.
+        static let pictureLetGo: CGFloat = 110
         /// How round a card of work, of files or of subagents is, and a failure's.
         static let cardCorners: CGFloat = 14
         /// A step of work's line, smaller than the chat's words as the Mac's is, its mark, and

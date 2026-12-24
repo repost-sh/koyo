@@ -14,6 +14,7 @@ import { Sessions } from "../rpc/sessions";
 import { Showing } from "../showing";
 import { Store } from "../store/store";
 import { Uploads } from "../threads/attachments";
+import { Pictures } from "../threads/renditions";
 import { Threads } from "../threads/threads";
 import { claim, folder } from "./folder";
 import { followFile } from "./followed";
@@ -76,6 +77,7 @@ export async function run(options: Options): Promise<Served> {
   }
   mkdirSync(dir.attachments, { recursive: true, mode: 0o700 });
   const uploads = Uploads.open(dir.uploads, dir.attachments);
+  const pictures = Pictures.open(dir.attachments, dir.copies);
   const store = Store.open(dir.database);
   const showing = new Showing();
   const containers = new Containers({ places: options.places, store, showing });
@@ -83,6 +85,7 @@ export async function run(options: Options): Promise<Served> {
     store,
     providers: options.providers,
     attachments: dir.attachments,
+    pictures,
     koyo: options.koyo,
     machine: dir.machine,
     readings: dir.readings,
@@ -117,6 +120,7 @@ export async function run(options: Options): Promise<Served> {
     showing,
     providers: options.providers,
     attachments: dir.attachments,
+    pictures,
     uploads,
     moves,
     shutdown: () => {

@@ -212,6 +212,9 @@ impl From<Attachment> for pb::Attachment {
             file: attachment.file,
             name: attachment.name,
             mime: attachment.mime,
+            sources: attachment.sources,
+            kept_at: attachment.kept_at.map(|at| at.0),
+            title: attachment.title,
         }
     }
 }
@@ -222,6 +225,9 @@ impl From<pb::Attachment> for Attachment {
             file: wire.file,
             name: wire.name,
             mime: wire.mime,
+            sources: wire.sources,
+            kept_at: wire.kept_at.map(Time),
+            title: wire.title,
         }
     }
 }

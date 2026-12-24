@@ -92,6 +92,7 @@ methods! {
     /// told before it.
     ThreadsCreate(CreateParams) -> Thread = chat.create_thread(CreateThreadRequest);
     ThreadsHistory(HistoryParams) -> Rows = chat.get_thread_history(GetThreadHistoryRequest);
+    ThreadsPictures(ThreadParams) -> Vec<Attachment> = chat.list_thread_pictures(ListThreadPicturesRequest);
     ThreadsUpdate(UpdateParams) -> Thread = chat.update_thread(UpdateThreadRequest);
     /// Whether a tab shows the thread. A chat no tab shows any more is stopped, which the answer
     /// doesn't wait for: its run as the person stops one, then its session, with what runs

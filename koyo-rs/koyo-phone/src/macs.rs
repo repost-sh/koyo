@@ -22,7 +22,7 @@ use crate::error::PhoneError;
 use crate::follows::{self, Followed, Handed, Over, Watching};
 use crate::shared::Shared;
 use crate::update::{PickedThemes, Themed, Update};
-use crate::{layouts, lists};
+use crate::{host, layouts, lists};
 
 /// Follows what new branches go under on the Mac `host`, for as long as the phone runs.
 pub fn settings(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
@@ -161,8 +161,7 @@ pub(crate) fn watch<F: Follow>(
     });
     let following = phone.on_app(mac, followed)?;
     let ended = following.ended();
-    let runtime = koyo_rpc::runtime().map_err(|error| PhoneError::Failed(error.to_string()))?;
-    runtime.spawn(async move {
+    host::runtime()?.spawn(async move {
         ended.await;
         let _ = nudge.try_send(());
     });

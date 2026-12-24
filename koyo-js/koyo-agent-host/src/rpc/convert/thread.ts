@@ -162,11 +162,19 @@ export function readArrival(wire: pb.Arrival): Arrival {
 }
 
 export function wireAttachment(attachment: Attachment): pb.Attachment {
-  return create(pb.AttachmentSchema, attachment);
+  return create(pb.AttachmentSchema, { ...attachment, sources: attachment.sources ?? [] });
 }
 
 export function readAttachment(wire: pb.Attachment): Attachment {
-  return { file: wire.file, name: wire.name, mime: wire.mime };
+  const { file, name, mime, sources, keptAt, title } = wire;
+  return {
+    file,
+    name,
+    mime,
+    ...(sources.length === 0 ? {} : { sources }),
+    ...(keptAt === undefined ? {} : { keptAt }),
+    ...(title === undefined ? {} : { title }),
+  };
 }
 
 export function wirePrompt(prompt: Prompt): pb.Prompt {

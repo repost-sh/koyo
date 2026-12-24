@@ -106,6 +106,7 @@ describe("each service's convert", () => {
           patch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 2, lines: ["-a", "+b"] }],
           files: [],
           server: null,
+          images: [{ file: "a.png", name: "shot.png", mime: "image/png" }],
         },
       },
       { ...base, kind: "compaction", payload: { trigger: "auto", before: 900, after: null } },

@@ -21,7 +21,8 @@ extension Phone {
 
     /// The device `key` names, as the core last said.
     package func device(_ key: DeviceKey) -> Device? {
-        devices.first { $0.key == key }
+        guard case .member(let devices, _) = state else { return nil }
+        return devices.first { $0.key == key }
     }
 }
 

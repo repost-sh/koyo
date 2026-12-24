@@ -1,5 +1,5 @@
-import { readdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { create } from "@bufbuild/protobuf";
 import { Code, ConnectError } from "@connectrpc/connect";
@@ -10,12 +10,15 @@ import {
   Delivery,
   type FollowThreadsResponse,
   type OpenThreadResponse,
+  Rendition,
   WriteAttachmentRequestSchema,
 } from "../src/gen/koyo/chat/v1/chat_pb";
 import { Brief, Mode } from "../src/gen/koyo/chat/v1/records_pb";
 import { newId, RunId, ThreadId } from "../src/protocol/ids";
-import type { Thread } from "../src/protocol/model";
+import type { Attachment, Thread } from "../src/protocol/model";
 import { FakeProvider } from "../src/providers/fake";
+import { answer } from "../src/providers/fake-answer";
+import { DRAW_PICTURE, PICTURES, SHOW_PICTURES } from "../src/providers/fake-pictures";
 import { GeminiCliProvider } from "../src/providers/gemini/provider";
 import { OpencodeProvider } from "../src/providers/opencode/provider";
 import { wirePrompt } from "../src/rpc/convert/thread";
@@ -24,10 +27,11 @@ import { running } from "./support/chat";
 import { nowhere } from "./support/harness";
 import { assemble, KOYO, stopAssembled } from "./support/host";
 import { PLACES } from "./support/places";
+import { turnOf } from "./support/provider";
 import { CREATE } from "./support/records";
 import { type Clients, inProcess, next, sent, session } from "./support/rpc";
 import { removeScratch } from "./support/scratch";
-import { until as eventually } from "./support/wait";
+import { settle, until as eventually } from "./support/wait";
 
 afterEach(() => {
   stopAssembled();
@@ -354,6 +358,81 @@ describe("attachments", () => {
     const half = sent(create(WriteAttachmentRequestSchema, { data }));
     expect((await refusal(app.chats.writeAttachment(half)))[0]).toBe(Code.InvalidArgument);
     expect(readdirSync(chats.dir.uploads)).toStrictEqual([]);
+  });
+});
+
+describe("a picture a tool gave back", () => {
+  test("is kept with its row under what the tool read, reads back whole, and goes with the chat",
+    async () => {
+      const chats = assemble();
+      const app = inProcess(chats.served);
+      const thread = chats.host.threads.create(CREATE);
+      chats.host.threads.actor(thread.id).send(prompt(SHOW_PICTURES), "auto");
+      answer(chats.provider.session, turnOf(SHOW_PICTURES));
+      await settle();
+      const { items } = chats.store.latest(thread.id, 1);
+      const images = items.flatMap((item) => item.kind === "tool" ? item.payload.images : []);
+      expect(images.map(({ name, mime }) => [name, mime])).toStrictEqual(
+        PICTURES.map(({ file, picture }) => [file, picture.mime]),
+      );
+      for (const [index, { file }] of images.entries()) {
+        const read: Uint8Array[] = [];
+        for await (const { data } of app.chats.readAttachment({ file })) {
+          read.push(data);
+        }
+        expect(Buffer.concat(read).toString("base64")).toBe(PICTURES[index]?.picture.data ?? "");
+      }
+
+      const listed = await app.chats.listThreadPictures({ threadId: thread.id });
+      expect(listed.pictures.map(({ file }) => file)).toStrictEqual(
+        images.map(({ file }) => file),
+      );
+      const file = images[2]?.file ?? "";
+      const screen: Uint8Array[] = [];
+      const asked = { file, rendition: Rendition.SCREEN };
+      for await (const { data } of app.chats.readAttachment(asked)) {
+        screen.push(data);
+      }
+      const drawn = { width: 240, height: 480, format: "webp" };
+      expect(await new Bun.Image(Buffer.concat(screen)).metadata()).toMatchObject(drawn);
+      const small = [];
+      const files = [file, "gone.png", images[0]?.file ?? ""];
+      for await (const one of app.chats.readThumbnails({ files })) {
+        small.push(one);
+      }
+      expect(small.map((one) => one.file)).toStrictEqual([file, images[0]?.file ?? ""]);
+      expect(await new Bun.Image(small[0]?.data ?? new Uint8Array()).metadata())
+        .toMatchObject(drawn);
+      expect(readdirSync(chats.dir.copies)).toHaveLength(4);
+
+      await app.chats.deleteThread({ threadId: thread.id });
+      expect(readdirSync(chats.dir.attachments)).toStrictEqual([]);
+      expect(readdirSync(chats.dir.copies)).toStrictEqual([]);
+    });
+});
+
+describe("a picture an answer shows", () => {
+  test("is kept with the answer as it's whole, and stays once its file is gone", async () => {
+    const chats = assemble();
+    const app = inProcess(chats.served);
+    const thread = chats.host.threads.create(CREATE);
+    chats.host.threads.actor(thread.id).send(prompt(DRAW_PICTURE), "auto");
+    answer(chats.provider.session, turnOf(DRAW_PICTURE));
+    const kept = (): Attachment[] => {
+      return chats.store.latest(thread.id, 1).items.flatMap((item) => {
+        return item.kind === "assistant_text" ? item.payload.images ?? [] : [];
+      });
+    };
+    expect(await eventually(() => kept().length > 0, 5_000)).toBe(true);
+    const [picture] = kept();
+    expect(kept()).toHaveLength(1);
+    expect(picture).toMatchObject({ name: PICTURES[0]?.file, mime: "image/png" });
+    rmSync(dirname(picture?.sources?.[0] ?? ""), { recursive: true });
+
+    const { pictures } = await app.chats.listThreadPictures({ threadId: thread.id });
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]).toMatchObject({ file: picture?.file, sources: picture?.sources });
+    expect(readdirSync(chats.dir.attachments)).toStrictEqual([picture?.file ?? ""]);
   });
 });
 

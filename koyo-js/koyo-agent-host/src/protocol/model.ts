@@ -20,11 +20,20 @@ export type Mode = z.infer<typeof Mode>;
 export const Effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
 export type Effort = z.infer<typeof Effort>;
 
-/** A file in the host's attachments folder, named there, as a message attaches it. */
+/** A file in the host's attachments folder, named there: a message's, or a tool's picture. */
 export const Attachment = z.object({
   file: z.string().min(1),
   name: z.string(),
   mime: z.string(),
+  /**
+   * For a picture an answer shows: what it's written as there, the target of each image and link to
+   * it that differs.
+   */
+  sources: z.array(z.string()).optional(),
+  /** When the host kept it, which it didn't always note. */
+  keptAt: Time.optional(),
+  /** For a picture an answer shows: what the answer calls it, where that's more than its name. */
+  title: z.string().optional(),
 });
 export type Attachment = z.infer<typeof Attachment>;
 
@@ -274,7 +283,11 @@ export const Item = z.discriminatedUnion("kind", [
       delivered: z.enum(["turn", "steer"]),
     }),
   }),
-  ItemBase.extend({ kind: z.literal("assistant_text"), payload: z.object({ text: z.string() }) }),
+  ItemBase.extend({
+    kind: z.literal("assistant_text"),
+    /** `images`: the pictures it shows or links to, kept once it's whole and they're read. */
+    payload: z.object({ text: z.string(), images: z.array(Attachment).optional() }),
+  }),
   ItemBase.extend({ kind: z.literal("reasoning"), payload: z.object({ text: z.string() }) }),
   ItemBase.extend({
     kind: z.literal("tool"),
@@ -290,6 +303,8 @@ export const Item = z.discriminatedUnion("kind", [
       files: z.array(z.string()),
       /** The MCP server, for an MCP tool. */
       server: z.string().nullable(),
+      /** The pictures it gave back, which a row from before they were kept doesn't have. */
+      images: z.array(Attachment).default([]),
     }),
   }),
   ItemBase.extend({ kind: z.literal("todos"), payload: z.object({ todos: z.array(Todo) }) }),

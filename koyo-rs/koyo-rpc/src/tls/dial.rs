@@ -5,6 +5,7 @@ use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rustls::pki_types::ServerName;
 use rustls::{AlertDescription, CertificateError};
@@ -97,6 +98,27 @@ pub async fn dial(
     identity: &Identity,
     expect: Expect,
 ) -> Result<Dialed, DialError> {
+    dialing(address, identity, expect, None).await
+}
+
+/// Dials a host as [`dial`] does, over a connection asked for a sign of life each `beat`, which ends
+/// once it was silent for [`BEATS`](crate::channel::silence::BEATS) of them: one a person watches,
+/// who's to hear soon that the network carries nothing.
+pub async fn dial_beating(
+    address: SocketAddr,
+    identity: &Identity,
+    expect: Expect,
+    beat: Duration,
+) -> Result<Dialed, DialError> {
+    dialing(address, identity, expect, Some(beat)).await
+}
+
+async fn dialing(
+    address: SocketAddr,
+    identity: &Identity,
+    expect: Expect,
+    beat: Option<Duration>,
+) -> Result<Dialed, DialError> {
     let config = Arc::new(client_config(identity, expect).map_err(DialError::Handshake)?);
     let tcp = timeout(CONNECT_WITHIN, TcpStream::connect(address))
         .await
@@ -111,9 +133,9 @@ pub async fn dial(
     } = timeout(HANDSHAKE_WITHIN, shake(tcp, config, address))
         .await
         .map_err(|late| DialError::Handshake(io::Error::new(io::ErrorKind::TimedOut, late)))??;
-    let (channel, ended) = over(move || Ok(PipeIo::tls(stream, first)))
-        .await
-        .map_err(|error| DialError::Handshake(io::Error::other(error)))?;
+    let pipe = move || Ok(PipeIo::tls(stream, first));
+    let connected = over(beat, pipe).await;
+    let (channel, ended) = connected.map_err(|error| DialError::Handshake(io::Error::other(error)))?;
     Ok(Dialed {
         channel,
         ended,

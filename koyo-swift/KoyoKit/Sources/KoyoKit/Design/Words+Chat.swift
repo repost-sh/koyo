@@ -13,6 +13,22 @@ extension Words {
     static let showLess = "Show less"
     /// What takes a chat scrolled away from its end back to it.
     static let scrollToEnd = "Scroll to Bottom"
+    /// Which of a chat's pictures the one open is.
+    static func picture(_ at: Int, of count: Int) -> String { "\(at) of \(count)" }
+    static let media = "Media"
+    static let share = "Share"
+    /// Has a picture join the message being written.
+    static let includeInMessage = "Include in Message"
+    /// When a picture was made, as Photos says it: its day and time, with the year of another one.
+    static func pictureTime(_ kept: Date) -> String {
+        let now = Calendar.current.isDate(kept, equalTo: .now, toGranularity: .year)
+        let day = Date.FormatStyle().day().month(.wide)
+        return
+            "\(kept.formatted(now ? day : day.year()))  \(kept.formatted(date: .omitted, time: .shortened))"
+    }
+    static let noPictures = "No images yet"
+    /// What stands in the place of a picture that can't be read from its host.
+    static let pictureUnread = "This picture couldn't be read"
     /// A task of a list in an agent's markdown, whose box isn't ticked.
     static let notDone = "Not done"
     /// Settings' chat section, and its verbosity, with what the Mac says of it.

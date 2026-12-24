@@ -103,6 +103,7 @@ impl Chats {
         }
         self.reshow_clis(cx);
         self.summaries_changed(cx);
+        cx.emit(ChatsEvent::Reached);
         cx.notify();
         false
     }

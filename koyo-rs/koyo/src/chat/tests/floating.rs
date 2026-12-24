@@ -166,6 +166,7 @@ fn three_runs(id: &str) -> ThreadSnapshot {
             status: ItemStatus::Completed,
             body: ItemBody::AssistantText(Text {
                 text: reply.clone(),
+                images: Vec::new(),
             }),
             ..answer(&format!("a{at}"), ordinal + 2, "", ordinal + 2)
         });

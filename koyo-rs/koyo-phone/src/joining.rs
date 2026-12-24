@@ -23,7 +23,7 @@ use crate::shared::Shared;
 /// Joins the pool of the host at `code`'s address with its secret: the host's key, and what the
 /// join came to.
 pub fn join(shared: &Shared, code: &JoinCode) -> Result<(DeviceId, Joined), PhoneError> {
-    let runtime = koyo_rpc::runtime().map_err(|error| PhoneError::Failed(error.to_string()))?;
+    let runtime = host::runtime()?;
     let address = code.address;
     runtime.block_on(async {
         let dialed = (tls::dial(address, &shared.identity, Expect::Any).await).map_err(

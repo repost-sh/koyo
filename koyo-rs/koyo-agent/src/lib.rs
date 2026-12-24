@@ -8,6 +8,6 @@ pub mod own;
 
 pub use koyo_chat_api::{
     ATTACHMENT_PIECE_BYTES, HOST_VERSION, activity, cli, convert, details, events, failure,
-    harness, ids, limits, methods, model, moves, progress, replica, requests, session, timeline,
-    verbosity, words, work,
+    harness, ids, kept, limits, methods, model, moves, pictures, progress, replica, requests,
+    session, timeline, verbosity, words, work,
 };

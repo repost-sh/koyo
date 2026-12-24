@@ -24,6 +24,7 @@ use koyo_workspace_control::{
 };
 use koyo_term_control::{Handle, Size};
 
+use super::pictures;
 use crate::host::Failed;
 
 /// The host the requests name: 32 bytes of 7.
@@ -43,6 +44,7 @@ pub fn requests() -> Vec<Request> {
         Request::Remove {
             device: DeviceId::from_bytes([8; 32]),
         },
+        Request::Reconnect {},
         Request::Home { host },
         Request::HomeHost { host: Some(host) },
         Request::HomeHost { host: None },
@@ -95,6 +97,7 @@ pub fn requests() -> Vec<Request> {
                 path: PathBuf::from("/tmp/photo.jpg"),
                 name: "photo.jpg".to_owned(),
                 mime: "image/jpeg".to_owned(),
+                on_host: None,
             }],
         },
         Request::Stop {
@@ -102,6 +105,7 @@ pub fn requests() -> Vec<Request> {
             thread: thread.clone(),
         },
     ];
+    requests.extend(pictures::requests(host, &thread));
     requests.extend(queue_acts().into_iter().map(|act| Request::Queue {
         host,
         thread: thread.clone(),

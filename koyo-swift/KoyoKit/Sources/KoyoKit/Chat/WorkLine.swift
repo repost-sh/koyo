@@ -2,11 +2,11 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// One item of work as the Mac draws it (`chat/work.rs`): its mark, by the kind of tool it was,
-/// and its line, quiet and small, a thought's in italics, red where it failed, what an edit
-/// added and removed beside it; and under it as much of what it gave back as the verbosity
-/// chose, as `shown` says it. A touch on its line opens it on all of it, or closes all of it to
-/// its line, when it has anything to show.
+/// One item of work as the Mac draws it (`chat/work.rs`): its mark, by the kind of tool it was, and
+/// its line, quiet and small, a thought's in italics, red where it failed, what an edit added and
+/// removed beside it; and under it as much of what it gave back as the verbosity chose, as `shown`
+/// says it, its pictures small until it's opened. A touch on its line opens it on all of it, or
+/// closes all of it to its line, when it has anything to show.
 struct WorkLine: View {
     @Environment(\.palette) private var palette
     let item: Item
@@ -80,6 +80,16 @@ struct WorkLine: View {
                     loaded = await session.item(id: item.id)
                 }
             }
+            Group {
+                if open, showing == .all {
+                    ForEach(item.pictures) { picture in
+                        OpenedPicture(picture: picture, session: session)
+                    }
+                } else {
+                    WorkPictures(pictures: item.pictures, session: session)
+                }
+            }
+            .padding(.leading, Metrics.Chat.workIndent)
         }
     }
 

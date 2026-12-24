@@ -11,8 +11,11 @@ extension View {
 
     /// Drawn on a glass capsule floating over what's under it, as a group of the key bar's keys
     /// is; `interactive`, it answers a touch as glass does, as a capsule that is a button does.
-    func glassCapsule(interactive: Bool = false) -> some View {
-        glassEffect(interactive ? .regular.interactive() : .regular, in: .capsule)
+    /// Over what's written on `ground`, the glass takes most of its colour, so the words under it
+    /// don't read through its own.
+    func glassCapsule(interactive: Bool = false, over ground: Color? = nil) -> some View {
+        let glass = Glass.regular.tint(ground?.opacity(0.8))
+        return glassEffect(interactive ? glass.interactive() : glass, in: .capsule)
     }
 
     /// Drawn on the card code is shown on, the theme's terminal ground, `edged` with a hairline.

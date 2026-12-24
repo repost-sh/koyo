@@ -217,10 +217,7 @@ impl Pages {
         let view = self.view.clone();
         window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
             if phase == DispatchPhase::Bubble && view.read(cx).drag.is_some() {
-                view.update(cx, |view, cx| {
-                    view.drag = None;
-                    cx.notify();
-                });
+                view.update(cx, Viewer::let_go);
             }
         });
     }

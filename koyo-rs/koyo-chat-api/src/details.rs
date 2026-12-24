@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Hunk, Item, ItemBody, Tool, ToolFamily};
+use crate::model::{Attachment, Hunk, Item, ItemBody, Tool, ToolFamily};
 use crate::words::more_lines;
 
 /// How many lines of what a tool printed show of it until it's opened.
@@ -19,12 +19,15 @@ pub struct Preview {
     pub more: String,
 }
 
-/// Whether `item` has anything to show under its line: what a tool printed or changed, an MCP
-/// tool's call, a thought's words, a list of to-dos.
+/// Whether `item` has anything to show under its line: what a tool printed or changed, a picture it
+/// gave back, an MCP tool's call, a thought's words, a list of to-dos.
 pub fn opens(item: &Item) -> bool {
     match &item.body {
         ItemBody::Tool(tool) => {
-            printed(tool).is_some() || patch_of(tool).is_some() || tool.family == ToolFamily::Mcp
+            printed(tool).is_some()
+                || patch_of(tool).is_some()
+                || tool.images.iter().any(Attachment::is_picture)
+                || tool.family == ToolFamily::Mcp
         }
         ItemBody::Reasoning(text) => !text.text.trim().is_empty(),
         ItemBody::Todos(_) => true,
@@ -104,6 +107,7 @@ mod tests {
             patch: None,
             files: Vec::new(),
             server: None,
+            images: Vec::new(),
         }
     }
 

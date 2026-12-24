@@ -117,7 +117,7 @@ struct Made {
 fn followed(host: HostId, chats: Entity<Chats>, cx: &mut Context<Shared>) -> OfHost {
     let _followed = cx.subscribe(&chats, move |this, _, event, cx| match event {
         ChatsEvent::Summaries => this.follow_chats(cx),
-        ChatsEvent::Providers | ChatsEvent::Unreached => cx.notify(),
+        ChatsEvent::Providers | ChatsEvent::Unreached | ChatsEvent::Reached => cx.notify(),
         ChatsEvent::Removed(id) => this.close_chat_tabs(host, id, cx),
         ChatsEvent::News { id, title, said } => {
             notifications::post(&notifications::chat(&named(host), &id.0), title, said);

@@ -8,14 +8,17 @@
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
+use koyo_agent::ATTACHMENT_PIECE_BYTES;
 use koyo_agent::activity::{Activity, Attention};
 use koyo_agent::ids::ThreadId;
+use koyo_agent::kept::Rendition;
 use koyo_agent::methods::UpdateParams;
 use koyo_agent::model::{Effort, Item, ItemBody, Mode, UserMessage};
-use koyo_agent::ATTACHMENT_PIECE_BYTES;
+use koyo_agent::pictures;
 use koyo_gateway_control::DeviceId;
 use koyo_phone::{Answer, FileToSend, HomeSession, Request, ThreadView, Update};
 
+use super::queue::{opened, say};
 use super::{TestPhone, homes, started};
 
 /// A file of `len` bytes, each byte its offset's remainder by 251.
@@ -105,6 +108,7 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
             path: big.clone(),
             name: "big.bin".to_owned(),
             mime: "application/octet-stream".to_owned(),
+            on_host: None,
         }],
     };
     assert_eq!(phone.phone().request(send).unwrap(), Answer::Done);
@@ -125,6 +129,128 @@ fn a_phone_chats_with_a_hosts_agent_and_sends_a_large_file() {
     let on_host = kept(&alpha.data(), &attachment.file)
         .unwrap_or_else(|| panic!("the host keeps no {}", attachment.file));
     assert_eq!(std::fs::read(on_host).unwrap(), std::fs::read(big).unwrap());
+}
+
+#[test]
+fn a_picture_an_agents_tool_gave_back_is_read_from_the_host_once_and_kept() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let thread = opened(&phone, host, cwd);
+    say(&phone, host, &thread, "Show your pictures");
+    let given = phone.until(
+        "the pictures the agent's tools gave back",
+        |update| match update {
+            Update::Thread { thread: view, .. } => {
+                let given: Vec<_> = view.items.iter().flat_map(pictures::of).cloned().collect();
+                (given.len() == 3).then_some(given)
+            }
+            _ => None,
+        },
+    );
+    let listed = phone.phone().request(Request::ThreadPictures {
+        host,
+        thread: thread.clone(),
+    });
+    assert_eq!(listed, Ok(Answer::Pictures(given.clone())));
+    let folder = phone.root.join("pictures");
+    let read = |file: &str, rendition: Rendition| {
+        phone.phone().request(Request::ReadFile {
+            host,
+            file: file.to_owned(),
+            rendition,
+            folder: folder.clone(),
+        })
+    };
+    let file = &given[0].file;
+    let path = folder.join(file);
+    assert_eq!(read(file, Rendition::Whole), Ok(Answer::File(path.clone())));
+    let on_host = kept(&alpha.data(), file).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), std::fs::read(&on_host).unwrap());
+
+    let small = phone.phone().request(Request::ReadThumbnails {
+        host,
+        files: (given.iter().map(|picture| picture.file.clone()))
+            .chain(["gone.png".to_owned()])
+            .collect(),
+        folder: folder.clone(),
+    });
+    let Ok(Answer::Thumbnails(small)) = small else {
+        panic!("the thumbnails were answered {small:?}");
+    };
+    assert_eq!(small.len(), given.len(), "one of each, and none the host hasn't");
+    for path in small.values() {
+        assert!(std::fs::read(path).unwrap().starts_with(b"RIFF"), "a light copy is a WebP");
+    }
+
+    let reply = Request::Send {
+        host,
+        thread: thread.clone(),
+        text: "Make this one blue".to_owned(),
+        files: vec![FileToSend {
+            path: folder.join("not here.png"),
+            name: given[0].name.clone(),
+            mime: given[0].mime.clone(),
+            on_host: Some(file.clone()),
+        }],
+    };
+    assert_eq!(phone.phone().request(reply).unwrap(), Answer::Done);
+    phone.until(
+        "the reply with the picture it's to",
+        |update| match update {
+            Update::Thread { thread: view, .. } => {
+                view.items.iter().find_map(|item| match &item.body {
+                    ItemBody::UserMessage(UserMessage {
+                        text, attachments, ..
+                    }) if text == "Make this one blue" => {
+                        (attachments.len() == 1 && attachments[0].file == *file).then_some(())
+                    }
+                    _ => None,
+                })
+            }
+            _ => None,
+        },
+    );
+    let Ok(Answer::Pictures(again)) = phone.phone().request(Request::ThreadPictures {
+        host,
+        thread,
+    }) else {
+        panic!("the pictures couldn't be listed");
+    };
+    assert_eq!(again, given, "a picture sent again is listed once");
+
+    std::fs::remove_file(on_host).unwrap();
+    assert_eq!(read(file, Rendition::Whole), Ok(Answer::File(path)), "it's here already");
+    assert!(read("../outside.png", Rendition::Whole).is_err(), "a file outside the folder");
+}
+
+#[test]
+fn a_picture_an_agents_answer_shows_comes_with_the_answer() {
+    let alpha = started("alpha");
+    let phone = TestPhone::new();
+    phone.join(&alpha);
+    let host = alpha.device().unwrap();
+    let cwd = alpha.root().display().to_string();
+    let thread = opened(&phone, host, cwd);
+    say(&phone, host, &thread, "Draw me a picture");
+    let (said, shown) = phone.until("the answer with its picture", |update| match update {
+        Update::Thread { thread: view, .. } => {
+            view.items.iter().find_map(|item| match &item.body {
+                ItemBody::AssistantText(answer) if !answer.images.is_empty() => {
+                    Some((answer.text.clone(), answer.images.clone()))
+                }
+                _ => None,
+            })
+        }
+        _ => None,
+    });
+    let [picture] = &shown[..] else {
+        panic!("the answer shows {shown:?}");
+    };
+    let source = &picture.sources[0];
+    assert!(said.contains(&format!("]({source})")), "{source} in {said:?}");
 }
 
 #[test]

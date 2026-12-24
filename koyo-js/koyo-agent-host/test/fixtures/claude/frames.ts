@@ -25,6 +25,10 @@ export const MODEL = "claude-haiku-5-5";
 /** The recorded model's window. */
 export const WINDOW = 1_000_000;
 
+type ToolResultBlock = Extract<
+  Exclude<SDKUserMessage["message"]["content"], string>[number],
+  { type: "tool_result" }
+>;
 type Message = SDKAssistantMessage["message"];
 type Block = Message["content"][number];
 type StreamEvent = SDKPartialAssistantMessage["event"];
@@ -182,7 +186,7 @@ export function assistant(
 /** What a tool returned, as the CLI hands it back to the model. */
 interface Returned {
   readonly id: string;
-  readonly content: string;
+  readonly content: NonNullable<ToolResultBlock["content"]>;
   readonly isError?: boolean;
 }
 

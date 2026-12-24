@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// The line over a session while its host isn't connected, in the phone's words
-/// (`Words.hostLine`), beside a spinner while the phone calls it again.
+/// The line over a session whose host was set up again, in the phone's words (`Words.hostLine`). One
+/// out of reach or called again is said by `ConnectionPill`.
 struct HostLine: View {
     let words: String
-    let calling: Bool
 
     var body: some View {
-        Standing(words: words, working: calling)
+        Text(words)
             .font(.callout)
             .banner()
     }

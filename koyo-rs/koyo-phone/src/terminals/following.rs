@@ -4,15 +4,17 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Weak};
 
-use crossbeam_channel::{Sender, never};
+use crossbeam_channel::Sender;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on_stream;
 use koyo_pool_api::DeviceId;
 use koyo_term_api::{ClientError, ErrorCode, EventKind, Handle};
 use koyo_term_session::{Command, Update as VtUpdate};
 
-use super::{Attached, LONGEST_WAIT};
+use super::Attached;
+use crate::host::LONGEST_WAIT;
 use crate::packed;
+use crate::services::{Service, Stood};
 use crate::shared::Shared;
 use crate::update::Update;
 
@@ -80,39 +82,48 @@ pub(super) fn hand_on(shared: &Shared, host: DeviceId, terminal: &Handle, attach
 }
 
 /// Attaches `terminal` again from where its engine is, once its stream ended, in control or
-/// watching as it was: the host is called again each heartbeat, then twice as long each time,
-/// until it takes the attach, the terminal is let go, or the phone stops; false when the host has
-/// no such terminal any more, closed while this phone was away.
+/// watching as it was: at once, then after a heartbeat and twice as long each time that fails, and
+/// at once when it's woken, until the host takes the attach, the terminal is let go, or the phone
+/// stops; false when the host has no such terminal any more, closed while this phone was away. The
+/// host is asked only while it's connected, as its keeper alone dials it again: until then its
+/// terminals stand offline.
 fn reattach(shared: &Arc<Shared>, host: DeviceId, terminal: &Handle, attached: &Attached) -> bool {
     let heartbeat = shared.config.heartbeat;
     let mut wait = heartbeat;
-    while !attached.detached.load(Ordering::Acquire) && shared.pause(wait, &never()) {
+    while !attached.detached.load(Ordering::Acquire) {
         let Ok(services) = shared.services(host) else {
             return true;
         };
-        let grid = attached.grid.lock().size();
-        let since = attached.vt.offset();
-        let attaching = services
-            .terminals
-            .attach(terminal, super::attach_options(grid, since, false));
-        if let Err(ClientError::Protocol(error)) = &attaching
-            && error.code == ErrorCode::TerminalNotFound
-        {
-            ended(shared, host, terminal, attached);
-            return false;
-        }
-        match shared.answer(host, attaching) {
-            Ok(attachment) => {
-                *attached.view.lock() = attachment.view;
-                attached.vt.send(Command::Reattach {
-                    typist: attachment.typist,
-                    stream: attachment.stream,
-                    size: attachment.record.size,
-                });
-                linked(shared, host, terminal, attached, true);
-                return true;
+        if shared.connections.is_up(&host) {
+            let grid = attached.grid.lock().size();
+            let since = attached.vt.offset();
+            let attaching = services
+                .terminals
+                .attach(terminal, super::attach_options(grid, since, false));
+            if let Err(ClientError::Protocol(error)) = &attaching
+                && error.code == ErrorCode::TerminalNotFound
+            {
+                ended(shared, host, terminal, attached);
+                return false;
             }
-            Err(error) => log::debug!("couldn't attach {terminal} again: {error}"),
+            match shared.answer(host, attaching) {
+                Ok(attachment) => {
+                    *attached.view.lock() = attachment.view;
+                    attached.vt.send(Command::Reattach {
+                        typist: attachment.typist,
+                        stream: attachment.stream,
+                        size: attachment.record.size,
+                    });
+                    linked(shared, host, terminal, attached, true);
+                    return true;
+                }
+                Err(error) => log::debug!("couldn't attach {terminal} again: {error}"),
+            }
+        } else {
+            shared.stands(host, Service::Terminals, Stood::Offline);
+        }
+        if !shared.pause(wait, &attached.woken) {
+            return true;
         }
         wait = (wait * 2).min(heartbeat * LONGEST_WAIT);
     }

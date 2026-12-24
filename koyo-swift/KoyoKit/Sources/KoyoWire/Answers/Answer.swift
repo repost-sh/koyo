@@ -23,6 +23,12 @@ package enum Answer: Decodable, Hashable, Sendable {
     case closed(PaneClosed)
     /// Text copied from a terminal's active selection, or nil when nothing is selected.
     case text(String?)
+    /// A chat's pictures.
+    case pictures([Attachment])
+    /// Where a file of a chat was read to.
+    case file(String)
+    /// Where each of a chat's pictures is at a tile's size, by its name.
+    case thumbnails([String: String])
     /// Full work item read locally from the core's replica when expanding a collapsed row.
     case item(Item?)
     /// The colour themes a Mac can be set to.
@@ -55,6 +61,9 @@ package enum Answer: Decodable, Hashable, Sendable {
         case "pane": self = .pane(try tagged.value())
         case "closed": self = .closed(try tagged.value())
         case "text": self = .text(try tagged.value())
+        case "pictures": self = .pictures(try tagged.value())
+        case "file": self = .file(try tagged.value())
+        case "thumbnails": self = .thumbnails(try tagged.value())
         case "item": self = .item(try tagged.value())
         case "themes": self = .themes(try tagged.value())
         case "acknowledgements": self = .acknowledgements(try tagged.value())

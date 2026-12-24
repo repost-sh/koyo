@@ -18,7 +18,8 @@
  * The phone's state is "alone", "removed" (removed by a member, or it left: the app forgets
  * its key and starts again under a new one) or {"member": {"devices": [...]}}, each device with
  * the build it runs, {"release", "commit"}, and its state: "this_device", "connected",
- * "reconnecting", "offline" (a dial of it failed), "set_up_again" (another key answers at its
+ * "reconnecting" (its connection ended, and it's dialed again, not failing for long yet),
+ * "offline" (a dial of it failed), "set_up_again" (another key answers at its
  * address: the host was set up again and is joined with its new code; the network is fine) or
  * "not_a_host" (another phone). A host's service that lacks a call the phone makes stands
  * {"behind": {"build"}}, the host's build.
@@ -30,6 +31,11 @@
  * refuses this phone's key ("not_in_pool") removed it, as the state says. Removing this phone
  * ({"remove": {"device": "<its key>"}}) is always done: it asks a host when one is connected, and
  * leaves all the same when none is.
+ *
+ * {"reconnect": {}} reaches every host again at once, answering "done": the app asks it as it comes
+ * back to the front, and as the phone's network changes, when a connection may be gone without a
+ * word and a host out of reach be back. A connection that still answers stays; one that doesn't is
+ * replaced as soon as its host is dialed anew, its state "connected" all along.
  *
  * A terminal attached is acted on with {"terminal": {"host", "terminal", "act"}}, the act one of
  * koyo-phone's Act. Among them:
