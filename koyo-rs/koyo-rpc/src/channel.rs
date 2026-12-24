@@ -187,6 +187,8 @@ enum Stands {
 struct Watched {
     pipe: PipeIo,
     stands: watch::Sender<Stands>,
+    /// Told each time something is heard.
+    heard: watch::Sender<()>,
     /// How long nothing was heard, on a connection asked for a sign of life each beat.
     silence: Option<Silence>,
     /// Comes as this end hangs up; none once it came.
@@ -196,13 +198,14 @@ struct Watched {
 impl Watched {
     fn new(
         pipe: PipeIo,
-        stands: watch::Sender<Stands>,
+        (stands, heard): (watch::Sender<Stands>, watch::Sender<()>),
         silence: Option<Silence>,
         mut hung_up: watch::Receiver<bool>,
     ) -> Self {
         Watched {
             pipe,
             stands,
+            heard,
             silence,
             hanging_up: Some(Box::pin(async move {
                 if hung_up.wait_for(|hung_up| *hung_up).await.is_err() {
@@ -246,6 +249,7 @@ impl AsyncRead for Watched {
         let polled = watched.held(cx)?.poll_read(cx, buf);
         match &polled {
             Poll::Ready(Ok(())) if room == 0 || buf.filled().len() > filled => {
+                watched.heard.send_replace(());
                 if let Some(silence) = &mut watched.silence {
                     silence.broken();
                 }
@@ -318,6 +322,7 @@ const PONG_WITHIN: Duration = Duration::from_hours(1);
 #[derive(Clone, Debug)]
 pub struct Ended {
     stands: watch::Receiver<Stands>,
+    heard: watch::Receiver<()>,
     hung_up: watch::Sender<bool>,
 }
 
@@ -353,10 +358,21 @@ impl Ended {
     pub async fn wait(mut self) {
         let _ended = self.stands.wait_for(|stands| *stands != Stands::Up).await;
     }
+
+    /// Whether anything more is heard on the connection from now on, `within` so long.
+    pub async fn hears(&self, within: Duration) -> bool {
+        let mut heard = self.heard.clone();
+        heard.mark_unchanged();
+        matches!(
+            tokio::time::timeout(within, heard.changed()).await,
+            Ok(Ok(()))
+        )
+    }
 }
 
 /// Whether the server at the other end of `channel` answers on it `within` so long: it's asked for
-/// its health, which every server of Koyo's says.
+/// its health, which every server of Koyo's says. Its answer waits its turn behind what the server is
+/// sending already ([`Ended::hears`]).
 pub async fn answers(channel: Channel, within: Duration) -> bool {
     let mut health = HealthClient::new(channel);
     let asked = health.check(HealthCheckRequest::default());
@@ -407,25 +423,31 @@ async fn over_at(
     open: impl FnOnce() -> io::Result<PipeIo> + Send + 'static,
 ) -> Result<(Channel, Ended), Error> {
     let (ending, stands) = watch::channel(Stands::Up);
+    let (hearing, heard) = watch::channel(());
     let (hung_up, hanging_up) = watch::channel(false);
-    let mut pipe = Some((open, ending, hanging_up));
+    let mut pipe = Some((open, (ending, hearing), hanging_up));
     let channel = endpoint
         .connect_with_connector(tower::service_fn(move |_| {
             let pipe = pipe.take();
             async move {
-                let (open, ending, hanging_up) = pipe.ok_or_else(|| {
+                let (open, telling, hanging_up) = pipe.ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::NotConnected,
                         "the pipe's one connection ended",
                     )
                 })?;
                 let silence = beat.map(Silence::new);
-                let watched = Watched::new(open()?, ending, silence, hanging_up);
+                let watched = Watched::new(open()?, telling, silence, hanging_up);
                 Ok::<_, io::Error>(TokioIo::new(watched))
             }
         }))
         .await?;
-    Ok((channel, Ended { stands, hung_up }))
+    let ended = Ended {
+        stands,
+        heard,
+        hung_up,
+    };
+    Ok((channel, ended))
 }
 
 #[cfg(test)]

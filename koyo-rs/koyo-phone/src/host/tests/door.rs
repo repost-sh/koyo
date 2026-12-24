@@ -1,11 +1,13 @@
 //! A host of the tests' own: a front door on loopback which serves the pool's exchange and the
-//! health service, as a gateway does, and the network between it and the phone, where a
-//! connection can be cut, go silent as one a phone slept through does, or not be made at all.
+//! health service, as a gateway does, and contents without end, and the network between it and the
+//! phone, where a connection can be cut, go silent as one a phone slept through does, be slow, or not
+//! be made at all.
 
 use std::net::SocketAddr;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
@@ -14,14 +16,23 @@ use koyo_pool_api::KeyPair;
 use koyo_proto::pool::v1 as pb;
 use koyo_proto::pool::v1::pool_service_server::{PoolService, PoolServiceServer};
 use koyo_rpc::tls::{self, Identity, PoolPeers};
-use tokio::io::copy_bidirectional;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
-use tokio_stream::Stream;
+use tokio_stream::{Stream, StreamExt as _};
 use tonic::service::Routes;
 use tonic::{Request, Response, Status, Streaming};
 
 type Answers<T> = Pin<Box<dyn Stream<Item = Result<T, Status>> + Send>>;
+
+/// How much a connection carries one way at a time.
+const CARRIED: usize = 4 * 1024;
+/// How long a slow network takes to carry that to the phone, and what the phone says to the host.
+const TO_PHONE: Duration = Duration::from_millis(20);
+const TO_HOST: Duration = Duration::from_millis(100);
+/// A piece of the contents the host sends without end.
+const PIECE: usize = 64 * 1024;
 
 /// What the network does to the connections made on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +55,8 @@ pub struct Door {
     open: watch::Sender<bool>,
     /// How many were ended as they were made.
     refused: Arc<AtomicUsize>,
+    /// Whether it's slow.
+    slow: Arc<AtomicBool>,
 }
 
 impl Door {
@@ -60,12 +73,14 @@ impl Door {
             watch::Sender::new(true),
         );
         let refused = Arc::<AtomicUsize>::default();
+        let slow = Arc::<AtomicBool>::default();
         let network = Network {
             listener: network,
             door: at,
             crossing: crossing.clone(),
             open: open.clone(),
             refused: Arc::clone(&refused),
+            slow: Arc::clone(&slow),
         };
         runtime.spawn(network.carry());
         Door {
@@ -73,6 +88,7 @@ impl Door {
             crossing,
             open,
             refused,
+            slow,
         }
     }
 
@@ -91,6 +107,11 @@ impl Door {
         self.open.send_replace(open);
     }
 
+    /// Is slow from now on, on every connection.
+    pub fn slow(&self) {
+        self.slow.store(true, Ordering::Release);
+    }
+
     /// Whether a connection was ended as it was made.
     pub fn refused(&self) -> bool {
         self.refused.load(Ordering::Acquire) > 0
@@ -104,6 +125,7 @@ struct Network {
     crossing: watch::Sender<Crossing>,
     open: watch::Sender<bool>,
     refused: Arc<AtomicUsize>,
+    slow: Arc<AtomicBool>,
 }
 
 impl Network {
@@ -115,10 +137,11 @@ impl Network {
                 continue;
             }
             let (door, mut crossed) = (self.door, self.crossing.subscribe());
+            let slow = Arc::clone(&self.slow);
             tokio::spawn(async move {
                 let mut host = TcpStream::connect(door).await.unwrap();
                 tokio::select! {
-                    _ = copy_bidirectional(&mut phone, &mut host) => {}
+                    () = cross(&mut phone, &mut host, &slow) => {}
                     _ = crossed.changed() => {
                         if *crossed.borrow() == Crossing::Silent {
                             std::future::pending::<()>().await;
@@ -126,6 +149,29 @@ impl Network {
                     }
                 }
             });
+        }
+    }
+}
+
+/// Carries what `phone` and `host` send each other, slowly once it's `slow`, until either has no more
+/// to send.
+async fn cross(phone: &mut TcpStream, host: &mut TcpStream, slow: &AtomicBool) {
+    let ((said, hears), (answers, asked)) = (phone.split(), host.split());
+    tokio::select! {
+        () = carry(said, asked, slow, TO_HOST) => {}
+        () = carry(answers, hears, slow, TO_PHONE) => {}
+    }
+}
+
+/// Carries what comes `from` one end `to` the other, each time `after` so long once it's `slow`.
+async fn carry(mut from: ReadHalf<'_>, mut to: WriteHalf<'_>, slow: &AtomicBool, after: Duration) {
+    let mut some = vec![0; CARRIED];
+    while let Ok(read @ 1..) = from.read(&mut some).await {
+        if slow.load(Ordering::Acquire) {
+            tokio::time::sleep(after).await;
+        }
+        if to.write_all(&some[..read]).await.is_err() {
+            return;
         }
     }
 }
@@ -150,7 +196,7 @@ async fn serve(door: TcpListener, identity: Identity) {
     }
 }
 
-/// The pool's calls as the host answers them: an exchange it says nothing on.
+/// The pool's calls as the host answers them: an exchange it says nothing on, and contents without end.
 struct Pools;
 
 #[tonic::async_trait]
@@ -185,7 +231,13 @@ impl PoolService for Pools {
         &self,
         _: Request<pb::ReadContentsRequest>,
     ) -> Result<Response<Self::ReadContentsStream>, Status> {
-        Err(Status::unimplemented("the tests' host keeps no contents"))
+        let piece = || pb::ReadContentsResponse {
+            kind: Some(pb::read_contents_response::Kind::Piece(
+                vec![0; PIECE].into(),
+            )),
+        };
+        let pieces = tokio_stream::iter(std::iter::repeat_with(piece)).map(Ok);
+        Ok(Response::new(Box::pin(pieces)))
     }
 
     async fn update(

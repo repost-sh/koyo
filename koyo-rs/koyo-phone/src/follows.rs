@@ -370,7 +370,7 @@ impl Followed {
             Followed::Part(host, Part::Terminals) => lists::terminals::list(phone, host).map(listed),
             Followed::Part(mac, Part::Tabs) => layouts::watch(phone, mac),
             Followed::Part(mac, Part::Spaces) => spaces::watch(phone, mac),
-            Followed::OpenThreads(host) => chats::reopen(phone, host).map(listed),
+            Followed::OpenThreads(host) => chats::opening::reopen(phone, host).map(listed),
             Followed::Settings(host) => macs::watch_settings(phone, host),
             Followed::Look(host) => macs::watch_look(phone, host),
             Followed::Accounts(host) => macs::watch_accounts(phone, host),

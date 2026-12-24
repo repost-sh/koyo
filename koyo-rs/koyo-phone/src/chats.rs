@@ -7,7 +7,7 @@
 //! and waits in the thread's queue while a turn is on, where the app works it (`queue`). A file a
 //! chat names, a picture above all, is read back from its host into a folder of the app's.
 //! The threads open on a host are kept followed (`follows`): as its agent host or its connection
-//! comes back, each is opened again from where it was.
+//! comes back, each is opened again from where it was (`opening`).
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -31,6 +31,7 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 mod held;
+pub mod opening;
 pub mod queue;
 
 use crate::error::PhoneError;
@@ -94,45 +95,6 @@ pub fn create(shared: &Arc<Shared>, host: DeviceId, cwd: String) -> Result<Threa
         brief: None,
     };
     shared.answer(host, services.chats.request::<ThreadsCreate>(&params))
-}
-
-/// Opens `thread` on `host`: handed on as it is now, and from then on each time it changes, all
-/// in the feed's one order, so whatever grows in it comes after what it grows. Events arriving
-/// while `open_thread` is in flight are buffered and replayed onto the snapshot, and a concurrent
-/// [`leave`] closes the stream cleanly rather than leaking an open thread.
-pub fn open(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
-    let services = shared.services(host)?;
-    let kept = Followed::OpenThreads(host);
-    if !shared.follows.follows(&kept) {
-        follows::follow(shared, &kept)?;
-    }
-    let key = (host, thread);
-    let (generation, since_seq) = shared
-        .chats_open
-        .held
-        .lock()
-        .begin_open(key.clone(), &shared.feed);
-    let params = OpenParams {
-        thread_id: key.1.clone(),
-        since_seq,
-    };
-    let snapshot = match shared.answer(host, services.chats.open_thread(&params)) {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            shared.chats_open.held.lock().abort_open(key, generation);
-            return Err(error);
-        }
-    };
-    let outcome = OpenOutcome::from_snapshot(snapshot, since_seq.is_some());
-    let should_close = shared
-        .chats_open
-        .held
-        .lock()
-        .finish_open(&key, generation, outcome, &shared.feed);
-    if should_close {
-        services.chats.close_thread(&key.1);
-    }
-    Ok(())
 }
 
 /// Returns the full item `item_id` from the local open or cached replica for `thread` on `host`,
@@ -400,6 +362,7 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
     };
     match slot {
         Slot::Opening { pending, .. } => pending.push(event),
+        Slot::Waiting => {}
         Slot::Open(replica) => match event {
             Event::ThreadChanged(changed) => {
                 replica.apply(*changed);
@@ -420,43 +383,6 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
             _ => {}
         },
     }
-}
-
-/// Opens each thread open on `host` again from where it was, as its follow ended or the host's
-/// connection is back: the host sends what came since. The first that couldn't be, if any.
-pub fn reopen(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
-    let open: Vec<(ThreadId, u64)> = (shared.chats_open.held.lock().threads.iter())
-        .filter_map(|((on, thread), slot)| match slot {
-            Slot::Open(replica) if *on == host => Some((thread.clone(), replica.seq())),
-            _ => None,
-        })
-        .collect();
-    if open.is_empty() {
-        return Ok(());
-    }
-    let services = shared.services(host)?;
-    let mut reopened = Ok(());
-    for (thread, seq) in open {
-        let params = OpenParams {
-            thread_id: thread.clone(),
-            since_seq: Some(seq),
-        };
-        let snapshot = match shared.answer(host, services.chats.open_thread(&params)) {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                reopened = reopened.and(Err(error));
-                continue;
-            }
-        };
-        let mut held = shared.chats_open.held.lock();
-        let verbosity = held.verbosity;
-        let Some(Slot::Open(replica)) = held.threads.get_mut(&(host, thread)) else {
-            continue;
-        };
-        replica.catch_up(snapshot);
-        publish_thread(&shared.feed, host, replica, verbosity);
-    }
-    reopened
 }
 
 #[cfg(test)]

@@ -296,7 +296,7 @@ pub fn handle(
             chats::create(shared, host, cwd).map(|thread| Answer::Thread(Box::new(thread)))
         }
         Request::OpenThread { host, thread } => {
-            chats::open(shared, host, thread).map(|()| Answer::Done)
+            chats::opening::open(shared, host, thread).map(|()| Answer::Done)
         }
         Request::WarmThread { host, thread } => {
             chats::warm(shared, host, thread).map(|()| Answer::Done)

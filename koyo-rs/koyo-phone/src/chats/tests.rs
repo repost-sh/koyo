@@ -127,3 +127,28 @@ fn warm_and_leave_populate_cache_for_incremental_reopen() {
     assert!(!held.threads.contains_key(&key));
     assert_eq!(held.cached.get(&key).map(|entry| entry.replica.seq()), Some(6));
 }
+
+#[test]
+fn a_thread_cut_off_as_it_opened_waits_to_be_opened_from_what_was_kept_unless_its_left() {
+    let host = DeviceId::from_bytes([3; 32]);
+    let key = (host, ThreadId("t3".into()));
+    let feed = Feed::default();
+    let mut held = Held::default();
+    let full = OpenOutcome::Full(Box::new(Replica::new(snapshot("t3", "i1", 5))));
+    held.finish_warm(key.clone(), full, None, &feed);
+
+    let (generation, _) = held.begin_open(key.clone(), &feed);
+    held.abort_open(key.clone(), generation, true);
+    let waiting = held.begin_waiting(host, &feed);
+    let [begun] = &waiting[..] else {
+        panic!("{} threads waited", waiting.len());
+    };
+    assert_eq!((&begun.key, begun.since_seq), (&key, Some(5)));
+
+    held.abort_open(key.clone(), begun.generation, true);
+    held.leave(&key);
+    assert!(
+        held.begin_waiting(host, &feed).is_empty(),
+        "one left waits no more"
+    );
+}

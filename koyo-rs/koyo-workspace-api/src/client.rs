@@ -20,7 +20,7 @@ use koyo_rpc::channel::{Ended, Pipe};
 use tonic::transport::Channel;
 use tonic::{Code, Request, Status};
 
-use koyo_rpc::call::{Invalid, caused_by, deadline, timed_out};
+use koyo_rpc::call::{Invalid, cut_off, deadline, timed_out};
 
 use crate::convert::refused;
 use crate::failure::{self, Failure};
@@ -105,7 +105,7 @@ impl ClientError {
         if timed_out(status) {
             return ClientError::Timeout;
         }
-        if caused_by::<tonic::transport::Error>(status) {
+        if cut_off(status) {
             return ClientError::Closed;
         }
         if koyo_rpc::detail::of::<koyo_proto::pool::v1::Failure>(status).is_some() {

@@ -44,7 +44,17 @@ pub(super) enum Slot {
         pending: Vec<Event>,
         cached: Option<CachedReplica>,
     },
+    /// Its opening was cut off with its host's connection, or its host is out of reach: it's opened
+    /// as the host is reached again (`super::opening::reopen`).
+    Waiting,
     Open(Box<Replica>),
+}
+
+/// A thread reserved to be opened ([`Held::begin_open`]).
+pub(super) struct Begun {
+    pub(super) key: (DeviceId, ThreadId),
+    pub(super) generation: u64,
+    pub(super) since_seq: Option<u64>,
 }
 
 /// The payload produced by `open_thread` or `snapshot_thread` outside `Held`'s lock: a full
@@ -137,15 +147,47 @@ impl Held {
         (generation, since_seq)
     }
 
-    /// Removes `key` if it is still the [`Slot::Opening`] reservation for `generation`, restoring
-    /// any cached replica back into the LRU cache.
-    pub(super) fn abort_open(&mut self, key: (DeviceId, ThreadId), generation: u64) {
-        if let Entry::Occupied(entry) = self.threads.entry(key.clone())
-            && matches!(entry.get(), Slot::Opening { generation: g, .. } if *g == generation)
-            && let Slot::Opening {
-                cached: Some(cached),
-                ..
-            } = entry.remove()
+    /// Reserves each thread [`Slot::Waiting`] on `host` as [`Self::begin_open`] does, all at once, so
+    /// one left since is opened no more.
+    pub(super) fn begin_waiting(
+        &mut self,
+        host: DeviceId,
+        feed: &Feed,
+    ) -> Vec<Begun> {
+        let waiting: Vec<_> = (self.threads.iter())
+            .filter(|((on, _), slot)| *on == host && matches!(slot, Slot::Waiting))
+            .map(|(key, _)| key.clone())
+            .collect();
+        (waiting.into_iter())
+            .map(|key| {
+                let (generation, since_seq) = self.begin_open(key.clone(), feed);
+                Begun {
+                    key,
+                    generation,
+                    since_seq,
+                }
+            })
+            .collect()
+    }
+
+    /// Removes `key` if it is still the [`Slot::Opening`] reservation for `generation`, or leaves it
+    /// [`Slot::Waiting`] when `cut_off`, restoring any cached replica back into the LRU cache.
+    pub(super) fn abort_open(&mut self, key: (DeviceId, ThreadId), generation: u64, cut_off: bool) {
+        let Entry::Occupied(mut entry) = self.threads.entry(key.clone()) else {
+            return;
+        };
+        if !matches!(entry.get(), Slot::Opening { generation: g, .. } if *g == generation) {
+            return;
+        }
+        let aborted = if cut_off {
+            entry.insert(Slot::Waiting)
+        } else {
+            entry.remove()
+        };
+        if let Slot::Opening {
+            cached: Some(cached),
+            ..
+        } = aborted
         {
             self.cache(key, cached.replica, cached.verbosity);
         }

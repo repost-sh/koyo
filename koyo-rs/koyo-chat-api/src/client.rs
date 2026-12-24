@@ -26,7 +26,7 @@ use koyo_proto::chat::v1 as pb;
 use koyo_proto::chat::v1::chat_service_client::ChatServiceClient;
 use koyo_proto::chat::v1::cli_chat_service_client::CliChatServiceClient;
 use koyo_proto::chat::v1::move_service_client::MoveServiceClient;
-use koyo_rpc::call::{Invalid, caused_by, deadline, timed_out};
+use koyo_rpc::call::{Invalid, cut_off, deadline, timed_out};
 use koyo_rpc::channel::{Ended, Pipe};
 use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
@@ -117,7 +117,7 @@ impl ClientError {
         if timed_out(status) {
             return ClientError::Timeout;
         }
-        if caused_by::<tonic::transport::Error>(status) {
+        if cut_off(status) {
             return ClientError::Closed;
         }
         if koyo_rpc::detail::of::<pb::Failure>(status).is_some() {

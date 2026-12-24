@@ -7,6 +7,8 @@ publish.workspace = true
 description = "How Koyo's processes serve and call the services of proto/: the runtime gRPC runs on beside their threads, sockets served with who they're from, the caller each call is made by, a channel to a service over one pipe, TLS between the devices of a pool by their keys, and a refusal's detail."
 
 [dependencies]
+# The error a call cut off midway ends with.
+hyper = { version = "1", default-features = false }
 hyper-util = { version = "0.1", features = ["tokio", "server-auto", "server-graceful", "service"] }
 log = "0.4"
 prost = "0.14"

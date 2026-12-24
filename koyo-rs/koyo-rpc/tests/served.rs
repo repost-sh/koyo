@@ -9,6 +9,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::task::{Context, Poll};
 
+use koyo_rpc::call::cut_off;
 use koyo_rpc::channel::Pipe;
 use koyo_rpc::serve::{self, Origin, accepted};
 use koyo_rpc::{CALLER_HEADER, Caller, channel};
@@ -193,6 +194,30 @@ fn a_channel_says_its_connection_ended_once_the_server_went() {
     runtime.block_on(server).unwrap();
     runtime.block_on(ended.clone().wait());
     assert!(ended.is_ended());
+}
+
+/// The host refused nothing: a client that took it for its refusal would tell a person so, and ask no
+/// more.
+#[test]
+fn an_answer_cut_off_midway_is_the_connections_end_and_no_refusal() {
+    let runtime = koyo_rpc::runtime().unwrap();
+    let accepted = serve::standing(|_: &Origin| Routes::default()).unwrap();
+    let pipe = accepted.connect(Origin::Here).unwrap();
+    let (cut, refused) = runtime.block_on(async {
+        let (channel, ended) = channel::on(pipe).await.unwrap();
+        let mut health = HealthClient::new(channel);
+        let unknown = HealthCheckRequest {
+            service: "koyo.test.None".into(),
+        };
+        let refused = health.check(unknown).await.unwrap_err();
+        let watched = health.watch(HealthCheckRequest::default()).await;
+        let mut answers = watched.unwrap().into_inner();
+        answers.message().await.unwrap();
+        ended.hang_up();
+        (answers.message().await.unwrap_err(), refused)
+    });
+    assert!(cut_off(&cut), "{cut:?}");
+    assert!(!cut_off(&refused), "{refused:?}");
 }
 
 #[test]

@@ -7,7 +7,7 @@
 //! answered, or a call the app lacks, the app being another build.
 
 use koyo_proto::app::v1 as pb;
-use koyo_rpc::call::{caused_by, timed_out};
+use koyo_rpc::call::{cut_off, timed_out};
 use tonic::{Code, Status};
 
 use crate::convert::enumerated;
@@ -42,7 +42,7 @@ pub fn refused(status: &Status) -> CallError {
         )
         .into();
     }
-    if caused_by::<tonic::transport::Error>(status) {
+    if cut_off(status) {
         return CallError::connection_lost();
     }
     match status.code() {

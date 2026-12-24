@@ -19,7 +19,8 @@ fn pipe() -> (Watched, watch::Receiver<Stands>, UnixStream) {
     let (standing, stands) = watch::channel(Stands::Up);
     let (_, hanging_up) = watch::channel(false);
     let io = Pipe::from(ours).on_runtime().unwrap();
-    let watched = Watched::new(io, standing, Some(Silence::new(BEAT)), hanging_up);
+    let telling = (standing, watch::Sender::new(()));
+    let watched = Watched::new(io, telling, Some(Silence::new(BEAT)), hanging_up);
     (watched, stands, UnixStream::from_std(theirs).unwrap())
 }
 

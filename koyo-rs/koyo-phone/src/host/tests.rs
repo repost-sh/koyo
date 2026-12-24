@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use koyo_pool_api::{DeviceId, KeyPair};
+use koyo_proto::pool::v1 as pb;
+use koyo_proto::pool::v1::pool_service_client::PoolServiceClient;
 use koyo_rpc::channel::silence::BEATS;
 
 use super::{Reach, check, connect, keep, reconnect};
@@ -149,6 +151,26 @@ fn a_connection_that_answers_stays_as_the_hosts_are_reached_again() {
     let up = connect(&pair.phone, pair.mac).unwrap();
     assert!(check(&pair.phone, pair.mac, &up));
     assert_eq!(pair.phone.connections.number_up(&pair.mac), Some(1));
+}
+
+/// A chat's rows coming over a slow network: what the host answers waits its turn behind them, and
+/// another connection is made sooner.
+#[test]
+fn a_connection_busy_with_a_large_answer_stays_as_the_hosts_are_reached_again() {
+    let pair = Pair::connected("host-busy", LONG);
+    let up = connect(&pair.phone, pair.mac).unwrap();
+    pair.door.slow();
+    let mut client = PoolServiceClient::new(up.channel.clone());
+    let runtime = koyo_rpc::runtime().unwrap();
+    let mut pieces = runtime
+        .block_on(client.read_contents(pb::ReadContentsRequest::default()))
+        .unwrap()
+        .into_inner();
+    let mut piece = || runtime.block_on(pieces.message()).unwrap();
+    assert!(piece().is_some());
+    assert!(check(&pair.phone, pair.mac, &up), "it was replaced");
+    assert_eq!(pair.phone.connections.number_up(&pair.mac), Some(1));
+    assert!(piece().is_some(), "what it was sending goes on");
 }
 
 #[test]

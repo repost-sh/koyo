@@ -1,6 +1,6 @@
 //! What a client makes of a call, and a server of a call's work, the same for every service: a
 //! call with a deadline ([`deadline`], [`within`]), its end read as the deadline passing or the
-//! connection ending ([`timed_out`], [`caused_by`]), a message missing what its value needs
+//! connection ending ([`timed_out`], [`cut_off`]), a message missing what its value needs
 //! ([`Invalid`], [`required`]), a value and the messages that say it converted both ways
 //! ([`said_as!`](crate::said_as)), and a call's work done where it may block, a lost thread
 //! answered as the server's fault ([`blocking`]).
@@ -194,9 +194,15 @@ pub fn timed_out(status: &Status) -> bool {
     status.code() == Code::DeadlineExceeded || caused_by::<tonic::TimeoutExpired>(status)
 }
 
-/// Whether an error of type `E` is among the causes of `status`: the connection's, for a call
-/// that ended with it.
-pub fn caused_by<E: std::error::Error + 'static>(status: &Status) -> bool {
+/// Whether `status` is of a call cut off before the server said how it ended, its connection gone
+/// or its stream broken off, midway through its answer too: this end's words for it, and no refusal.
+#[must_use]
+pub fn cut_off(status: &Status) -> bool {
+    caused_by::<tonic::transport::Error>(status) || caused_by::<hyper::Error>(status)
+}
+
+/// Whether an error of type `E` is among the causes of `status`.
+fn caused_by<E: std::error::Error + 'static>(status: &Status) -> bool {
     let mut cause = std::error::Error::source(status);
     while let Some(error) = cause {
         if error.is::<E>() {

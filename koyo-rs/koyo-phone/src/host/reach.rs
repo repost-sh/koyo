@@ -5,6 +5,7 @@
 use std::net::SocketAddr;
 use std::pin::pin;
 use std::sync::Arc;
+use std::time::Instant;
 
 use futures::future::{Either, select};
 use koyo_pool_api::DeviceId;
@@ -106,9 +107,9 @@ fn take_up(
 
 /// Whether `up`, `host`'s connection, still carries what's asked on it: the host is asked on it
 /// and dialed beside it, both at once, and the first to answer tells. One that answers stays, and
-/// the dial goes no further; one that doesn't before the host is reached anew is let go for the
-/// new one, and one whose host can't be reached anew either is let go once it had
-/// [`CONNECT_WITHIN`] to answer.
+/// the dial goes no further, and so does one still heard once the host is reached anew, whose answer
+/// waits behind what the host is sending on it; one that isn't is let go for the new one, and one
+/// whose host can't be reached anew either is let go once it had [`CONNECT_WITHIN`] to answer.
 pub(super) fn check(shared: &Arc<Shared>, host: DeviceId, up: &Up) -> bool {
     let dialing = shared.connections.dialing(host);
     let _dialing = dialing.lock();
@@ -125,8 +126,9 @@ pub(super) fn check(shared: &Arc<Shared>, host: DeviceId, up: &Up) -> bool {
     false
 }
 
-/// What dialing `host` at `address` came to, when that was before `up`, its connection, answered;
-/// none when `up` did.
+/// What dialing `host` at `address` came to, when that was before `up`, its connection, answered and
+/// nothing more is heard on `up` for as long as the dial took, by when what came on it before it was
+/// asked is read; none when `up` stays.
 async fn outrun(
     shared: &Shared,
     host: DeviceId,
@@ -136,10 +138,14 @@ async fn outrun(
     let mut again = shared.connections.again.subscribe();
     let mut answering = pin!(channel::answers(up.channel.clone(), CONNECT_WITHIN));
     loop {
+        let since = Instant::now();
         let failed = match select(answering.as_mut(), pin!(dial(shared, host, address))).await {
             Either::Left((true, _)) => return None,
             Either::Left((false, dialing)) => return Some(dialing.await),
-            Either::Right((Ok(dialed), _)) => return Some(Ok(dialed)),
+            Either::Right((Ok(dialed), _)) => {
+                let stays = up.ended.hears(since.elapsed()).await;
+                return (!stays).then_some(Ok(dialed));
+            }
             Either::Right((Err(failed), _)) => failed,
         };
         tokio::select! {
