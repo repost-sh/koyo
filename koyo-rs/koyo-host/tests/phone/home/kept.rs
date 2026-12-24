@@ -15,11 +15,12 @@ fn a_phone_starting_with_its_mac_out_of_reach_shows_the_home_it_kept_and_it_stay
     let first = arranged.first();
     let host = arranged.host;
     let port = arranged.alpha.port().unwrap();
-    let (seed, root) = arranged.phone.stop();
+    let (seed, root, unread) = arranged.phone.stop();
+    let last = unread.iter().rev().find_map(homes::of).unwrap_or(&first);
     arranged.alpha.stop_gateway().unwrap();
     arranged.phone = TestPhone::start(seed, root);
     let kept = arranged.phone.until("the home kept", |update| homes::of(update).cloned());
-    assert_eq!(kept, first, "the home kept isn't the one handed on last");
+    assert_eq!(kept, *last, "the home kept isn't the one handed on last");
 
     arranged.alpha.start_gateway(port).unwrap();
     let unmoved = |update: &Update| {
@@ -48,7 +49,7 @@ fn what_the_mac_says_once_reached_replaces_the_home_the_phone_kept() {
     let mut arranged = Arranged::new();
     arranged.first();
     let host = arranged.host;
-    let (seed, root) = arranged.phone.stop();
+    let (seed, root, _) = arranged.phone.stop();
     arranged.mac.as_ref().unwrap().split_here();
     arranged.phone = TestPhone::start(seed, root);
     let kept = arranged.phone.until("the home kept", |update| homes::of(update).cloned());

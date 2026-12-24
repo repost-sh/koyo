@@ -97,7 +97,7 @@ fn a_phone_removed_while_away_is_refused_its_key_and_says_so_once_back() {
     let phone = TestPhone::new();
     joined(&phone, &alpha);
     let me = phone.phone().device();
-    let (seed, root) = phone.stop();
+    let (seed, root, _) = phone.stop();
     alpha.gateway().unwrap().remove_device(me).unwrap();
     assert!(!lists(&alpha, me), "the host lists the phone it removed");
 

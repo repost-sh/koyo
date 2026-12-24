@@ -164,10 +164,11 @@ impl TestPhone {
         }
     }
 
-    /// Stops the phone: its key's seed and its folder, which it starts again with.
-    fn stop(mut self) -> ([u8; 32], PathBuf) {
+    /// Stops the phone: its key's seed and its folder, which it starts again with, and the updates it
+    /// handed on that weren't read, to its last.
+    fn stop(mut self) -> ([u8; 32], PathBuf, Vec<Update>) {
         drop(self.phone.take());
-        (self.seed, std::mem::take(&mut self.root))
+        (self.seed, std::mem::take(&mut self.root), self.updates.try_iter().collect())
     }
 
     fn phone(&self) -> &Phone {
