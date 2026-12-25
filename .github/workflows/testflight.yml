@@ -1,17 +1,18 @@
 # Builds and uploads the iPhone app (`codes.koyo.phone`) to Apple TestFlight:
 #
-#   daily nightly       03:23 UTC on main, skipped when its commit was uploaded already
+#   daily nightly       03:23 UTC on main, skipped when its commit was uploaded already or
+#                       hasn't passed the phone's tests
 #   a release tag       vX.Y.Z, as that release (script/release-version)
-#   workflow_dispatch   on demand from Actions, as the release and the build it's given, with
-#                       or without the Simulator tests, and uploaded or not
+#   workflow_dispatch   on demand from Actions, as the release and the build it's given, and
+#                       uploaded or not
 #
-# The phone's tests and the app's archive are made side by side, each on a Mac of its own, and the
-# archive is uploaded once both are done and the tests passed.
+# It tests nothing: it uploads a commit that passed the phone's tests as it was pushed to main
+# (phone-tests.yml, script/phone-tested), and refuses any other before it builds, unless it's asked
+# for by hand without them.
 #
 # What cargo built is kept from one run to the next (.github/actions/phone-build). Only a run on
 # main keeps it, for every run after to read, a release's tag among them. So the nightly runs too
-# when its commit was uploaded already but main keeps nothing for its lockfile, and then uploads
-# nothing.
+# when it has nothing to upload but main keeps nothing for its lockfile.
 #
 # It runs on GitHub's own Mac with Xcode 27: the phone needs Xcode, Rust and Zig, none of what
 # the Mac app's release keeps a Mac of the project's for (release.yml). Rust comes with the
@@ -46,12 +47,12 @@ on:
         type: string
         required: false
       skip-tests:
-        description: Skip Simulator tests before uploading
+        description: Upload a commit that hasn't passed the phone's tests
         type: boolean
         required: false
         default: false
       upload:
-        description: Upload to TestFlight, rather than build and test alone
+        description: Upload to TestFlight, rather than build alone
         type: boolean
         required: false
         default: true
@@ -77,13 +78,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # A nightly uploads a commit once, whichever run uploaded it first: a release's tag, a run
-      # asked for by hand, or the nightly before.
+      # asked for by hand, or the nightly before. One that hasn't passed the phone's tests is no
+      # failure of its own, which their run told already.
       - name: Decide
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           LOCKED: ${{ hashFiles('koyo-rs/Cargo.lock', 'koyo-rs/rust-toolchain.toml') }}
+          INPUT_SKIP_TESTS: ${{ inputs.skip-tests }}
           INPUT_UPLOAD: ${{ inputs.upload }}
           INPUT_VERSION: ${{ inputs.version }}
         run: |
@@ -92,8 +95,17 @@ jobs:
           upload=true
           version=""
           case "$GITHUB_EVENT_NAME" in
-            push) version=${GITHUB_REF_NAME#v} ;;
-            workflow_dispatch) upload=$INPUT_UPLOAD; version=$INPUT_VERSION ;;
+            push)
+              version=${GITHUB_REF_NAME#v}
+              script/phone-tested
+              ;;
+            workflow_dispatch)
+              upload=$INPUT_UPLOAD
+              version=$INPUT_VERSION
+              if [ "$upload" = true ] && [ "$INPUT_SKIP_TESTS" != true ]; then
+                script/phone-tested
+              fi
+              ;;
             schedule)
               for run in $(gh run list --workflow testflight.yml --commit "$GITHUB_SHA" \
                 --status success --json databaseId --jq '.[].databaseId'); do
@@ -104,15 +116,17 @@ jobs:
               done
               if [ "$upload" = false ]; then
                 echo "$GITHUB_SHA was uploaded to TestFlight already."
-                build=false
-                for job in test archive; do
-                  kept=$(gh cache list --ref refs/heads/main --key "phone-$job-macOS-$LOCKED" \
-                    --json key --jq length)
-                  if [ "$kept" -eq 0 ]; then
-                    echo "main keeps nothing the $job job built for this lockfile: building it."
-                    build=true
-                  fi
-                done
+              elif ! script/phone-tested; then
+                upload=false
+              fi
+              if [ "$upload" = false ]; then
+                kept=$(gh cache list --ref refs/heads/main --key "phone-archive-macOS-$LOCKED" \
+                  --json key --jq length)
+                if [ "$kept" -eq 0 ]; then
+                  echo "main keeps nothing the archive built for this lockfile: building it."
+                else
+                  build=false
+                fi
               fi
               ;;
           esac
@@ -121,53 +135,6 @@ jobs:
             echo "upload=$upload"
             echo "version=$version"
           } >> "$GITHUB_OUTPUT"
-
-  test:
-    name: Lint and test
-    needs: check
-    if: needs.check.outputs.build == 'true' && inputs.skip-tests != true
-    runs-on: xcode-27
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: ./.github/actions/phone-build
-        id: ready
-        with:
-          name: test
-          builds: |
-            debug
-            aarch64-apple-ios-sim/debug
-          version: ${{ needs.check.outputs.version }}
-
-      - name: Lint Swift
-        run: |
-          set -eu
-          script/swift-format lint
-          script/swiftlint
-
-      - name: Test phone
-        id: test
-        run: script/phone test
-
-      # What the phone's tests said and drew, kept when they fail: the result bundle, which
-      # names each failure and its cause, and the screens as this runner drew them.
-      - name: Keep the phone tests' results
-        if: failure() && steps.test.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: phone-test-results
-          path: |
-            .artifacts/phone/results/test.xcresult
-            .artifacts/qa/phone
-          retention-days: 14
-
-      - name: Keep what cargo built, on main
-        if: github.ref == 'refs/heads/main' && steps.ready.outputs.kept != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.ready.outputs.paths }}
-          key: ${{ steps.ready.outputs.key }}
 
   archive:
     name: Archive
@@ -218,11 +185,8 @@ jobs:
 
   upload:
     name: Upload to TestFlight
-    needs: [check, test, archive]
-    # Once the tests passed, or were asked to be skipped, which leaves their job skipped.
-    if: >-
-      !cancelled() && needs.check.outputs.upload == 'true' && needs.archive.result == 'success' &&
-      (needs.test.result == 'success' || inputs.skip-tests == true)
+    needs: [check, archive]
+    if: needs.check.outputs.upload == 'true'
     runs-on: xcode-27
     timeout-minutes: 30
     steps:

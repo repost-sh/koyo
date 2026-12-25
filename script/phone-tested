@@ -1,0 +1,33 @@
+#!/bin/sh
+# Whether a commit passed the phone's tests on GitHub's Mac (.github/workflows/phone-tests.yml), which
+# a release needs before it's tagged and TestFlight's workflow before it uploads:
+#
+#   script/phone-tested [<commit>]     # HEAD unless it's given
+#
+# It succeeds when a run on that very commit did, and otherwise says how the newest one stands.
+# GitHub is asked through `gh`.
+set -eu
+cd "$(dirname "$0")/.."
+
+[ $# -le 1 ] || { echo "script/phone-tested: it takes a commit and nothing else" >&2; exit 2; }
+commit=$(git rev-parse --quiet --verify "${1:-HEAD}^{commit}") || {
+  echo "script/phone-tested: there's no commit ${1:-HEAD} here" >&2
+  exit 2
+}
+
+# How each run on the commit stands, a line each, the newest first: its conclusion, or its status
+# while it has none, and its address.
+runs=$(gh run list --workflow phone-tests.yml --commit "$commit" --json status,conclusion,url \
+  --jq '.[] | "\(if .status == "completed" then .conclusion else .status end) \(.url)"')
+passed=$(printf '%s\n' "$runs" | sed -n 's/^success //p' | head -n 1)
+if [ -n "$passed" ]; then
+  echo "$commit passed the phone's tests: $passed"
+  exit 0
+fi
+newest=$(printf '%s\n' "$runs" | head -n 1)
+if [ -z "$newest" ]; then
+  echo "script/phone-tested: the phone's tests never ran on $commit: a push to main runs them" >&2
+else
+  echo "script/phone-tested: $commit hasn't passed the phone's tests: ${newest%% *}, ${newest#* }" >&2
+fi
+exit 1

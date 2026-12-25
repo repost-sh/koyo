@@ -14,9 +14,10 @@ Publishing can't be taken back: a release is published once, under a version tha
 1. The version: three numbers, the one after the latest tag (`git tag --sort=-v:refname | head -1`) unless the person names another. The tag is `v<version>`.
 2. The commit: the tip of `main`, pushed, with nothing uncommitted. Work on a branch is on `main` first; if `main` has commits the branch lacks, they are merged and checked before anything is tagged.
 3. `script/check` passes. It needs a Mac whose file watching works: when its file-watching tests time out and `fseventsd` sits at 100% CPU, the Mac needs a restart, not the tests a retry. Say which tests didn't run rather than release as though they had.
-4. CEF: `script/cef-update --check` prints nothing when the checkout is on the newest Chromium the `cef` crate carries. The framework in `.tools/cef/<version>/cef_macos_<arch>` has to be built from this checkout's patches: its `Resources/koyo-build.txt` lists a `patch` line for each file in `script/cef-patches/`. When it doesn't, run `script/cef` in a Koyo terminal; it can take two hours, and `script/browser-engine` packages the result.
-5. Docker is running (`docker info`): the Linux host artifacts are built in it.
-6. Signing, both in the login keychain of the Mac releases are made on: a `Developer ID Application` identity (`security find-identity -v -p codesigning`) and the notary profile `koyo-notary` (`xcrun notarytool history --keychain-profile koyo-notary` answers with the history when it's there).
+4. The phone's tests passed on GitHub's Mac for that commit: `script/phone-tested` says so. The push to `main` ran them (`.github/workflows/phone-tests.yml`), about half an hour from the push; while they run, follow them with `gh run watch <id> --exit-status` rather than tag. The tag's TestFlight run refuses a commit that didn't pass, and a tag isn't moved, so one that failed is fixed on `main` first.
+5. CEF: `script/cef-update --check` prints nothing when the checkout is on the newest Chromium the `cef` crate carries. The framework in `.tools/cef/<version>/cef_macos_<arch>` has to be built from this checkout's patches: its `Resources/koyo-build.txt` lists a `patch` line for each file in `script/cef-patches/`. When it doesn't, run `script/cef` in a Koyo terminal; it can take two hours, and `script/browser-engine` packages the result.
+6. Docker is running (`docker info`): the Linux host artifacts are built in it.
+7. Signing, both in the login keychain of the Mac releases are made on: a `Developer ID Application` identity (`security find-identity -v -p codesigning`) and the notary profile `koyo-notary` (`xcrun notarytool history --keychain-profile koyo-notary` answers with the history when it's there).
 
 ## The Mac release
 
@@ -65,7 +66,7 @@ The Release and CEF workflows (`.github/workflows/release.yml`, `cef.yml`) do th
 
 ## The phone, to TestFlight
 
-`.github/workflows/testflight.yml` runs on GitHub's Xcode Mac for a pushed version tag, each night for `main` when its commit wasn't uploaded yet, and on demand. It lints the Swift and runs `script/phone test` on one Mac while another archives the app unsigned, and once both are done and the tests passed, has App Store Connect sign the archive and take it (`script/phone testflight upload --archive`), as the App Store Connect API key in the repository's secrets asks. What cargo built is read from the cache a run on `main` kept, since GitHub lets a tag's run read no other tag's: the nightly makes `main`'s again when the lockfile changed. A tag's build is the tag's version (`script/release-version`); its build number is the UTC time.
+`.github/workflows/testflight.yml` runs on GitHub's Xcode Mac for a pushed version tag, each night for `main` when its commit wasn't uploaded yet, and on demand. It tests nothing itself: it takes a commit that passed the phone's tests as it was pushed to `main` (`script/phone-tested`), archives the app unsigned, and has App Store Connect sign the archive and take it (`script/phone testflight upload --archive`), as the App Store Connect API key in the repository's secrets asks. What cargo built is read from the cache a run on `main` kept, since GitHub lets a tag's run read no other tag's: the nightly makes `main`'s again when the lockfile changed. A tag's build is the tag's version (`script/release-version`); its build number is the UTC time.
 
 1. Find the run the tag started and follow it:
 
@@ -76,18 +77,18 @@ The Release and CEF workflows (`.github/workflows/release.yml`, `cef.yml`) do th
 
 2. It ends with `Uploaded Koyo <version> (<build>) to TestFlight` in the log of its last job (`gh run view <id> --log | grep Uploaded`). Apple then processes the build for a few minutes before TestFlight lists it.
 
-To start one by hand, as after a fix to the workflow or to `script/phone`: a run reads the workflow at the ref it runs on, so a fix made after the tag never reaches the tag's run. Run it on `main` and name the version:
+To start one by hand, as after a fix to the workflow or to `script/phone`: a run reads the workflow at the ref it runs on, so a fix made after the tag never reaches the tag's run. Run it on `main`, once its commit passed the phone's tests, and name the version:
 
 ```sh
 gh workflow run testflight.yml --ref main -f version=<version>
 ```
 
-`-f upload=false` builds and tests alone, as to make `main`'s cache before a release whose lockfile changed that day.
+`-f upload=false` builds alone, as to make `main`'s cache before a release whose lockfile changed that day.
 
 ## When it fails
 
 - Report the first error with its step, from the terminal or from `gh run view <id> --log-failed`. Fix the cause in the script or the workflow; don't route around it.
-- The phone's tests failing on the runner while they pass here is a failure of the tests on that machine, to be found and fixed. `-f skip-tests=true` uploads without them: only when the person says so, and say then that the build went up untested by CI.
+- The phone's tests failing on the runner while they pass here is a failure of the tests on that machine, to be found and fixed. `-f skip-tests=true` uploads a commit that hasn't passed them: only when the person says so, and say then that the build went up untested by CI.
 - `script/publish` refusing because the version is published already, or isn't after the published one: a new tag, one version on. Never move or reuse a tag.
 - Notarization refused: `xcrun notarytool log <submission id> --keychain-profile koyo-notary` says why.
 - A push that changes a workflow file is refused over HTTPS without the `workflow` scope; the repository's SSH remote takes it.
