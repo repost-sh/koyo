@@ -70,9 +70,10 @@ enum Screen {
         return found
     }
 
-    /// Polls `condition` every `poll` until it returns `true` or `timeout` elapses.
+    /// Polls `condition` every `poll` until it returns `true` or `timeout` elapses, which only a
+    /// screen that never gets there takes: GitHub's Mac needs seconds for a pager to slide.
     static func waitUntil(
-        timeout: Duration = .seconds(2),
+        timeout: Duration = .seconds(20),
         poll: Duration = .milliseconds(16),
         _ condition: @MainActor () -> Bool
     ) async throws -> Bool {

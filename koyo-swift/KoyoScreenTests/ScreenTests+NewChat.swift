@@ -66,7 +66,7 @@ extension ScreenTests {
             harness.phone.take(.update(splitUpdate))
 
             var sawIntermediate = false
-            let landed = try await Screen.waitUntil(timeout: .seconds(3), poll: .milliseconds(8)) {
+            let landed = try await Screen.waitUntil(poll: .milliseconds(8)) {
                 let x = scroll.contentOffset.x
                 if x > 10, x < width - 10 { sawIntermediate = true }
                 return abs(x - width) < 1 && !scroll.isDecelerating
