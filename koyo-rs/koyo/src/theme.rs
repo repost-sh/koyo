@@ -61,9 +61,14 @@ pub struct Palette {
     /// Laid over an island the person isn't in, fading it: 28% black in the dark appearance,
     /// 10% white in the light, so it fades towards what's round it either way.
     pub away: Hsla,
-    /// What stands apart from the text it's in, in a chat and wherever markdown shows: a message a
-    /// person sent, code inline, a table's head. The theme's text laid thin over the card, so the
-    /// card shows through it as the window shows through the card.
+    /// What a message the person sent stands on: the accent, toned down until the theme's text reads
+    /// on it. What's in it is drawn in [`Palette::in_bubble`].
+    pub bubble: Hsla,
+    /// Words that say less in a `bubble`.
+    pub bubble_muted: Hsla,
+    /// What stands apart from the text it's in, in a chat and wherever markdown shows: code inline, a
+    /// table's head. The theme's text laid thin over the card, so the card shows through it as the
+    /// window shows through the card.
     pub wash: Hsla,
     /// Fainter than `wash`, for what's set apart over more room: a code block, a table's body, what
     /// a tool gave back.
@@ -106,6 +111,17 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The colours of what stands in a `bubble`, where the accent would be lost on itself: links and
+    /// what's chosen in the text's colour, and quieter words less quiet than on the card.
+    pub fn in_bubble(self) -> Palette {
+        Palette {
+            card: self.bubble,
+            muted: self.bubble_muted,
+            accent: self.text,
+            ..self
+        }
+    }
+
     /// The fade laid over a pane the person isn't in, `strength` times as strong as `away`.
     pub fn away_by(self, strength: f32) -> Hsla {
         Hsla { a: (self.away.a * strength).min(1.), ..self.away }
@@ -147,6 +163,8 @@ pub fn palette_of(theme: &koyo_themes::Theme, mono: &'static str) -> Palette {
         hairline: shade(ui.hairline),
         focus_line: shade(ui.focus_line),
         away: if dark { gray(0., 0.28) } else { gray(1., 0.1) },
+        bubble: solid(ui.bubble),
+        bubble_muted: shade(ui.bubble_muted),
         wash: shade(ui.wash),
         faint_wash: shade(ui.faint_wash),
         wash_line: shade(ui.wash_line),

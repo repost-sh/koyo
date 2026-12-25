@@ -57,6 +57,8 @@ package struct ThemeUI: Decodable, Hashable, Sendable {
     package let washLine: Shade
     package let accent: RGB
     package let onAccent: RGB
+    package let bubble: RGB
+    package let bubbleMuted: Shade
     package let danger: RGB
     package let added: RGB
     package let removed: RGB
@@ -68,13 +70,14 @@ package struct ThemeUI: Decodable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case canvas, rail, card, text, muted, hover, selected, hairline, wash, accent, danger
-        case added, removed, modified, working, waiting, code
+        case added, removed, modified, working, waiting, code, bubble
         case onText = "on_text"
         case focusLine = "focus_line"
         case faintWash = "faint_wash"
         case washLine = "wash_line"
         case onAccent = "on_accent"
         case workingFaded = "working_faded"
+        case bubbleMuted = "bubble_muted"
     }
 }
 

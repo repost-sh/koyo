@@ -62,6 +62,30 @@ extension ScreenTests {
         }
     }
 
+    /// A message the person sent, long enough to be cut: its link, its code and Show More read on the
+    /// accent its bubble is filled with.
+    @Test func chatSaid() async throws {
+        let phone = Given.phone(taking: try Given.home())
+        let host = try Given.macbook()
+        let base = try Given.threadUpdate("update-thread-said")
+        let said = """
+            The two PDFs are built, **ready to sign**, at `signedFilePath(address, file)` on \
+            http://koyo.localhost:4321, as [the plan](https://koyo.dev/plan) says.
+
+            - [x] The agreement
+            - [ ] The order form
+
+            > Nothing is committed yet.
+
+            Send the first envelope from a deal once the checks pass, then tell me what came back.
+            """
+        let view = try longThread(from: base.view, turns: 1, liveAnswer: nil, prompt: said)
+        let session = phone.chat(ChatKey(host: host, thread: view.id))
+        await session.open()?.value
+        phone.take(.update(.thread(host: host, view: view)))
+        try await Screen.check("chat-said", Self.page(of: session, on: phone))
+    }
+
     /// Counts bright foreground pixels in the visible timeline region between header and composer.
     private static func brightBodyPixels(in window: UIWindow) throws -> Int {
         let image = Screen.drawing(of: window)
@@ -83,11 +107,13 @@ extension ScreenTests {
     }
 
     /// Builds a synthetic `ThreadView` with `turns` user/assistant pairs using `base`'s thread
-    /// metadata so `ChatTimeline` exercises real multi-page scrolling and optional live streaming.
+    /// metadata, each user's words `prompt` when it's given, so `ChatTimeline` exercises real
+    /// multi-page scrolling and optional live streaming.
     private func longThread(
         from base: ThreadView,
         turns: Int,
-        liveAnswer: String?
+        liveAnswer: String?,
+        prompt: String? = nil
     ) throws -> ThreadView {
         var runs: [[String: Any]] = []
         var items: [[String: Any]] = []
@@ -95,7 +121,8 @@ extension ScreenTests {
         for turn in 0..<turns {
             let runID = "run-\(turn)"
             let isLive = liveAnswer != nil && turn == turns - 1
-            let promptText = "Deploy turn \(turn) to production and report status."
+            let promptText =
+                prompt ?? "Deploy turn \(turn) to production and report status."
             runs.append([
                 "id": runID,
                 "status": isLive ? "running" : "completed",

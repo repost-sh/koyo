@@ -74,7 +74,7 @@ struct MarkdownRenderer: TextRenderer {
             cornerRadius: em * Primer.codeCorners,
             style: .continuous
         )
-        drawn.fill(box, with: .color(palette.bubble))
+        drawn.fill(box, with: .color(palette.wash))
         drawn.stroke(box, with: .color(palette.washLine), lineWidth: Primer.codeLine)
     }
 

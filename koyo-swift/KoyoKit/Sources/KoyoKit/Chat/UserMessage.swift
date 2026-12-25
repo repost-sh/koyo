@@ -34,7 +34,7 @@ struct UserMessage: View {
                         withAnimation(.snappy) { open.toggle() }
                     }
                     .font(.caption)
-                    .foregroundStyle(palette.muted)
+                    .foregroundStyle(palette.inBubble.muted)
                     .buttonStyle(.plain)
                 }
             }

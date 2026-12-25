@@ -1,3 +1,4 @@
+use super::ui::{contrast, mix};
 use super::{ALL, Theme};
 
 #[test]
@@ -45,6 +46,23 @@ fn the_interface_stands_on_the_themes_ground_in_its_text_and_accent() {
     }
     let andromeda = Theme::default_for(true).ui();
     assert_eq!(andromeda.on_accent, andromeda.canvas, "dark ground on Andromeda's teal");
+}
+
+#[test]
+fn a_sent_messages_bubble_takes_as_much_accent_as_its_words_read_on() {
+    let bubble = |id| Theme::find(id).unwrap().ui().bubble;
+    let half = |id| {
+        let colors = Theme::find(id).unwrap().colors;
+        mix(colors.background, colors.accent, 0.5)
+    };
+    assert_eq!(bubble("kanso-pearl"), half("kanso-pearl"), "dark words on a pale accent");
+    assert_ne!(bubble("nordic-default"), half("nordic-default"), "pale words on a pale accent");
+    for theme in &ALL {
+        let (colors, fill) = (theme.colors, theme.ui().bubble);
+        let faintest = mix(colors.background, colors.accent, 0.2);
+        let reads = contrast(fill, colors.foreground) >= 4.5;
+        assert!(reads || fill == faintest, "{}", theme.id);
+    }
 }
 
 #[test]

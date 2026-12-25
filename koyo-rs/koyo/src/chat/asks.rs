@@ -171,7 +171,7 @@ fn plan(
             ),
         )
         .when(long, |card| {
-            card.child(drawing.show_more(row.clone(), index, open))
+            card.child(drawing.show_more(row.clone(), index, open, drawing.p))
         });
     Some(card.into_any_element())
 }

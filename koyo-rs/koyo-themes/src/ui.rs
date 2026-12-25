@@ -47,7 +47,7 @@ pub struct Ui {
     pub hairline: Shade,
     /// The hairline round what the person is in.
     pub focus_line: Shade,
-    /// What stands apart from the text it's in: a message a person sent, code inline.
+    /// What stands apart from the text it's in: code inline.
     pub wash: Shade,
     /// Fainter than `wash`, for what's set apart over more room: a code block.
     pub faint_wash: Shade,
@@ -56,6 +56,11 @@ pub struct Ui {
     pub accent: Rgb,
     /// Text on an `accent` fill: the ground or the text, whichever stands out from it more.
     pub on_accent: Rgb,
+    /// What a message the person sent stands on: the ground with as much of the
+    /// accent in it as `text` still reads on.
+    pub bubble: Rgb,
+    /// Words that say less in a `bubble`, less quiet than `muted` is on the ground.
+    pub bubble_muted: Shade,
     /// Errors, and what can't be undone: the theme's red.
     pub danger: Rgb,
     /// What a change added, removed and changed in place: its green, red and yellow.
@@ -137,6 +142,8 @@ impl Ui {
             } else {
                 text
             },
+            bubble: bubble(ground, text, accent),
+            bubble_muted: Shade::thin(text, 0.75),
             danger: palette[RED],
             added: palette[GREEN],
             removed: palette[RED],
@@ -158,6 +165,21 @@ impl Ui {
     }
 }
 
+/// The contrast WCAG asks between words and what they stand on.
+const READABLE: f32 = 4.5;
+
+/// `ground` with `accent` in it, from half of it down to a fifth, the most `text` reads on. A
+/// theme whose text hardly reads on its own ground has the fifth, so its bubble is still told
+/// from the ground.
+fn bubble(ground: Rgb, text: Rgb, accent: Rgb) -> Rgb {
+    let tinted = |twentieths: u8| mix(ground, accent, f32::from(twentieths) / 20.);
+    (5..=10)
+        .rev()
+        .map(tinted)
+        .find(|&fill| contrast(fill, text) >= READABLE)
+        .unwrap_or_else(|| tinted(4))
+}
+
 /// `amount` of the way from `from` to `to`, channel by channel.
 pub fn mix(from: Rgb, to: Rgb, amount: f32) -> Rgb {
     let channel = |at: usize| {
@@ -168,7 +190,7 @@ pub fn mix(from: Rgb, to: Rgb, amount: f32) -> Rgb {
 }
 
 /// How far apart `a` and `b` stand in lightness, as WCAG measures contrast: 1 to 21.
-fn contrast(a: Rgb, b: Rgb) -> f32 {
+pub(crate) fn contrast(a: Rgb, b: Rgb) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

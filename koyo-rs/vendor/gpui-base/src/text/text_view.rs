@@ -3,7 +3,7 @@ use std::{ops::Range, rc::Rc, sync::Arc};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, AnyView, App, Bounds, ClickEvent, ContentMask, Element, ElementId, Entity, Global,
-    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, InteractiveElement, IntoElement,
+    GlobalElementId, Hitbox, HitboxBehavior, Hsla, InspectorElementId, InteractiveElement, IntoElement,
     LayoutId, MouseButton, ParentElement, Pixels, Refineable as _, SharedString, StyleRefinement,
     Styled, Window, div, point, px,
 };
@@ -240,6 +240,8 @@ pub struct TextView {
     inline_code_style: Option<StyleRefinement>,
     list_style: Option<StyleRefinement>,
     blockquote_style: Option<StyleRefinement>,
+    link_color: Option<Hsla>,
+    muted_color: Option<Hsla>,
     table_style: Option<StyleRefinement>,
     style: StyleRefinement,
     selectable: bool,
@@ -295,6 +297,8 @@ impl TextView {
             list_style: None,
             blockquote_style: None,
             table_style: None,
+            link_color: None,
+            muted_color: None,
             style: StyleRefinement::default(),
             selectable: true,
             selection_format: SelectionFormat::default(),
@@ -325,6 +329,8 @@ impl TextView {
             list_style: None,
             blockquote_style: None,
             table_style: None,
+            link_color: None,
+            muted_color: None,
             style: StyleRefinement::default(),
             state: None,
             selectable: true,
@@ -356,6 +362,8 @@ impl TextView {
             list_style: None,
             blockquote_style: None,
             table_style: None,
+            link_color: None,
+            muted_color: None,
             style: StyleRefinement::default(),
             state: None,
             selectable: true,
@@ -419,6 +427,21 @@ impl TextView {
     /// Unspecified properties are inherited.
     pub fn table_style(mut self, style: StyleRefinement) -> Self {
         self.table_style = Some(style);
+        self
+    }
+
+    /// Set the color of links, over the resolved theme or explicit style: for
+    /// text on a surface the theme's link color would be lost on. A checked
+    /// task-list checkbox is filled with it too.
+    pub fn link_color(mut self, color: Hsla) -> Self {
+        self.link_color = Some(color);
+        self
+    }
+
+    /// Set the color of secondary text, over the resolved theme or explicit
+    /// style: list markers, quotes, done tasks and a code block's language.
+    pub fn muted_color(mut self, color: Hsla) -> Self {
+        self.muted_color = Some(color);
         self
     }
 
@@ -890,9 +913,19 @@ impl Element for TextView {
             text_view_style = &inline_style;
         }
         let block_style;
-        if self.list_style.is_some() || self.blockquote_style.is_some() || self.table_style.is_some()
+        if self.list_style.is_some()
+            || self.blockquote_style.is_some()
+            || self.table_style.is_some()
+            || self.link_color.is_some()
+            || self.muted_color.is_some()
         {
             let mut style = text_view_style.clone();
+            if let Some(color) = self.link_color {
+                style = style.with_link(color);
+            }
+            if let Some(color) = self.muted_color {
+                style = style.with_muted_foreground(color);
+            }
             if let Some(refinement) = &self.list_style {
                 let mut marker = style.list_style().clone();
                 marker.refine(refinement);
@@ -1982,7 +2015,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn list_blockquote_and_table_view_refinements_keep_unspecified_style_properties(
+    fn list_blockquote_color_and_table_view_refinements_keep_unspecified_style_properties(
         cx: &mut TestAppContext,
     ) {
         use super::{TextViewDefaults, TextViewStyle};
@@ -1992,6 +2025,8 @@ mod tests {
                 TextView::new(&self.0)
                     .list_style(StyleRefinement::default().text_color(gpui::blue()))
                     .blockquote_style(StyleRefinement::default().border_color(gpui::blue()))
+                    .link_color(gpui::red())
+                    .muted_color(gpui::green())
                     .table_style({
                         let mut table = StyleRefinement::default();
                         table.overflow.x = Some(gpui::Overflow::Scroll);
@@ -2020,6 +2055,8 @@ mod tests {
         cx.update(|window, cx| window.draw(cx).clear(cx));
         root.read_with(cx, |root, cx| {
             let style = &root.0.read(cx).text_view_style;
+            assert_eq!(style.link(), gpui::red());
+            assert_eq!(style.muted_foreground(), gpui::green());
             let marker = style.list_style();
             assert_eq!(marker.text.color, Some(gpui::blue()));
             assert_eq!(marker.text.font_weight, Some(gpui::FontWeight::BOLD));

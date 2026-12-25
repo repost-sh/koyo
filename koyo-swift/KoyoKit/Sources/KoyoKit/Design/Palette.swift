@@ -12,18 +12,23 @@ struct Palette: Hashable {
     /// What the home's list of spaces stands on, as the Mac's sidebar stands on its rail.
     let rail: Color
     /// What a chat is drawn on, and its tables' odd rows.
-    let chat: Color
+    private(set) var chat: Color
     /// The card code is shown on: the theme's terminal ground.
     let terminalCard: Color
-    /// The person's message in a chat, and code inline.
+    /// What the person's message in a chat stands on, the accent toned down until words read on it;
+    /// what's in it is drawn in `inBubble`.
     let bubble: Color
+    /// Words that say less in a `bubble`.
+    let bubbleMuted: Color
+    /// Code inline.
+    let wash: Color
     /// A card raised over the canvas or the rail, holding rows.
     let card: Color
     /// The line between a card's rows, and around what's raised.
     let hairline: Color
     /// Words that say a lot, and those that say less: a path beside a title, "No sessions".
     let text: Color
-    let muted: Color
+    private(set) var muted: Color
     /// A session's badge, the light at its top, the dark edge around it and the light just
     /// inside that edge, brightest at the top.
     let badge: Color
@@ -47,7 +52,9 @@ struct Palette: Hashable {
     /// A chat whose turn failed.
     let failed: Color
     /// Links, switches and what's chosen.
-    let accent: Color
+    private(set) var accent: Color
+    /// Whether a link has a line under it, where its colour is the words' around it.
+    private(set) var underlinesLinks = false
     /// What's drawn on a fill of the accent, the send button's arrow.
     let onAccent: Color
     /// A block of code, a table's even rows, and what a tool gave back.
@@ -66,7 +73,9 @@ extension Palette {
             rail: ui.rail.color,
             chat: ui.canvas.color,
             terminalCard: scheme.colors.background.color,
-            bubble: ui.wash.color,
+            bubble: ui.bubble.color,
+            bubbleMuted: ui.bubbleMuted.color,
+            wash: ui.wash.color,
             card: ui.card.color,
             hairline: ui.hairline.color,
             text: ui.text.color,
@@ -92,13 +101,27 @@ extension Palette {
         )
     }
 
+    /// The colours of what stands in a `bubble`, where the accent would be lost on itself: links and
+    /// what's chosen in the text's colour, a link told by the line under it, and quieter words less
+    /// quiet than on the canvas.
+    var inBubble: Palette {
+        var inside = self
+        inside.chat = bubble
+        inside.muted = bubbleMuted
+        inside.accent = text
+        inside.underlinesLinks = true
+        return inside
+    }
+
     /// The system's colours, which a screen stands in only before the core gives a theme.
     static let system = Palette(
         canvas: Color(uiColor: .systemGroupedBackground),
         rail: Color(uiColor: .systemGroupedBackground),
         chat: Color(uiColor: .systemBackground),
         terminalCard: Color(uiColor: .secondarySystemBackground),
-        bubble: Color(uiColor: .tertiarySystemFill),
+        bubble: Color(uiColor: .tintColor).opacity(0.3),
+        bubbleMuted: Color(uiColor: .label).opacity(0.75),
+        wash: Color(uiColor: .tertiarySystemFill),
         card: Color(uiColor: .secondarySystemGroupedBackground),
         hairline: Color(uiColor: .separator),
         text: Color(uiColor: .label),

@@ -43,7 +43,7 @@ const PARSED_IN: Duration = Duration::from_millis(400);
 /// "You said: ", so each starts with words the construct can follow.
 const CONSTRUCTS: [&str; 2] = [
     "Every construct, the first half:\n## A heading\n**Bold**, *italic*, ~~struck~~ and \
-     `code`, with [a link](https://koyo.codes).\n- A list item\n- [ ] A task\n1. A numbered one",
+     `code`, with [a link](https://koyo.codes).\n- A list item\n- [x] A task\n1. A numbered one",
     "And the second:\n> A quote from the docs.\n```rust\nfn main() {}\n```\n| Construct | Marks \
      |\n|---|---|\n| Bold | `**` |",
 ];
@@ -177,6 +177,7 @@ impl Check {
 
     fn history(&mut self) -> Result<()> {
         let id = self.chat(prompt(CONSTRUCTS[0]))?;
+        self.both("history-markdown-first")?;
         self.drawn.send(&id, prompt(CONSTRUCTS[1]))?;
         self.settled(&id)?;
         self.both("history-markdown")

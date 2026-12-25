@@ -128,6 +128,18 @@ impl TextView {
         self.inner = self.inner.blockquote_style(style);
         self
     }
+    /// Sets the color of links over the resolved theme or explicit style, for
+    /// text on a surface the theme's link color would be lost on.
+    pub fn link_color(mut self, color: gpui::Hsla) -> Self {
+        self.inner = self.inner.link_color(color);
+        self
+    }
+    /// Sets the color of secondary text over the resolved theme or explicit
+    /// style: list markers, quotes, done tasks and a code block's language.
+    pub fn muted_color(mut self, color: gpui::Hsla) -> Self {
+        self.inner = self.inner.muted_color(color);
+        self
+    }
     /// Refines the table container over the resolved theme or explicit style:
     /// `overflow_x: scroll` lets a wide table scroll instead of squeezing its
     /// columns. Unspecified properties are inherited.

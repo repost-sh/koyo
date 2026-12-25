@@ -16,7 +16,7 @@ use koyo_agent::model::{Delivered, Item, ItemBody, Run};
 use koyo_agent::timeline::RowId;
 use koyo_agent::words::clock;
 
-use super::rows::{Drawing, bubble, hover_meta, markdown};
+use super::rows::{Drawing, bubble, hover_meta, in_bubble, markdown};
 use super::timeline::GoBackTo;
 use crate::pane::tab_button;
 use crate::shell::icon;
@@ -41,6 +41,7 @@ impl Drawing {
             return None;
         };
         let p = self.p;
+        let inside = p.in_bubble();
         let long = longer_than(&message.text, COLLAPSED_LINES);
         let open = self.open.contains(id);
         let steered = message.delivered == Delivered::Steer;
@@ -51,16 +52,16 @@ impl Drawing {
             clock(&run.requested_at)
         };
         let said = bubble()
-            .bg(p.wash)
+            .bg(p.bubble)
             .when(!message.attachments.is_empty(), |said| {
                 said.child(self.attached(&item.id.0, &message.attachments))
             })
             .children(text.filter(|_| !message.text.is_empty()).map(|text| {
-                markdown(TextView::new(text), self.folders())
+                in_bubble(markdown(TextView::new(text), self.folders()), inside)
                     .when(long && !open, |text| text.max_lines(COLLAPSED_LINES))
             }))
             .when(long, |said| {
-                said.child(self.show_more(id.clone(), index, open))
+                said.child(self.show_more(id.clone(), index, open, inside))
             });
         Some(
             div()

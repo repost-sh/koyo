@@ -19,7 +19,7 @@ use super::ChatView;
 use crate::chat::composer::ChatComposer;
 use crate::chat::message::longer_than;
 use crate::chat::rows::{
-    PROMPT_ROOM, bubble, earlier_folders, markdown, message_of, room_over, show_more,
+    PROMPT_ROOM, bubble, earlier_folders, in_bubble, markdown, message_of, room_over, show_more,
 };
 use crate::chat::links::ChatFolders;
 use crate::pane::tab_button;
@@ -262,18 +262,18 @@ impl ChatView {
     }
 
     /// The prompt floating at the top of the timeline, where its bubble would be, on a floating
-    /// card: cut to a few lines until it's opened, which it is in place, and a way to where it
-    /// really is.
+    /// card of the bubble's colours: cut to a few lines until it's opened, which it is in place, and
+    /// a way to where it really is.
     pub(super) fn floating_prompt(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let floating = self.floating.as_ref()?;
-        let p = theme::palette(cx);
+        let p = theme::palette(cx).in_bubble();
         let words = TextView::markdown(("chat-floating", floating.at), floating.said.clone());
         let earlier = self.showing().map(|shown| earlier_folders(shown.thread.read(cx)));
         let folders = ChatFolders {
             now: self.cwd.clone(),
             earlier: earlier.unwrap_or_default(),
         };
-        let words = markdown(words, folders).when(floating.long && !floating.open, |words| {
+        let words = in_bubble(markdown(words, folders), p).when(floating.long && !floating.open, |words| {
             words.max_lines(FLOATING_LINES)
         });
         let more = floating.long.then(|| {

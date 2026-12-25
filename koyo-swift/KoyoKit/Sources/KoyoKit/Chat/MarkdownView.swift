@@ -5,7 +5,7 @@ import SwiftUI
 /// with their bullets, numbers or task boxes and their depth; quotes quieter behind a bar; code
 /// inline in a mono face in a padded, rounded, lined box, and in blocks on a rounded, lined wash
 /// that scrolls sideways, as tall as its lines (`MarkdownRenderer`); tables with a bold head,
-/// their cells lined and every other row washed, scrolling sideways; links in GitHub's blue, a
+/// their cells lined and every other row washed, scrolling sideways; links in the accent, a
 /// picture as a link to it, and rules. Its words can be selected. It `fills` the width it's given,
 /// as an answer does, or takes as little as its words need, as a message's bubble does. It's the
 /// same view while its text is, so a chat's rows drawn again don't read their markdown again
@@ -248,7 +248,7 @@ struct MarkdownBlockView: View, Equatable {
 
     /// `words` with its inline code in a mono face, its last letter leaving after it the room its
     /// box takes on both sides (`kern`, `MarkdownRenderer`); struck words struck, links and
-    /// pictures in GitHub's blue, a picture a link to it.
+    /// pictures in the accent, underlined where the palette says so, a picture a link to it.
     func styled(_ words: AttributedString) -> AttributedString {
         var styled = words
         for run in words.runs {
@@ -268,6 +268,9 @@ struct MarkdownBlockView: View, Equatable {
             }
             if run.link != nil || run.imageURL != nil {
                 styled[run.range].foregroundColor = palette.accent
+                if palette.underlinesLinks {
+                    styled[run.range].underlineStyle = .single
+                }
             }
         }
         return styled

@@ -229,8 +229,15 @@ impl Drawing {
         })
     }
 
-    pub(super) fn show_more(&self, id: RowId, index: usize, open: bool) -> impl IntoElement {
-        show_more(("chat-show-more", index), open, self.p)
+    /// The word that opens the row at `index`, in the colours `p` of what it stands on.
+    pub(super) fn show_more(
+        &self,
+        id: RowId,
+        index: usize,
+        open: bool,
+        p: Palette,
+    ) -> impl IntoElement {
+        show_more(("chat-show-more", index), open, p)
             .debug_selector(move || format!("chat-show-more-{index}"))
             .pt_1()
             .on_click(self.opens(id, index))
@@ -350,6 +357,12 @@ impl Drawing {
 pub(super) fn markdown(text: TextView, folders: ChatFolders) -> TextView {
     text.plugin(FileLinks::new(folders.clone()))
         .on_link_click(super::links::chat_opens_links(folders))
+}
+
+/// `text` with its links and quieter words in the colours of `p`, a bubble's
+/// ([`Palette::in_bubble`]).
+pub(super) fn in_bubble(text: TextView, p: Palette) -> TextView {
+    text.link_color(p.accent).muted_color(p.muted)
 }
 
 /// The folders `thread` worked in before the one it's in now, as its worktree moved.

@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The bubble a message of the person's shows in, as the Mac draws it (`chat/message.rs`,
 /// `chat/queued.rs`): the pictures sent with it, then the names of its other files, above its
-/// `content`; filled once it's said, and while it `waits` its turn in the queue, an outline of
+/// `content`; filled with the accent, toned down, once it's said, what's in it drawn in the
+/// palette's `inBubble`, and while it `waits` its turn in the queue, an outline of
 /// dashes, as it hasn't been said yet. A touch anywhere on it is a touch on it, inside the dashes
 /// too. A row places it with `messagePlaced`.
 struct MessageBubble<Content: View>: View {
@@ -26,6 +27,9 @@ struct MessageBubble<Content: View>: View {
         RoundedRectangle(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
     }
 
+    /// The colours of what's in it: a waiting one stands on the canvas, not on the fill.
+    private var inside: Palette { waits ? palette : palette.inBubble }
+
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
             ForEach(pictures.indices, id: \.self) { row in
@@ -42,10 +46,11 @@ struct MessageBubble<Content: View>: View {
             ForEach(attachments.filter { !$0.isPicture }) { attachment in
                 Label(attachment.name, systemImage: attachment.symbol)
                     .font(.caption)
-                    .foregroundStyle(palette.muted)
+                    .foregroundStyle(inside.muted)
             }
             content
         }
+        .environment(\.palette, inside)
         .padding(Metrics.Chat.bubble)
         .background {
             if waits {
