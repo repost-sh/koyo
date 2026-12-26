@@ -12,8 +12,10 @@ import XCTest
 @MainActor
 final class JourneyTests: XCTestCase {
     let app = XCUIApplication()
-    /// How long a step waits for what it waits on: a host on loopback answers in well under it.
-    let wait: TimeInterval = 30
+    /// How long a step waits for what it waits on, which only one that never comes takes: a host on
+    /// loopback answers in well under it, and iOS's photo picker, opened first on a new Simulator, has
+    /// loaded for over half a minute on GitHub's Mac.
+    let wait: TimeInterval = 120
 
     override func setUp() async throws {
         continueAfterFailure = false

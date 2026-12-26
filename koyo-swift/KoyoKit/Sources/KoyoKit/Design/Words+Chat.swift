@@ -15,10 +15,6 @@ extension Words {
     static let scrollToEnd = "Scroll to Bottom"
     /// Which of a chat's pictures the one open is.
     static func picture(_ at: Int, of count: Int) -> String { "\(at) of \(count)" }
-    /// When a message was said: its time of day, as the phone's clock says it.
-    static func said(at time: Date) -> String {
-        time.formatted(date: .omitted, time: .shortened)
-    }
     static let media = "Media"
     static let share = "Share"
     /// Has a picture join the message being written.
@@ -28,7 +24,7 @@ extension Words {
         let now = Calendar.current.isDate(kept, equalTo: .now, toGranularity: .year)
         let day = Date.FormatStyle().day().month(.wide)
         return
-            "\(kept.formatted(now ? day : day.year()))  \(said(at: kept))"
+            "\(kept.formatted(now ? day : day.year()))  \(kept.formatted(date: .omitted, time: .shortened))"
     }
     static let noPictures = "No images yet"
     /// What stands in the place of a picture that can't be read from its host.

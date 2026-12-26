@@ -16,7 +16,7 @@ struct TimedWords<Content: View, Foot: View>: View {
             HStack(alignment: .firstTextBaseline, spacing: Metrics.Chat.timeGap) {
                 foot
                 if let at {
-                    Text(Words.said(at: at))
+                    Text(at, format: Date.FormatStyle(date: .omitted, time: .shortened))
                         .font(Metrics.Chat.time)
                         .monospacedDigit()
                         .foregroundStyle(palette.muted)
