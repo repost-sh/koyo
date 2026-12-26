@@ -384,7 +384,7 @@ pub(super) struct Inline {
     link_tooltip: bool,
     /// What this frame's layout was shaped with, to hand the shaped text to
     /// the next frame (see [`RetainedLayout`]).
-    retained_key: Option<(Vec<TextRun>, TextStyle)>,
+    retained_key: Option<(Vec<TextRun>, TextStyle, Pixels)>,
     /// The shaped text is in the table, not in `styled_text`, until paint
     /// takes it back.
     handed_over: bool,
@@ -442,6 +442,8 @@ struct RetainedLayout {
     text: SharedString,
     runs: Vec<TextRun>,
     text_style: TextStyle,
+    /// What a rem was: a style sized in rems is the same style at another size.
+    rem_size: Pixels,
 }
 
 thread_local! {
@@ -713,7 +715,7 @@ impl Inline {
         if self.handed_over || self.retained_key.is_none() || has_retained_layout(&self.state) {
             return;
         }
-        let Some((runs, text_style)) = self.retained_key.take() else {
+        let Some((runs, text_style, rem_size)) = self.retained_key.take() else {
             return;
         };
         retain_layout(
@@ -724,6 +726,7 @@ impl Inline {
                 text: self.text.clone(),
                 runs,
                 text_style,
+                rem_size,
             },
             cx.try_global::<RetainedLayoutCleanup>()
                 .map(|cleanup| &cleanup.sender),
@@ -741,7 +744,7 @@ impl Inline {
             return false;
         };
         self.styled_text = retained.styled_text;
-        self.retained_key = Some((retained.runs, retained.text_style));
+        self.retained_key = Some((retained.runs, retained.text_style, retained.rem_size));
         self.handed_over = false;
         true
     }
@@ -1188,18 +1191,22 @@ impl Element for Inline {
             .clone()
             .unwrap_or_else(|| window.text_style());
         let runs = text_runs(self.text.len(), &text_style, &self.highlights);
+        let rem_size = window.rem_size();
 
         // Reuse the previous frame's shaped text when it was shaped from the
-        // same text, runs and style; `StyledText` consumes its runs on every
+        // same text, runs and style, at the same rem size; `StyledText` consumes its runs on every
         // layout, so they are handed over again either way.
         let retained = take_retained_layout(&self.state).filter(|retained| {
-            retained.text == self.text && retained.runs == runs && retained.text_style == text_style
+            retained.text == self.text
+                && retained.runs == runs
+                && retained.text_style == text_style
+                && retained.rem_size == rem_size
         });
         self.styled_text = match retained {
             Some(retained) => retained.styled_text.with_runs(runs.clone()),
             None => StyledText::new(self.text.clone()).with_runs(runs.clone()),
         };
-        self.retained_key = Some((runs, text_style));
+        self.retained_key = Some((runs, text_style, rem_size));
         let (layout_id, _) =
             self.styled_text
                 .request_layout(global_element_id, inspector_id, window, cx);
@@ -2962,6 +2969,7 @@ mod retained_layout_tests {
                 text: text.into(),
                 runs: Vec::new(),
                 text_style: gpui::TextStyle::default(),
+                rem_size: gpui::px(16.),
             },
             cleanup,
         );
