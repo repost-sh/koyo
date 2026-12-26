@@ -64,6 +64,8 @@ pub struct Palette {
     /// What a message the person sent stands on: the accent, toned down until the theme's text reads
     /// on it. What's in it is drawn in [`Palette::in_bubble`].
     pub bubble: Hsla,
+    /// What an answer of the agent's stands on, a quiet shade off the card.
+    pub answer: Hsla,
     /// Words that say less in a `bubble`.
     pub bubble_muted: Hsla,
     /// What stands apart from the text it's in, in a chat and wherever markdown shows: code inline, a
@@ -164,6 +166,7 @@ pub fn palette_of(theme: &koyo_themes::Theme, mono: &'static str) -> Palette {
         focus_line: shade(ui.focus_line),
         away: if dark { gray(0., 0.28) } else { gray(1., 0.1) },
         bubble: solid(ui.bubble),
+        answer: solid(ui.answer),
         bubble_muted: shade(ui.bubble_muted),
         wash: shade(ui.wash),
         faint_wash: shade(ui.faint_wash),

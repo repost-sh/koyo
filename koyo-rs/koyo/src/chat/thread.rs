@@ -9,7 +9,7 @@ use koyo_agent::client::ClientError;
 use koyo_agent::events::{Appended, Changed};
 use koyo_agent::failure::Code;
 use koyo_agent::ids::{ItemId, ThreadId};
-use koyo_agent::methods::{Rows, ThreadSnapshot};
+use koyo_agent::methods::{Rows, Seen, ThreadSnapshot};
 use koyo_agent::model::{Beside, Item};
 use koyo_agent::replica::Replica;
 
@@ -32,6 +32,8 @@ pub struct ChatThread {
     early: Vec<ThreadEvent>,
     /// Why it can't be shown.
     failed: Option<SharedString>,
+    /// When the person came back to it, and since when they hadn't read it.
+    back: Option<Seen>,
     /// Each text a row has drawn.
     texts: HashMap<ItemId, Entity<TextViewState>>,
 }
@@ -44,6 +46,7 @@ impl ChatThread {
             opening: false,
             early: Vec::new(),
             failed: None,
+            back: None,
             texts: HashMap::new(),
         }
     }
@@ -58,6 +61,17 @@ impl ChatThread {
 
     pub fn failed(&self) -> Option<&SharedString> {
         self.failed.as_ref()
+    }
+
+    /// The person came back to it, as its host noted in `seen`: its timeline marks what was said since
+    /// they last saw it.
+    pub(super) fn came_back(&mut self, seen: Seen, cx: &mut Context<Self>) {
+        self.back = Some(seen);
+        cx.notify();
+    }
+
+    pub(super) fn back(&self) -> Option<&Seen> {
+        self.back.as_ref()
     }
 
     /// An open is about to be asked for: what the old connection left is no use, and this is

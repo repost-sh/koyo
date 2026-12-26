@@ -4,7 +4,7 @@ import { log } from "../log";
 import type { ItemId, RunId } from "../protocol/ids";
 import type { Item, Run } from "../protocol/model";
 import type { ItemBody, ItemEvent } from "../providers/provider";
-import { appended, newItem } from "./records";
+import { appended, newItem, type TimelinePlace } from "./records";
 import type { Pictures } from "./renditions";
 import { isOpen } from "./rules";
 
@@ -43,7 +43,7 @@ export class LiveTurn {
    * The row `report` writes: the item it changed, or the item first seen, placed at the
    * timeline place `place` gives (docs/chat.md 4.4) and named for the reports after it.
    */
-  seen(report: ItemReport, live: Run, place: () => number): Item {
+  seen(report: ItemReport, live: Run, place: () => TimelinePlace): Item {
     const known = this.#item(report.key);
     const status = report.type === "item.updated" ? report.status : known?.status ?? "running";
     const body = this.#pictured(report, known);

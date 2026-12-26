@@ -25,6 +25,7 @@ use koyo_chat_api::methods::{
 };
 use koyo_chat_api::model::{Attachment, Item, Prompt, Thread};
 use koyo_chat_api::session::Notice;
+use koyo_chat_api::replica::Replica;
 use koyo_chat_api::verbosity::Preset;
 use koyo_pool_api::DeviceId;
 use parking_lot::Mutex;
@@ -74,9 +75,9 @@ impl Open {
 pub fn verbosity(shared: &Shared, preset: Preset) {
     let mut held = shared.chats_open.held.lock();
     held.verbosity = preset.verbosity();
-    for ((host, _), slot) in &held.threads {
+    for (key, slot) in &held.threads {
         if let Slot::Open(replica) = slot {
-            publish_thread(&shared.feed, *host, replica, held.verbosity);
+            publish_thread(&shared.feed, key.0, replica, held.verbosity, held.back.get(key));
         }
     }
 }
@@ -129,7 +130,7 @@ pub fn warm(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<()
     let snapshot = shared.answer(host, services.chats.snapshot_thread(&params))?;
     let outcome = OpenOutcome::from_snapshot(snapshot, since_seq.is_some());
     let prebuilt = match &outcome {
-        OpenOutcome::Full(replica) => Some((verbosity, Box::new(ThreadView::of(replica, verbosity)))),
+        OpenOutcome::Full(replica) => Some((verbosity, Box::new(ThreadView::of(replica, verbosity, None)))),
         OpenOutcome::Delta(_) => None,
     };
     shared
@@ -180,14 +181,30 @@ pub fn leave(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(
 }
 
 /// The person has seen `thread` on `host`: what it has new isn't, here at once, and on every
-/// other device as the host tells it.
-pub fn read(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<(), PhoneError> {
-    lists::seen(shared, host, &thread);
+/// other device as the host tells it. When they come `back` to it, its timeline marks what was said
+/// since they last had, as the host says when that was; as they look away from it with nothing new,
+/// there's nothing to tell.
+pub fn read(
+    shared: &Arc<Shared>,
+    host: DeviceId,
+    thread: ThreadId,
+    back: bool,
+) -> Result<(), PhoneError> {
+    let unread = lists::seen(shared, host, &thread);
+    let key = (host, thread);
+    let news = |held: &Held| held.replica(&key).is_some_and(Replica::has_news);
+    if !back && !unread && !news(&shared.chats_open.held.lock()) {
+        return Ok(());
+    }
     let services = shared.services(host)?;
-    let params = ThreadParams { thread_id: thread };
-    shared
-        .answer(host, services.chats.request::<ThreadsRead>(&params))
-        .map(drop)
+    let params = ThreadParams {
+        thread_id: key.1.clone(),
+    };
+    let seen = shared.answer(host, services.chats.request::<ThreadsRead>(&params))?;
+    if back {
+        (shared.chats_open.held.lock()).came_back(key, seen, &shared.feed);
+    }
+    Ok(())
 }
 
 /// Closes `thread` on `host` on every device: no tab shows it any more, which stops it. It
@@ -355,9 +372,14 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
     };
     let mut held = shared.chats_open.held.lock();
     let Held {
-        threads, verbosity, ..
+        threads,
+        verbosity,
+        back,
+        ..
     } = &mut *held;
-    let Some(slot) = threads.get_mut(&(host, thread_id.clone())) else {
+    let key = (host, thread_id.clone());
+    let back = back.get(&key);
+    let Some(slot) = threads.get_mut(&key) else {
         return;
     };
     match slot {
@@ -366,11 +388,11 @@ fn heard(shared: &Shared, host: DeviceId, event: Event) {
         Slot::Open(replica) => match event {
             Event::ThreadChanged(changed) => {
                 replica.apply(*changed);
-                publish_thread(&shared.feed, host, replica, *verbosity);
+                publish_thread(&shared.feed, host, replica, *verbosity, back);
             }
             Event::ThreadBeside(told) => {
                 replica.beside = told.beside;
-                publish_thread(&shared.feed, host, replica, *verbosity);
+                publish_thread(&shared.feed, host, replica, *verbosity, back);
             }
             Event::ItemAppended(appended) if replica.append(&appended) => {
                 shared.feed.update(Update::ThreadAppended {

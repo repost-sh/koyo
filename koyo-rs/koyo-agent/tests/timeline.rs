@@ -9,7 +9,8 @@ mod live;
 
 use std::collections::HashSet;
 
-use koyo_agent::ids::{ItemId, RequestId, RunId};
+use koyo_agent::ids::{ItemId, RequestId, RunId, Time};
+use koyo_agent::methods::Seen;
 use koyo_agent::model::{
     Compaction, CompactionTrigger, FileChange, Item, ItemBody, ItemStatus, Notice, NoticeLevel,
     RequestRef, Run, RunStatus, ToolFamily,
@@ -57,13 +58,14 @@ fn shape(replica: &Replica, rows: &[Row]) -> Vec<String> {
             RowKind::Stopped { .. } => "stopped".to_owned(),
             RowKind::Files { .. } => "files".to_owned(),
             RowKind::Queued { run } => format!("queued {}", replica.runs[*run].id.0),
+            RowKind::Unread { count } => format!("{count} unread"),
         })
         .collect()
 }
 
 /// The rows of `replica`, each run folded.
 fn made(replica: &Replica) -> Vec<Row> {
-    rows(replica, |_| WorkFold::Closed, |_| false)
+    rows(replica, |_| WorkFold::Closed, |_| false, None)
 }
 
 fn of(replica: &Replica) -> Vec<String> {
@@ -129,7 +131,7 @@ fn work_that_shows_more_than_a_line_has_a_row_of_its_own_in_the_order_it_came() 
     let replica = replica_of(RunStatus::Completed, items);
     let edits =
         |item: &Item| matches!(&item.body, ItemBody::Tool(tool) if tool.family == ToolFamily::Edit);
-    let shown = rows(&replica, |_| WorkFold::None, edits);
+    let shown = rows(&replica, |_| WorkFold::None, edits, None);
     assert_eq!(
         shape(&replica, &shown),
         [
@@ -138,7 +140,7 @@ fn work_that_shows_more_than_a_line_has_a_row_of_its_own_in_the_order_it_came() 
     );
     assert_eq!(shown[2].id, RowId::Work(ItemId("d".into())));
     assert_eq!(shown[4].id, RowId::Work(ItemId("f".into())));
-    let folded = rows(&replica, |_| WorkFold::Closed, edits);
+    let folded = rows(&replica, |_| WorkFold::Closed, edits, None);
     assert_eq!(
         shape(&replica, &folded),
         ["user a", "fold", "answer h"],
@@ -201,9 +203,9 @@ fn a_settled_run_folds_only_its_work() {
         "work f",
         "answer g",
     ];
-    assert_eq!(shape(&replica, &rows(&replica, unfolded, |_| false)), all);
+    assert_eq!(shape(&replica, &rows(&replica, unfolded, |_| false, None)), all);
 
-    let in_the_open = rows(&replica, |_| WorkFold::None, |_| false);
+    let in_the_open = rows(&replica, |_| WorkFold::None, |_| false, None);
     let without_a_fold: Vec<_> = all.into_iter().filter(|row| *row != "fold").collect();
     assert_eq!(shape(&replica, &in_the_open), without_a_fold);
 }
@@ -287,7 +289,7 @@ fn subagents_one_after_the_other_are_a_row_that_stays_when_the_run_folds() {
         done("f", 5, answer("Done")),
     ];
     let replica = replica_of(RunStatus::Completed, items);
-    let open = rows(&replica, |_| WorkFold::Open, |_| false);
+    let open = rows(&replica, |_| WorkFold::Open, |_| false, None);
     assert_eq!(
         shape(&replica, &open)[1..],
         ["work a", "agents b c", "work d", "agents e", "answer f",]
@@ -312,7 +314,7 @@ fn a_running_subagent_shows_for_itself_and_the_live_row_says_the_rest() {
         ..done("a", 0, ItemBody::Subagent(Box::new(subagent("Check"))))
     };
     let replica = replica_of(RunStatus::Running, vec![running]);
-    let kinds: Vec<_> = rows(&replica, |_| WorkFold::None, |_| false)
+    let kinds: Vec<_> = rows(&replica, |_| WorkFold::None, |_| false, None)
         .into_iter()
         .map(|row| row.kind)
         .collect();
@@ -340,11 +342,75 @@ fn queued_runs_come_last_and_removed_ones_not_at_all() {
 }
 
 #[test]
+fn the_last_said_before_the_other_side_speaks_has_a_tail() {
+    let replica = replica(
+        vec![run("r1", RunStatus::Completed, 9)],
+        vec![
+            done("a", 0, message("Look")),
+            done("b", 1, answer("Looking")),
+            done("c", 2, tool("lines.rs")),
+            done("d", 3, answer("Found it")),
+            done("e", 4, message("Fix it")),
+            done("f", 5, message("And test it")),
+            done("g", 6, answer("Done")),
+        ],
+    );
+    let tails: Vec<_> = (made(&replica).iter())
+        .filter_map(|row| match row.kind {
+            RowKind::User { item, tail, .. } | RowKind::Answer { item, tail, .. } => {
+                tail.then(|| replica.items[item].id.0.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tails, ["a", "d", "f", "g"]);
+    let close: Vec<_> = (made(&replica).iter())
+        .filter_map(|row| match row.kind {
+            RowKind::User { item, close, .. } | RowKind::Answer { item, close, .. } => {
+                close.then(|| replica.items[item].id.0.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(close, ["e"], "work stands between b and d");
+}
+
+#[test]
+fn what_was_said_while_a_person_was_away_is_marked_until_they_answer() {
+    let at = |minute: u64| Some(Time(format!("2026-11-03T18:{minute:02}:00.000Z")));
+    let said = |id: &str, minute: u64, body: ItemBody| Item {
+        at: at(minute),
+        ..done(id, minute, body)
+    };
+    let mut items = vec![
+        said("a", 1, message("Look")),
+        said("b", 2, answer("Looking")),
+        said("c", 4, answer("Found it")),
+        said("d", 5, answer("Fixed")),
+        said("e", 9, answer("And tested")),
+    ];
+    let runs = || vec![run("r1", RunStatus::Completed, 9)];
+    let back = |replica: &Replica, before: Option<Time>| {
+        let seen = Seen { before, at: at(7).unwrap() };
+        shape(replica, &rows(replica, |_| WorkFold::Closed, |_| false, Some(&seen)))
+    };
+    let held = replica(runs(), items.clone());
+    assert_eq!(of(&held), ["user a", "text b", "text c", "text d", "answer e"]);
+    let marked = ["user a", "text b", "2 unread", "text c", "text d", "answer e"];
+    assert_eq!(back(&held, at(3)), marked, "not what came once they were back");
+    assert_eq!(back(&held, None)[1], "3 unread", "never read before");
+    assert_eq!(back(&held, at(6)).len(), 5, "nothing said while they were away");
+    items.push(said("f", 10, message("Thanks")));
+    let answered = back(&replica(runs(), items), at(3));
+    assert!(!answered.contains(&"2 unread".to_owned()));
+}
+
+#[test]
 fn a_change_replaces_only_the_rows_it_touched() {
     let at = |id: &str, seq| Row {
         id: RowId::Item(ItemId(id.into())),
         seq,
-        kind: RowKind::User { item: 0, run: 0 },
+        kind: RowKind::User { item: 0, run: 0, tail: true, close: false },
     };
     let old = [at("a", 1), at("b", 1), at("c", 1)];
     assert_eq!(changed(&old, &old.clone()), None);
@@ -357,7 +423,7 @@ fn a_change_replaces_only_the_rows_it_touched() {
         Some((1..2, 1))
     );
     let moved = Row {
-        kind: RowKind::User { item: 9, run: 0 },
+        kind: RowKind::User { item: 9, run: 0, tail: true, close: false },
         ..at("a", 1)
     };
     assert_eq!(
@@ -370,6 +436,8 @@ fn a_change_replaces_only_the_rows_it_touched() {
             item: 0,
             run: 0,
             last,
+            tail: true,
+            close: false,
         },
         ..at("a", 1)
     };

@@ -277,9 +277,12 @@ export class ThreadActor {
     this.#settle(outcome, { failure: outcome === "failed" ? processFailure(message) : null });
   }
 
-  /** The person has seen what the thread did. */
-  read(): void {
-    this.#state.commit({ thread: { ...this.#state.thread, readAt: this.#cx.now() } });
+  /** The person has seen what the thread did, `at` now; and when they last had, `before`. */
+  read(): { readonly before: string | null; readonly at: string } {
+    const { thread } = this.#state;
+    const at = this.#cx.now();
+    this.#state.commit({ thread: { ...thread, readAt: at } });
+    return { before: thread.readAt, at };
   }
 
   /** Closes the session when nothing uses it; whether it did. */

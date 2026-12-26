@@ -59,6 +59,9 @@ pub struct Ui {
     /// What a message the person sent stands on: the ground with as much of the
     /// accent in it as `text` still reads on.
     pub bubble: Rgb,
+    /// What an answer of the agent's stands on, across from the person's `bubble`: the ground with
+    /// as much of the text in it as `wash` lays over it.
+    pub answer: Rgb,
     /// Words that say less in a `bubble`, less quiet than `muted` is on the ground.
     pub bubble_muted: Shade,
     /// Errors, and what can't be undone: the theme's red.
@@ -114,6 +117,7 @@ impl Ui {
         let thin = |alpha_dark: f32, alpha_light: f32| {
             Shade::thin(text, if dark { alpha_dark } else { alpha_light })
         };
+        let wash = thin(0.1, 0.06);
         Ui {
             canvas: ground,
             rail: if dark {
@@ -133,7 +137,7 @@ impl Ui {
             selected: thin(0.1, 0.07),
             hairline: thin(0.1, 0.1),
             focus_line: thin(0.18, 0.18),
-            wash: thin(0.1, 0.06),
+            wash,
             faint_wash: thin(0.04, 0.03),
             wash_line: thin(0.12, 0.12),
             accent,
@@ -143,6 +147,7 @@ impl Ui {
                 text
             },
             bubble: bubble(ground, text, accent),
+            answer: mix(ground, text, wash.alpha),
             bubble_muted: Shade::thin(text, 0.75),
             danger: palette[RED],
             added: palette[GREEN],

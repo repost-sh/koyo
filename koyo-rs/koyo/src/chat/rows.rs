@@ -10,12 +10,12 @@ use gpui_kit::assets::IconName;
 use gpui_kit::base::TextSelection;
 use gpui_kit::component::input::TextareaState;
 use gpui_kit::component::shimmer::ShimmerText;
-use gpui_kit::component::text::{TextView, TextViewState};
+use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, Entity, FocusHandle,
     InteractiveElement as _, IntoElement, ParentElement as _, Pixels, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px, relative,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 use koyo_agent::ids::{ItemId, RunId};
 use koyo_agent::methods::Catalog;
@@ -26,6 +26,7 @@ use koyo_agent::timeline::{Row, RowId, RowKind};
 use koyo_agent::verbosity::{Shows, Verbosity, chosen};
 use koyo_agent::words::{answer_meta, duration, fold_line, live_line, plan_parts};
 
+use super::bubble::unread;
 use super::host_files::HostFiles;
 use super::links::{ChatFolders, FileLinks};
 use super::output::PatchColours;
@@ -36,13 +37,11 @@ use super::work;
 use super::{asks, subagents};
 use crate::pane::tab_button;
 use crate::settings::ChatWidth;
-use crate::shell::{cut_to_fit, icon};
+use crate::shell::{cut_to_fit, icon, shown_on_hover};
 use crate::theme::Palette;
 
 /// The room over the first row.
 const TOP: f32 = 16.;
-/// How round a message's corners are.
-pub(super) const BUBBLE_RADIUS: f32 = 16.;
 /// The room over a prompt's bubble in its row: where it floats, so the two meet as it settles.
 pub(super) const PROMPT_ROOM: f32 = 8.;
 /// How often the live row's highlight moves: slow enough for the rows it redraws not to matter.
@@ -109,7 +108,8 @@ impl Drawing {
         let under = if index + 1 == self.rows.len() {
             self.inset
         } else {
-            px(row.map_or(0., |row| gap_after(&row.kind)))
+            let over_next = room_over(index + 1, &self.prompts);
+            px(row.map_or(0., |row| (gap_after(&row.kind) - over_next).max(0.)))
         };
         (self.width.column_of(div()))
             .debug_selector(|| format!("chat-row-{index}"))
@@ -132,17 +132,18 @@ impl Drawing {
         let item_at = |at: &usize| replica.items.get(*at);
         let id = &row.id;
         let element = match &row.kind {
-            RowKind::User { item, run } => {
+            RowKind::User { item, run, tail, .. } => {
                 let said = item_at(item)?;
-                (self.user(said, thread.drawn_text(&said.id), run_at(run)?, id, index)?)
+                let text = thread.drawn_text(&said.id);
+                (self.user(said, *tail, text, run_at(run)?, id, index)?)
                     .into_any_element()
             }
-            RowKind::Answer { item, run, last } => {
-                let answered = &item_at(item)?.id;
+            RowKind::Answer { item, run, last, tail, .. } => {
+                let answered = item_at(item)?;
                 let meta = (last.then_some(run_at(run)?))
                     .map(|run| answer_meta(run, self.catalog.read(cx)));
-                let shows = self.answer_pictures(item_at(item)?);
-                self.answer(answered, thread.drawn_text(answered)?, shows, meta)
+                let text = thread.drawn_text(&answered.id)?;
+                self.answer(answered, *tail, text, meta)
                     .into_any_element()
             }
             RowKind::Work { items } => work::group(self, replica, items, id, index),
@@ -168,6 +169,7 @@ impl Drawing {
             RowKind::Stopped { run } => self.stopped(run_at(run)?),
             RowKind::Files { run } => self.files(run_at(run)?).into_any_element(),
             RowKind::Queued { run } => self.queued(run_at(run)?).into_any_element(),
+            RowKind::Unread { count } => unread(*count, self.p).into_any_element(),
         };
         Some(element)
     }
@@ -287,29 +289,6 @@ impl Drawing {
         super::links::chat_opens_links(self.folders())
     }
 
-    /// What the agent answered, in `text`, over the pictures it `shows`.
-    fn answer(
-        &self,
-        id: &ItemId,
-        text: &Entity<TextViewState>,
-        shows: Option<Div>,
-        meta: Option<String>,
-    ) -> Div {
-        let group: SharedString = format!("answer-{id}").into();
-        div()
-            .group(group.clone())
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(markdown(TextView::new(text), self.folders()))
-            .children(shows)
-            .child(
-                hover_meta(&group, self.p)
-                    .child(self.copy_button(id))
-                    .children(meta),
-            )
-    }
-
     /// The live row: what the run is working on and for how long.
     fn live(&self, item: Option<&Item>) -> Div {
         let elapsed = (self.running_since)
@@ -359,12 +338,6 @@ pub(super) fn markdown(text: TextView, folders: ChatFolders) -> TextView {
         .on_link_click(super::links::chat_opens_links(folders))
 }
 
-/// `text` with its links and quieter words in the colours of `p`, a bubble's
-/// ([`Palette::in_bubble`]).
-pub(super) fn in_bubble(text: TextView, p: Palette) -> TextView {
-    text.link_color(p.accent).muted_color(p.muted)
-}
-
 /// The folders `thread` worked in before the one it's in now, as its worktree moved.
 pub(super) fn earlier_folders(thread: &ChatThread) -> Vec<PathBuf> {
     let folders = thread.replica().map(|replica| replica.thread.folders.as_slice());
@@ -380,15 +353,6 @@ pub(super) fn room_over(index: usize, prompts: &[usize]) -> f32 {
     } else {
         0.
     }
-}
-
-/// A message's shape, right or dashed as its row says.
-pub(super) fn bubble() -> Div {
-    div()
-        .max_w(relative(0.8))
-        .px(px(14.))
-        .py(px(9.))
-        .rounded(px(BUBBLE_RADIUS))
 }
 
 /// A line that opens something, muted until the pointer's on it.
@@ -434,28 +398,25 @@ pub(super) fn word_button(
         .child(says.into())
 }
 
-/// What shows only as the pointer passes over the group `group`.
-pub(super) fn hover_meta(group: &SharedString, p: Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .h(px(20.))
-        .text_xs()
-        .text_color(p.muted)
-        .opacity(0.)
-        .group_hover(group.clone(), |meta| meta.opacity(1.))
+/// The small buttons beside a message, at its foot, which show only as the pointer passes over the
+/// group `group`.
+pub(super) fn beside(group: &SharedString) -> Div {
+    shown_on_hover(div().flex().items_center().flex_none().gap_1(), group.clone())
 }
 
-/// The space under a row: a conversation's turns further apart than the lines of its work.
+/// The space under a row: a conversation's turns further apart than the lines of its work, and what
+/// one side says in a row close together.
 fn gap_after(kind: &RowKind) -> f32 {
     match kind {
-        RowKind::Answer { last: false, .. } => 0.,
+        RowKind::User { close: true, .. } | RowKind::Answer { close: true, .. } => 5.,
         RowKind::Work { .. }
         | RowKind::Fold { .. }
         | RowKind::Live { .. }
         | RowKind::Subagents { .. } => 10.,
-        RowKind::User { .. } | RowKind::Answer { .. } | RowKind::Queued { .. } => 14.,
+        RowKind::User { .. }
+        | RowKind::Answer { .. }
+        | RowKind::Queued { .. }
+        | RowKind::Unread { .. } => 14.,
         _ => 18.,
     }
 }

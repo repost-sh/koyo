@@ -44,6 +44,7 @@ mod switching;
 mod terminals;
 #[path = "../../examples/phone_host/tree.rs"]
 mod tree;
+mod unread;
 mod worktrees;
 
 use std::collections::HashMap;

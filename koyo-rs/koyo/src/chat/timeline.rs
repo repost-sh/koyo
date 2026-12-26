@@ -219,7 +219,8 @@ impl Timeline {
             }
             return;
         }
-        let replica = self.thread.read(cx).replica();
+        let thread = self.thread.read(cx);
+        let (replica, back) = (thread.replica(), thread.back());
         let verbosity = self.verbosity;
         let fold = |run: &RunId| {
             if !verbosity.fold_turns {
@@ -231,7 +232,7 @@ impl Timeline {
             }
         };
         let alone = |item: &_| stands_alone(item, verbosity);
-        let new = replica.map_or_else(Vec::new, |replica| rows(replica, fold, alone));
+        let new = replica.map_or_else(Vec::new, |replica| rows(replica, fold, alone, back));
         let uncoloured = replica.map_or_else(Vec::new, |replica| self.uncoloured(replica));
         let prompts = replica.map_or_else(Vec::new, |replica| prompts(replica, &new));
         let pictures = replica.map_or_else(HashMap::new, pictures::of_work);

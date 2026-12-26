@@ -8,6 +8,7 @@ import type {
   RunStatus,
   Thread,
 } from "../../src/protocol/model";
+import type { TimelinePlace } from "../../src/threads/records";
 
 const AT = "2026-11-03T18:00:00.000Z";
 
@@ -61,6 +62,11 @@ export function run(of: Thread, status: RunStatus = "completed"): Run {
   };
 }
 
+/** The place of an item at `ordinal`. */
+export function placed(ordinal: number): TimelinePlace {
+  return { ordinal, at: AT };
+}
+
 export type TextItem = Extract<Item, { kind: "assistant_text" }>;
 
 export function text(of: Run, ordinal: number, words = ""): TextItem {
@@ -71,6 +77,7 @@ export function text(of: Run, ordinal: number, words = ""): TextItem {
     ordinal,
     status: "completed",
     seq: 0,
+    at: AT,
     kind: "assistant_text",
     payload: { text: words },
   };

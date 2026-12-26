@@ -11,6 +11,7 @@ use crate::ids::{ItemId, RequestId, RunId};
 use crate::model::{Item, ItemBody, ItemStatus, NoticeLevel, Run, RunStatus};
 use crate::replica::Replica;
 use crate::requests::RequestStatus;
+use crate::seen::Seen;
 
 /// What a row goes by for as long as it shows: what's kept per row is kept by this.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +29,8 @@ pub enum RowId {
     Stopped(RunId),
     Files(RunId),
     Queued(RunId),
+    /// What marks where what's unread starts, by the first of it.
+    Unread(ItemId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,15 +46,22 @@ pub struct Row {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RowKind {
+    /// The person's message; `tail` when it's the last they said before the agent answered, whose
+    /// bubble points at who said it, and `close` when the next they said comes right under it.
     User {
         item: usize,
         run: usize,
+        tail: bool,
+        close: bool,
     },
-    /// Assistant text; `last` when it's the run's final answer.
+    /// Assistant text; `last` when it's the run's final answer, and `tail` when it's the last the
+    /// agent said before the person did; `close` when the next it said comes right under it.
     Answer {
         item: usize,
         run: usize,
         last: bool,
+        tail: bool,
+        close: bool,
     },
     /// Tools, thinking and to-dos one after the other, none of them running.
     Work {
@@ -95,6 +105,10 @@ pub enum RowKind {
     Queued {
         run: usize,
     },
+    /// Over the first answer said since the person last read the chat, of `count`.
+    Unread {
+        count: usize,
+    },
 }
 
 /// How a settled run's work shows.
@@ -110,11 +124,13 @@ pub enum WorkFold {
 
 /// The rows of `replica`, with each settled run's work as `fold` says, and each item of work
 /// that's `alone` in a row of its own rather than with the work beside it: one that shows more
-/// than its line, as a diff or what a command printed, reads in the order it came.
+/// than its line, as a diff or what a command printed, reads in the order it came. For a person `back`
+/// at it, a row marks where what they haven't read starts.
 pub fn rows(
     replica: &Replica,
     fold: impl Fn(&RunId) -> WorkFold,
     alone: impl Fn(&Item) -> bool,
+    back: Option<&Seen>,
 ) -> Vec<Row> {
     let mut rows = Vec::new();
     let mut seen = HashSet::new();
@@ -151,7 +167,66 @@ pub fn rows(
             });
         }
     }
+    if let Some(back) = back {
+        mark_unread(&mut rows, replica, back);
+    }
+    point(&mut rows);
     rows
+}
+
+/// What a person back at a chat hasn't read, as its host noted in `back`: the place in `replica`'s items
+/// of the first answer said while they were away, and how many were, until they say something.
+pub fn unread(replica: &Replica, back: &Seen) -> Option<(usize, usize)> {
+    let (mut first, mut count) = (None, 0);
+    for (place, item) in replica.items.iter().enumerate() {
+        let at = item.at.as_ref();
+        match &item.body {
+            ItemBody::UserMessage(_) if at >= Some(&back.at) => return None,
+            ItemBody::AssistantText(_) if at > back.before.as_ref() && at <= Some(&back.at) => {
+                first = first.or(Some(place));
+                count += 1;
+            }
+            _ => {}
+        }
+    }
+    Some((first?, count))
+}
+
+/// Marks where what's unread starts, over the first of it.
+fn mark_unread(rows: &mut Vec<Row>, replica: &Replica, back: &Seen) {
+    let Some((first, count)) = unread(replica, back) else {
+        return;
+    };
+    let shows = |row: &Row| matches!(row.kind, RowKind::Answer { item, .. } if item == first);
+    if let Some(place) = rows.iter().position(shows)
+        && let Some(item) = replica.items.get(first)
+    {
+        let row = Row {
+            id: RowId::Unread(item.id.clone()),
+            seq: count as u64,
+            kind: RowKind::Unread { count },
+        };
+        rows.insert(place, row);
+    }
+}
+
+/// Gives a tail to the last message each side said before the other did, whatever work shows between
+/// them, and has each that the same side's next is right under stand close to it.
+fn point(rows: &mut [Row]) {
+    let (mut next, mut under) = (None, None);
+    for row in rows.iter_mut().rev() {
+        let (by_person, tail, close) = match &mut row.kind {
+            RowKind::User { tail, close, .. } => (Some(true), tail, close),
+            RowKind::Answer { tail, close, .. } => (Some(false), tail, close),
+            _ => {
+                under = None;
+                continue;
+            }
+        };
+        *tail = next != by_person;
+        *close = under == by_person;
+        (next, under) = (by_person, by_person);
+    }
 }
 
 /// The run `item` is of, and its place.
@@ -239,11 +314,15 @@ impl RunRows<'_> {
             ItemBody::UserMessage(_) => RowKind::User {
                 item: place,
                 run: self.index,
+                tail: false,
+                close: false,
             },
             ItemBody::AssistantText(_) => RowKind::Answer {
                 item: place,
                 run: self.index,
                 last,
+                tail: false,
+                close: false,
             },
             ItemBody::Request(asked) => {
                 let requests = &self.replica.requests;
@@ -400,9 +479,10 @@ fn is_work(item: &Item) -> bool {
 /// the replica moved.
 pub fn changed(old: &[Row], new: &[Row]) -> Option<(Range<usize>, usize)> {
     let told = |row: &Row| match row.kind {
-        RowKind::Answer { last, .. } => last,
-        RowKind::Request { asking, .. } => asking,
-        _ => false,
+        RowKind::User { tail, close, .. } => (false, tail, close),
+        RowKind::Answer { last, tail, close, .. } => (last, tail, close),
+        RowKind::Request { asking, .. } => (asking, false, false),
+        _ => (false, false, false),
     };
     let same = |a: &Row, b: &Row| a.id == b.id && a.seq == b.seq && told(a) == told(b);
     let before = (old.iter().zip(new))

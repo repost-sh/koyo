@@ -316,6 +316,7 @@ fn a_chat_left_working_in_the_background_is_unread_on_every_phone_until_one_has_
     let read = Request::ReadThread {
         host,
         thread: thread.id.clone(),
+        back: false,
     };
     assert_eq!(first.phone().request(read).unwrap(), Answer::Done);
     for phone in [&first, &second] {

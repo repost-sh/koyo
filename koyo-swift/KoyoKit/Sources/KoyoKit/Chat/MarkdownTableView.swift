@@ -51,7 +51,7 @@ struct MarkdownTableView: View {
             .multilineTextAlignment(alignment.text)
             .padding(Primer.cell)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment.frame)
-            .background(washed ? palette.codeWash : palette.chat)
+            .background(washed ? palette.codeWash : .clear)
             .overlay {
                 Rectangle().strokeBorder(palette.washLine, lineWidth: 0.5)
             }

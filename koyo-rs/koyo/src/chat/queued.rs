@@ -17,7 +17,8 @@ use koyo_agent::timeline::RowId;
 
 use super::asks::says;
 use super::composer::sent;
-use super::rows::{Drawing, bubble, word_button};
+use super::bubble::bubble;
+use super::rows::{Drawing, word_button};
 use super::timeline::Timeline;
 
 /// The context of a queued message being changed, where Esc leaves it as it was.

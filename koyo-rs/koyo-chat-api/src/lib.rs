@@ -29,6 +29,7 @@ pub mod progress;
 mod providers;
 pub mod replica;
 pub mod requests;
+pub mod seen;
 pub mod session;
 #[cfg(feature = "stand-in")]
 pub mod stand_in;

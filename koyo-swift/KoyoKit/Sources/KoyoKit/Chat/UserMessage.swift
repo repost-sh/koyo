@@ -4,10 +4,12 @@ import SwiftUI
 
 /// The person's message, as the Mac draws it (`chat/message.rs`): in its bubble
 /// (`MessageBubble`), its words markdown as an answer's are, cut to a few lines until a touch on
-/// Show More opens it.
+/// Show More opens it, and when it was sent.
 struct UserMessage: View {
     @Environment(\.palette) private var palette
     let item: Item
+    /// Whether its bubble points at the person.
+    let tail: Bool
     let session: ChatSession
     @State private var open = false
     /// How tall its words are, all of them.
@@ -20,22 +22,25 @@ struct UserMessage: View {
     var body: some View {
         if case .userMessage(let text, let attachments) = item.body {
             let long = height > cut + 1
-            MessageBubble(attachments: attachments, session: session, waits: false) {
-                if !text.isEmpty {
-                    MarkdownView(text: text, fills: false)
-                        .equatable()
-                        .fixedSize(horizontal: false, vertical: true)
-                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-                        .frame(maxHeight: long && !open ? cut : nil, alignment: .top)
-                        .clipped()
-                }
-                if long {
-                    Button(open ? Words.showLess : Words.showMore) {
-                        withAnimation(.snappy) { open.toggle() }
+            MessageBubble(attachments: attachments, session: session, waits: false, tail: tail) {
+                TimedWords(at: item.at, beside: !long && text.isAParagraph) {
+                    if !text.isEmpty {
+                        MarkdownView(text: text, fills: false)
+                            .equatable()
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+                            .frame(maxHeight: long && !open ? cut : nil, alignment: .top)
+                            .clipped()
                     }
-                    .font(.caption)
-                    .foregroundStyle(palette.inBubble.muted)
-                    .buttonStyle(.plain)
+                } foot: {
+                    if long {
+                        Button(open ? Words.showLess : Words.showMore) {
+                            withAnimation(.snappy) { open.toggle() }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(palette.inBubble.muted)
+                        .buttonStyle(.plain)
+                    }
                 }
             }
             .messagePlaced()

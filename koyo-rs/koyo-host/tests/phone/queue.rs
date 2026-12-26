@@ -69,7 +69,7 @@ fn works(thread: &ThreadView) -> bool {
 
 /// `thread` once its agent answered `text` in a turn of its own and nothing of it works, which
 /// a message that joined another's turn never is.
-fn answered_in_turn(phone: &TestPhone, text: &str) -> ThreadView {
+pub(super) fn answered_in_turn(phone: &TestPhone, text: &str) -> ThreadView {
     let answer = format!("You said: {text}");
     phone.until("the message answered in its turn", |update| match update {
         Update::Thread { thread: view, .. }

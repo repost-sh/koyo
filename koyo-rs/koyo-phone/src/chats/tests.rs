@@ -50,6 +50,7 @@ fn snapshot(id: &str, item: &str, seq: u64) -> ThreadSnapshot {
                 images: Vec::new(),
             }),
             seq,
+            at: None,
         }],
         requests: Vec::new(),
     }

@@ -35,10 +35,10 @@ export interface Context {
 }
 
 /**
- * What a thread's state tells beyond its subscribers, the moves' holds it answers to, and where it
- * reads the pictures its answers show and keeps them.
+ * What a thread's state tells beyond its subscribers, the moves' holds it answers to, the time,
+ * and where it reads the pictures its answers show and keeps them.
  */
 export type Told = Pick<
   Context,
-  "summarized" | "limited" | "changed" | "holds" | "pictures" | "place"
+  "summarized" | "limited" | "changed" | "holds" | "pictures" | "place" | "now"
 >;

@@ -25,6 +25,29 @@ function cliChatFolders(db: Database): void {
   placeCliChats(db);
 }
 
+/**
+ * When each message and answer kept before items had a time was said, as far as its run tells: the
+ * message that started a run, and the answer that ended it.
+ */
+const SAID_AT = `
+  UPDATE items SET data = json_set(data, '$.at', runs_at.at) FROM (
+    SELECT id, json_extract(data, '$.requestedAt') AS at FROM runs
+  ) AS runs_at
+  WHERE runs_at.id = items.run_id
+    AND items.message_id IS NOT NULL
+    AND json_extract(items.data, '$.payload.delivered') = 'turn';
+
+  UPDATE items SET data = json_set(data, '$.at', ended.at) FROM (
+    SELECT items.thread_id, items.run_id, MAX(items.ordinal) AS ordinal,
+      json_extract(runs.data, '$.endedAt') AS at
+    FROM items JOIN runs ON runs.id = items.run_id
+    WHERE json_extract(items.data, '$.kind') = 'assistant_text'
+    GROUP BY items.thread_id, items.run_id
+  ) AS ended
+  WHERE ended.at IS NOT NULL AND ended.thread_id = items.thread_id
+    AND ended.run_id = items.run_id AND ended.ordinal = items.ordinal;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   sql(`
   CREATE TABLE threads (
@@ -103,4 +126,5 @@ export const MIGRATIONS: readonly Migration[] = [
   ) STRICT;
   `),
   sql(PICTURED_INDEX),
+  sql(SAID_AT),
 ];

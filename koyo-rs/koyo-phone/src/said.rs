@@ -12,7 +12,7 @@ use koyo_chat_api::timeline::{Row, RowKind};
 use koyo_chat_api::words::{
     UNKNOWN_ITEM, UNKNOWN_REQUEST, approval_line, compaction_line, failure_line, files_line,
     fold_line, live_line, plan_outcome, question_lines, stopped_line, subagent_detail,
-    work_summary,
+    unread_line, work_summary,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,7 @@ pub fn said(row: &Row, replica: &Replica) -> Words {
     let run = |at: &usize| replica.runs.get(*at);
     match &row.kind {
         RowKind::User { .. } | RowKind::Answer { .. } | RowKind::Queued { .. } => Words::default(),
+        RowKind::Unread { count } => Words::line(unread_line(*count)),
         RowKind::Work { items } => match items.as_slice() {
             [_] => Words::default(),
             several => Words::line(work_summary(several.iter().filter_map(item))),

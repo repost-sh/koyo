@@ -49,7 +49,7 @@ pub fn stand_in_of(
     StandIn::serve(listener, answer).unwrap()
 }
 
-/// Answers every call done, with nothing.
+/// Answers every call done, saying only when, as a chat read is.
 pub fn done(_: &Call) -> Reply {
-    Reply::of(serde_json::json!({}))
+    Reply::of(serde_json::json!({ "at": "2026-11-03T18:00:00.000Z" }))
 }

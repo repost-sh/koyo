@@ -101,8 +101,7 @@ export class Subagents {
 
   #started(event: Extract<SubagentEvent, { type: "subagent.started" }>): void {
     const { key, parentKey, subagent } = event;
-    const { root, now, spawn, stop } = this.#family;
-    const at = now();
+    const { root, spawn, stop } = this.#family;
     const known = this.#children.get(key);
     if (known !== undefined) {
       known.write(subagentAgain(known.row));
@@ -117,9 +116,10 @@ export class Subagents {
       return;
     }
     const threadId = newId(ThreadId);
-    const row = subagentRow(run, { ordinal: owner.place(), at }, threadId, subagent);
+    const place = owner.place();
+    const row = subagentRow(run, place, threadId, subagent);
     const ids = { threadId, itemId: row.id };
-    const thread = subagentThread(owner.thread, ids, subagent, at);
+    const thread = subagentThread(owner.thread, ids, subagent, place.at);
     const actor = spawn(thread, subagent.prompt, () => {
       stop(key);
     });

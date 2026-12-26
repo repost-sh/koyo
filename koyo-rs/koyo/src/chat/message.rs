@@ -1,6 +1,6 @@
 //! A message a person sent, as the timeline shows it (`docs/chat.md` 5.3): a bubble of markdown,
 //! drawn as an answer is, cut to a few lines until it's opened, what it attached above its words,
-//! and as the pointer passes, when it was sent, going back to it and copying it.
+//! when it was sent, and as the pointer passes, going back to it and copying it.
 
 
 use gpui_kit::assets::IconName;
@@ -14,9 +14,9 @@ use gpui_kit::{
 use koyo_agent::ids::RunId;
 use koyo_agent::model::{Delivered, Item, ItemBody, Run};
 use koyo_agent::timeline::RowId;
-use koyo_agent::words::clock;
 
-use super::rows::{Drawing, bubble, hover_meta, in_bubble, markdown};
+use super::bubble::{Speaker, in_bubble, is_a_paragraph, said, time, timed, under};
+use super::rows::{Drawing, beside, markdown};
 use super::timeline::GoBackTo;
 use crate::pane::tab_button;
 use crate::shell::icon;
@@ -28,10 +28,12 @@ const COLLAPSED_LINES: usize = 8;
 const BUBBLE_LINE: usize = 72;
 
 impl Drawing {
-    /// The message `item` said, its words drawn by `text`.
+    /// The message `item` said, its words drawn by `text`, its bubble pointing at the person with a
+    /// `tail`.
     pub(super) fn user(
         &self,
         item: &Item,
+        tail: bool,
         text: Option<&Entity<TextViewState>>,
         run: &Run,
         id: &RowId,
@@ -46,23 +48,27 @@ impl Drawing {
         let open = self.open.contains(id);
         let steered = message.delivered == Delivered::Steer;
         let group: SharedString = format!("user-{}", item.id).into();
-        let sent = if steered {
-            None
-        } else {
-            clock(&run.requested_at)
-        };
-        let said = bubble()
-            .bg(p.bubble)
+        let time = time(item.at.as_ref(), inside);
+        let words = text.filter(|_| !message.text.is_empty()).map(|text| {
+            in_bubble(markdown(TextView::new(text), self.folders()), inside)
+                .when(long && !open, |text| text.max_lines(COLLAPSED_LINES))
+        });
+        let said = said(p.bubble, tail.then_some(Speaker::Person))
             .when(!message.attachments.is_empty(), |said| {
                 said.child(self.attached(&item.id.0, &message.attachments))
-            })
-            .children(text.filter(|_| !message.text.is_empty()).map(|text| {
-                in_bubble(markdown(TextView::new(text), self.folders()), inside)
-                    .when(long && !open, |text| text.max_lines(COLLAPSED_LINES))
-            }))
-            .when(long, |said| {
-                said.child(self.show_more(id.clone(), index, open, inside))
             });
+        let said = match words {
+            Some(words) if long => said.child(words).child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap_3()
+                    .child(self.show_more(id.clone(), index, open, inside))
+                    .children(time.map(gpui_kit::Styled::ml_auto)),
+            ),
+            Some(words) if is_a_paragraph(&message.text) => said.child(timed(words, time)),
+            words => said.children(words).children(time.map(under)),
+        };
         Some(
             div()
                 .group(group.clone())
@@ -73,14 +79,21 @@ impl Drawing {
                 .when(steered, |row| {
                     row.child(div().text_xs().text_color(p.muted).child("↷ Steered"))
                 })
-                .child(said)
                 .child(
-                    hover_meta(&group, p)
-                        .children(sent)
-                        .when(self.can_go_back && !steered, |meta| {
-                            meta.child(self.go_back_button(&run.id))
-                        })
-                        .child(self.copy_button(&item.id)),
+                    div()
+                        .flex()
+                        .items_end()
+                        .justify_end()
+                        .gap_1()
+                        .w_full()
+                        .child(
+                            beside(&group)
+                                .when(self.can_go_back && !steered, |buttons| {
+                                    buttons.child(self.go_back_button(&run.id))
+                                })
+                                .child(self.copy_button(&item.id)),
+                        )
+                        .child(said),
                 ),
         )
     }

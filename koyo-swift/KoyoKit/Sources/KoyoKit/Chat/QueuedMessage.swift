@@ -57,7 +57,12 @@ struct QueuedMessage: View {
 
     /// Its bubble: what it says, or, while it's changed, the field it's changed in.
     private var bubble: some View {
-        MessageBubble(attachments: run.prompt.attachments, session: session, waits: true) {
+        MessageBubble(
+            attachments: run.prompt.attachments,
+            session: session,
+            waits: true,
+            tail: false
+        ) {
             if edit != nil {
                 TextField(
                     "",

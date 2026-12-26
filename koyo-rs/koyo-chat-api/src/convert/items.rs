@@ -180,6 +180,7 @@ impl From<Item> for pb::Item {
             ordinal: item.ordinal,
             status: item.status.number(),
             seq: item.seq,
+            at: item.at.map(|time| time.0),
             body: body(item.body),
         }
     }
@@ -196,6 +197,7 @@ impl TryFrom<pb::Item> for Item {
             ordinal: wire.ordinal,
             status: said(wire.status, "status")?,
             seq: wire.seq,
+            at: wire.at.map(Time),
             body: of_body(wire.body)?,
         })
     }

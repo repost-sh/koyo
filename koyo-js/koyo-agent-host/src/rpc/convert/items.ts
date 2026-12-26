@@ -125,6 +125,7 @@ export function wireItem(item: Item): pb.Item {
     status: ITEM_STATUS.wire(item.status),
     seq: BigInt(item.seq),
     body: wireBody(item),
+    at: orNone(item.at),
   });
 }
 
@@ -134,7 +135,7 @@ function countOrNull(count: bigint | undefined): number | null {
 }
 
 /** What every row has, whatever its kind. */
-type ItemBase = Pick<Item, "id" | "threadId" | "runId" | "ordinal" | "status" | "seq">;
+type ItemBase = Pick<Item, "id" | "threadId" | "runId" | "ordinal" | "status" | "seq" | "at">;
 
 /** A row the wire carries, of `base`, as its body says. */
 function readBody(body: pb.Item["body"], base: ItemBase): Item {
@@ -252,6 +253,7 @@ export function readItem(wire: pb.Item): Item {
     ordinal: Number(wire.ordinal),
     status: ITEM_STATUS.read(wire.status, "A row's status"),
     seq: Number(wire.seq),
+    at: orNull(wire.at),
   };
   return readBody(wire.body, base);
 }

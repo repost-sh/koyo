@@ -242,8 +242,9 @@ pub fn removed(shared: &Shared, host: DeviceId, thread: &ThreadId) {
     });
 }
 
-/// The person has seen `thread` on `host`, so what it says it has new isn't.
-pub fn seen(shared: &Shared, host: DeviceId, thread: &ThreadId) {
+/// The person has seen `thread` on `host`, so what it says it has new isn't; whether it said so.
+pub fn seen(shared: &Shared, host: DeviceId, thread: &ThreadId) -> bool {
+    let mut unread = false;
     change_threads(shared, host, |threads| {
         let unseen = |listed: &&mut Arc<ListedThread>| {
             listed.summary.id == *thread && listed.summary.unread
@@ -256,8 +257,10 @@ pub fn seen(shared: &Shared, host: DeviceId, thread: &ThreadId) {
             ..listed.summary.clone()
         };
         *listed = Arc::new(summary.into());
+        unread = true;
         true
     });
+    unread
 }
 
 

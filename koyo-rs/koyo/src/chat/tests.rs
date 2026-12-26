@@ -163,6 +163,7 @@ fn answer(id: &str, ordinal: u64, text: &str, seq: u64) -> Item {
         ordinal,
         status: ItemStatus::Running,
         seq,
+        at: None,
         body: ItemBody::AssistantText(Text {
             text: text.into(),
             images: Vec::new(),

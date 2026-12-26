@@ -389,12 +389,12 @@ private struct ChatTimeline: View {
 
     private static func estimatedHeight(of row: ChatRow) -> CGFloat {
         switch row.shows {
-        case .answer(let item):
+        case .answer(let item, _):
             if case .assistantText(let text, _) = item.body {
                 return max(64, CGFloat(text.utf8.count) * 0.42)
             }
             return 64
-        case .user(let item):
+        case .user(let item, _):
             if case .userMessage(let text, _) = item.body {
                 return max(52, CGFloat(text.utf8.count) * 0.45)
             }

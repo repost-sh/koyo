@@ -18,8 +18,9 @@ use koyo_agent::timeline::RowId;
 use super::ChatView;
 use crate::chat::composer::ChatComposer;
 use crate::chat::message::longer_than;
+use crate::chat::bubble::{bubble, in_bubble};
 use crate::chat::rows::{
-    PROMPT_ROOM, bubble, earlier_folders, in_bubble, markdown, message_of, room_over, show_more,
+    PROMPT_ROOM, earlier_folders, markdown, message_of, room_over, show_more,
 };
 use crate::chat::links::ChatFolders;
 use crate::pane::tab_button;

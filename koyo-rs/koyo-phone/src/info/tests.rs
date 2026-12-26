@@ -139,6 +139,7 @@ fn a_subagent_is_listed_with_how_it_does_and_since_when() {
             ended_at: ended.map(at),
         })),
         seq: 1,
+        at: None,
     };
     let items = vec![
         agent(("a", 1), ItemStatus::Running, None),

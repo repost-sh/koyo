@@ -85,6 +85,7 @@ describe("each service's convert", () => {
       ordinal: 3,
       status: "completed" as const,
       seq: 7,
+      at: "2026-11-03T18:00:00.000Z",
     };
     const items: Item[] = [
       {

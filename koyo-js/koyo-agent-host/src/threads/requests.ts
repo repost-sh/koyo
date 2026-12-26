@@ -58,8 +58,7 @@ export class Requests {
 
   /** Writes a request and its place in the timeline; `waiter` when the agent waits on it. */
   open(live: Run, payload: RequestPayload, waiter: Waiter | undefined): Request {
-    const place = { ordinal: this.#state.place(), at: this.#now() };
-    const { request, item } = newRequest(live, payload, waiter !== undefined, place);
+    const { request, item } = newRequest(live, payload, waiter !== undefined, this.#state.place());
     if (waiter !== undefined) {
       this.#waiters.set(request.id, waiter);
     }

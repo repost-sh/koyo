@@ -19,7 +19,7 @@ import {
   wirePrompt,
   wireThread,
 } from "./convert/thread";
-import { bytes, id, orNull } from "./convert/values";
+import { bytes, id, orNone, orNull } from "./convert/values";
 import { session } from "./served";
 
 /** The calls of `ChatService` that change a chat, its turns and what it attaches. */
@@ -79,8 +79,8 @@ export function turnCalls(served: Served): TurnCalls {
       return { told: BigInt(session(context)?.told ?? 0) };
     },
     markThreadRead({ threadId }) {
-      threads.actor(chatOf(threadId)).read();
-      return {};
+      const { before, at } = threads.actor(chatOf(threadId)).read();
+      return { before: orNone(before), at };
     },
     deleteThread({ threadId }) {
       threads.delete(chatOf(threadId));

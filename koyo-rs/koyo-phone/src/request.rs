@@ -91,8 +91,13 @@ pub enum Request {
     /// Stops following `thread` on `host` here: it changes no more on this phone, and stays as
     /// it is everywhere.
     LeaveThread { host: DeviceId, thread: ThreadId },
-    /// The person has seen `thread` on `host`, so what it has new isn't, on every device.
-    ReadThread { host: DeviceId, thread: ThreadId },
+    /// The person has seen `thread` on `host`, so what it has new isn't, on every device. When they
+    /// come `back` to it, what was said since they last had is marked in its timeline.
+    ReadThread {
+        host: DeviceId,
+        thread: ThreadId,
+        back: bool,
+    },
     /// Closes `thread` on `host` on every device, as closing its tab does: a chat no tab shows
     /// any more is stopped (D13).
     CloseThread { host: DeviceId, thread: ThreadId },
@@ -316,8 +321,8 @@ pub fn handle(
         Request::LeaveThread { host, thread } => {
             chats::leave(shared, host, thread).map(|()| Answer::Done)
         }
-        Request::ReadThread { host, thread } => {
-            chats::read(shared, host, thread).map(|()| Answer::Done)
+        Request::ReadThread { host, thread, back } => {
+            chats::read(shared, host, thread, back).map(|()| Answer::Done)
         }
         Request::CloseThread { host, thread } => {
             chats::close(shared, host, thread).map(|()| Answer::Done)

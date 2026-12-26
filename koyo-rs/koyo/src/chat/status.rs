@@ -4,14 +4,16 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, Context};
+use gpui_kit::{App, Context, Entity};
 use koyo_agent::activity::Activity;
 use koyo_agent::cli::CliChatSummary;
+use koyo_agent::client::ClientError;
 use koyo_agent::ids::ThreadId;
-use koyo_agent::methods::{ThreadParams, ThreadsRead};
+use koyo_agent::methods::{Seen, ThreadParams, ThreadsRead};
 use koyo_agent::model::ThreadSummary;
 
 use super::spinner;
+use super::thread::ChatThread;
 use super::{Chats, ChatsEvent, logged};
 use crate::model::{CliChatPane, Pane, Project, Tab};
 use crate::place::Seat;
@@ -40,20 +42,40 @@ impl Chats {
         cx.emit(ChatsEvent::Summaries);
     }
 
-    /// A person has seen thread `id`, so what it says it has new isn't.
+    /// A person sees thread `id`, or looks away from it, so what it says it has new isn't.
     pub(super) fn saw(&mut self, id: &ThreadId, cx: &mut Context<Self>) {
+        logged(self.read(id, cx), "noting a chat was seen", cx);
+    }
+
+    /// A person came back to `thread`: it's seen, and its timeline marks what was said since they last
+    /// saw it, as its host says when that was.
+    pub(super) fn came_back(&mut self, thread: &Entity<ChatThread>, cx: &mut Context<Self>) {
+        let id = thread.read(cx).id().clone();
+        let read = self.read(&id, cx);
+        let thread = thread.downgrade();
+        cx.spawn(async move |_, cx| match read.await {
+            Ok(seen) => {
+                thread.update(cx, |thread, cx| thread.came_back(seen, cx)).ok();
+            }
+            Err(error) => log::warn!("noting a person came back to a chat: {error}"),
+        })
+        .detach();
+    }
+
+    /// Tells the host thread `id` was read, and what lists it here at once.
+    fn read(
+        &mut self,
+        id: &ThreadId,
+        cx: &mut Context<Self>,
+    ) -> impl Future<Output = Result<Seen, ClientError>> + Send + 'static + use<> {
+        let read = self.ordered::<ThreadsRead>(ThreadParams {
+            thread_id: id.clone(),
+        });
         if let Some(summary) = self.summaries.get_mut(id).filter(|summary| summary.unread) {
             summary.unread = false;
-            let params = ThreadParams {
-                thread_id: id.clone(),
-            };
-            logged(
-                self.ordered::<ThreadsRead>(params),
-                "noting a chat was seen",
-                cx,
-            );
             self.summaries_changed(cx);
         }
+        read
     }
 }
 

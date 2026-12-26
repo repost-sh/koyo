@@ -14,9 +14,12 @@ package struct RowID: Decodable, Hashable, Sendable {
 
 /// What a row shows, by places in the thread's items, runs and requests.
 package enum RowKind: Hashable, Sendable {
-    case user(item: Int, run: Int)
-    /// Assistant text; `last` when it's the run's final answer.
-    case answer(item: Int, run: Int, last: Bool)
+    /// The person's message; `tail` when it's the last they said before the agent answered, whose
+    /// bubble points at who said it, and `close` when the next they said comes right under it.
+    case user(item: Int, run: Int, tail: Bool, close: Bool)
+    /// Assistant text; `last` when it's the run's final answer, and `tail` when it's the last the
+    /// agent said before the person did; `close` when the next it said comes right under it.
+    case answer(item: Int, run: Int, last: Bool, tail: Bool, close: Bool)
     case work(items: [Int])
     case subagents(items: [Int])
     /// What a live run is working on, nil before there's anything to say.
@@ -31,6 +34,8 @@ package enum RowKind: Hashable, Sendable {
     case stopped(run: Int)
     case files(run: Int)
     case queued(run: Int)
+    /// Over the first answer said since the person last read the chat.
+    case unread
 }
 
 extension RowKind: Decodable {
@@ -40,6 +45,8 @@ extension RowKind: Decodable {
         let items: [Int]?
         let request: Int?
         let last: Bool?
+        let tail: Bool?
+        let close: Bool?
         let asking: Bool?
     }
 
@@ -51,9 +58,21 @@ extension RowKind: Decodable {
             return value
         }
         switch tagged.name {
-        case "user": self = .user(item: try need(at.item), run: try need(at.run))
+        case "user":
+            self = .user(
+                item: try need(at.item),
+                run: try need(at.run),
+                tail: try need(at.tail),
+                close: try need(at.close)
+            )
         case "answer":
-            self = .answer(item: try need(at.item), run: try need(at.run), last: try need(at.last))
+            self = .answer(
+                item: try need(at.item),
+                run: try need(at.run),
+                last: try need(at.last),
+                tail: try need(at.tail),
+                close: try need(at.close)
+            )
         case "work": self = .work(items: try need(at.items))
         case "subagents": self = .subagents(items: try need(at.items))
         case "live": self = .live(item: at.item)
@@ -70,6 +89,7 @@ extension RowKind: Decodable {
         case "stopped": self = .stopped(run: try need(at.run))
         case "files": self = .files(run: try need(at.run))
         case "queued": self = .queued(run: try need(at.run))
+        case "unread": self = .unread
         default: throw tagged.unknown("row")
         }
     }

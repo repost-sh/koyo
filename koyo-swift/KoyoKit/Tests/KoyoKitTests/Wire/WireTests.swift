@@ -30,7 +30,7 @@ struct WireTests {
                 .openThread(host: host, thread: "thread-1"),
             ] + composerRequests(in: project) + [
                 .leaveThread(host: host, thread: "thread-1"),
-                .readThread(host: host, thread: "thread-1"),
+                .readThread(host: host, thread: "thread-1", back: true),
                 .closeThread(host: host, thread: "thread-1"),
                 .send(
                     host: host,
@@ -361,7 +361,7 @@ struct WireTests {
             Issue.record("a chat's update didn't read")
             return
         }
-        guard case .answer(let item, _, true) = said.rows.last?.kind,
+        guard case .answer(let item, _, true, true, false) = said.rows.last?.kind,
             case .assistantText(let text, _) = said.items[item].body
         else {
             Issue.record("the last row isn't the answer: \(said.rows)")

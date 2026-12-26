@@ -74,6 +74,7 @@ pub fn item(id: &str, ordinal: u64, body: ItemBody, seq: u64) -> Item {
         ordinal,
         status: ItemStatus::Running,
         seq,
+        at: None,
         body,
     }
 }

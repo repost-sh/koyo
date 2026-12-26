@@ -30,6 +30,7 @@ import {
   queuedRun,
   settled,
   stopBy,
+  type TimelinePlace,
   titleFrom,
 } from "./records";
 import { isLive, isSettled, summary, unheld } from "./rules";
@@ -245,11 +246,10 @@ export class ThreadState {
     return run === undefined ? undefined : { runId: run.id, delivered: "queued" };
   }
 
-  /** The timeline place of the thread's next item. */
-  place(): number {
-    const ordinal = this.#ordinal;
+  /** The timeline place of the thread's next item, now. */
+  place(): TimelinePlace {
     this.#ordinal += 1;
-    return ordinal;
+    return { ordinal: this.#ordinal - 1, at: this.#told.now() };
   }
 
   /** Registers `subscriber` and takes the snapshot it starts from, at once (4.3.4). */

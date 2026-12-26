@@ -9,7 +9,7 @@ use koyo_chat_api::ids::ThreadId;
 use koyo_chat_api::methods::OpenParams;
 use koyo_pool_api::DeviceId;
 
-use super::held::{Begun, OpenOutcome, Slot, publish_thread};
+use super::held::{Begun, Held, OpenOutcome, Slot, publish_thread};
 use crate::error::PhoneError;
 use crate::follows::{self, Followed};
 use crate::shared::Shared;
@@ -135,12 +135,18 @@ fn catch_up(shared: &Arc<Shared>, host: DeviceId) -> Result<(), PhoneError> {
             }
         };
         let mut held = shared.chats_open.held.lock();
-        let verbosity = held.verbosity;
-        let Some(Slot::Open(replica)) = held.threads.get_mut(&(host, thread)) else {
+        let Held {
+            threads,
+            verbosity,
+            back,
+            ..
+        } = &mut *held;
+        let key = (host, thread);
+        let Some(Slot::Open(replica)) = threads.get_mut(&key) else {
             continue;
         };
         replica.catch_up(snapshot);
-        publish_thread(&shared.feed, host, replica, verbosity);
+        publish_thread(&shared.feed, host, replica, *verbosity, back.get(&key));
     }
     reopened
 }

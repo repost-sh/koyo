@@ -3,10 +3,10 @@ import KoyoWire
 /// What a row of an open chat shows, read from the places in the chat its kind names: all a screen
 /// draws it from beside the row's own words and work, so it's drawn from the row alone.
 package enum RowShows: Hashable, Sendable {
-    /// The person's message.
-    case user(Item)
-    /// An answer of the agent's.
-    case answer(Item)
+    /// The person's message, its bubble pointing at them with a `tail`.
+    case user(Item, tail: Bool)
+    /// An answer of the agent's, its bubble pointing at it with a `tail`.
+    case answer(Item, tail: Bool)
     /// Work, each step as the core shows it: a row of work's, or a settled run's fold's, `folded`.
     case work([WorkStep], folded: Bool)
     /// Subagents, each with what it's doing or did.
@@ -22,14 +22,16 @@ package enum RowShows: Hashable, Sendable {
     /// A message waiting its turn: the run that waits to send it, with what it will say and
     /// send.
     case queued(Run)
-    /// A compaction, a failure and a stop, which say no more than their words.
+    /// A compaction, a failure, a stop and where what's unread starts, which say no more than their
+    /// words.
     case compaction
     case failure
     case stopped
+    case unread
 
     /// The markdown text of an assistant answer row; nil for all other row kinds.
     package var answerText: String? {
-        if case .answer(let item) = self, case .assistantText(let text, _) = item.body {
+        if case .answer(let item, _) = self, case .assistantText(let text, _) = item.body {
             return text
         }
         return nil
@@ -38,8 +40,8 @@ package enum RowShows: Hashable, Sendable {
     /// What `row` of `view` shows.
     package init(_ row: Row, in view: ThreadView) {
         switch row.kind {
-        case .user(let item, _): self = .user(view.items[item])
-        case .answer(let item, _, _): self = .answer(view.items[item])
+        case .user(let item, _, let tail, _): self = .user(view.items[item], tail: tail)
+        case .answer(let item, _, _, let tail, _): self = .answer(view.items[item], tail: tail)
         case .work, .fold:
             let steps = row.work.map { WorkStep(item: view.items[$0.item], shown: $0) }
             if case .fold = row.kind {
@@ -69,13 +71,14 @@ package enum RowShows: Hashable, Sendable {
         case .compaction: self = .compaction
         case .failure: self = .failure
         case .stopped: self = .stopped
+        case .unread: self = .unread
         }
     }
 
     /// The items it shows that text streams into, by their ids.
     package var streaming: [String] {
         switch self {
-        case .answer(let item) where item.streams: [item.id]
+        case .answer(let item, _) where item.streams: [item.id]
         case .work(let steps, _): steps.map(\.item).filter(\.streams).map(\.id)
         default: []
         }
@@ -84,7 +87,8 @@ package enum RowShows: Hashable, Sendable {
     /// What it shows once `text` grew at the end of `item`'s, an item it shows.
     package func growing(_ item: String, by text: String) -> RowShows {
         switch self {
-        case .answer(let held) where held.id == item: .answer(held.appending(text))
+        case .answer(let held, let tail) where held.id == item:
+            .answer(held.appending(text), tail: tail)
         case .work(let steps, let folded):
             .work(
                 steps.map { step in

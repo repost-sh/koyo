@@ -89,7 +89,6 @@ answered_empty!(
     ShutdownResponse,
     SetPreferencesResponse,
     ReloadMachineResponse,
-    MarkThreadReadResponse,
     DeleteThreadResponse,
     StopTurnResponse,
     RemoveQueuedResponse,

@@ -243,6 +243,14 @@ enum Given {
         try read(Outcome.self, name).result.get()
     }
 
+    /// Half past two this afternoon where the test runs, as a host writes it: when every message
+    /// shown was said, so its bubble reads the same whenever and wherever it's drawn.
+    static let halfPastTwo: String = {
+        let day = Calendar.current.startOfDay(for: .now)
+        let time = Calendar.current.date(bySettingHour: 14, minute: 30, second: 0, of: day) ?? day
+        return time.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }()
+
     /// What was captured as `name`, read as `type`.
     private static func read<T: Decodable>(
         _ type: T.Type,
@@ -261,6 +269,7 @@ enum Given {
         let file = URL(filePath: folder).appending(path: "\(name).json")
         var text = try String(contentsOf: file, encoding: .utf8)
             .replacingOccurrences(of: scratch, with: "/Users/me")
+        text.replace(/"at"\s*:\s*"[^"]*"/, with: "\"at\":\"\(halfPastTwo)\"")
         for (source, target) in substitutions {
             text = text.replacingOccurrences(of: source, with: target)
         }

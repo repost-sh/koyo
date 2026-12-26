@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { constants, Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 
+import { MessageId, newId } from "../src/protocol/ids";
 import type { Attachment, Run } from "../src/protocol/model";
 import { toolStarted } from "../src/providers/claude/tools";
 import type { ToolBody } from "../src/providers/shared/bounds";
@@ -12,13 +13,15 @@ import { MIGRATIONS } from "../src/store/migrations";
 import { Store } from "../src/store/store";
 import { newItem, userMessage } from "../src/threads/records";
 import { prompt } from "./support/actor";
-import { request, run, text, thread } from "./support/records";
+import { placed, request, run, text, thread } from "./support/records";
 import { removeScratch, scratch } from "./support/scratch";
 
 /** Where the agents whose CLIs run Koyo's chats keep their files, as each finds it. */
 const PLACES = ["CLAUDE_CONFIG_DIR", "XDG_DATA_HOME", "OPENCODE_DB", "HOME"] as const;
 /** The store as the build before kept it: CLI chats, with no folder. */
 const CLI_CHATS_WITHOUT_FOLDERS = 4;
+/** The store as the build before kept it: items, with no time. */
+const ITEMS_WITHOUT_TIMES = 7;
 
 const open: Store[] = [];
 const places = PLACES.map((name) => [name, process.env[name]] as const);
@@ -63,11 +66,11 @@ test("lists a chat's pictures in its timeline's order, those of waiting messages
     thread: chat,
     runs: [first, second, undone, waits],
     items: [
-      newItem(second, 3, gave(), "completed"),
-      userMessage(second, 2, second.prompt, "turn"),
-      newItem(first, 1, gave(image("2.png"), image("3.png")), "completed"),
-      userMessage(first, 0, first.prompt, "turn"),
-      userMessage(undone, 4, undone.prompt, "turn"),
+      newItem(second, placed(3), gave(), "completed"),
+      userMessage(second, placed(2), second.prompt, "turn"),
+      newItem(first, placed(1), gave(image("2.png"), image("3.png")), "completed"),
+      userMessage(first, placed(0), first.prompt, "turn"),
+      userMessage(undone, placed(4), undone.prompt, "turn"),
     ],
   });
   expect(chats.pictures(chat.id).map(({ file }) => file)).toStrictEqual([
@@ -111,7 +114,7 @@ describe("what was said last", () => {
     expect(chats.said(chat.id)).toBeNull();
     const turn = run(chat);
     const asked = prompt("Find the flaky test.");
-    chats.commit(chat.id, { runs: [turn], items: [userMessage(turn, 0, asked, "turn")] });
+    chats.commit(chat.id, { runs: [turn], items: [userMessage(turn, placed(0), asked, "turn")] });
     expect(chats.said(chat.id)).toStrictEqual({ ordinal: 0, text: "Find the flaky test." });
     chats.commit(chat.id, { items: [text(turn, 1)] });
     expect(chats.said(chat.id)?.ordinal).toBe(0);
@@ -215,7 +218,10 @@ describe("reading a thread", () => {
     chats.commit(chat.id, {
       thread: chat,
       runs: [first],
-      items: [userMessage(first, 1, joined, "steer"), newItem(first, 2, tool, "completed")],
+      items: [
+        userMessage(first, placed(1), joined, "steer"),
+        newItem(first, placed(2), tool, "completed"),
+      ],
     });
     expect(chats.attachments(chat.id).toSorted()).toStrictEqual(["a.png", "b.png", "c.png"]);
     expect(chats.pictures(chat.id)).toStrictEqual([b, c]);
@@ -259,6 +265,39 @@ describe("open", () => {
     newer.run(`PRAGMA user_version = ${String(MIGRATIONS.length + 1)}`);
     newer.close();
     expect(() => Store.open(path)).toThrow(/newer build/u);
+  });
+
+  test("says when what was kept before items had a time was said, as far as its run tells", () => {
+    const path = join(scratch(), "chats.sqlite");
+    const chat = thread();
+    const asked = "2026-11-03T18:00:00.000Z";
+    const ended = "2026-11-03T18:05:00.000Z";
+    const ran = { ...run(chat), requestedAt: asked, endedAt: ended };
+    const items = [
+      userMessage(ran, placed(0), ran.prompt, "turn"),
+      text(ran, 1, "Looking."),
+      userMessage(ran, placed(2), { ...ran.prompt, messageId: newId(MessageId) }, "steer"),
+      text(ran, 3, "Found it."),
+    ];
+    const old = new Database(path, { create: true, strict: true });
+    for (const step of MIGRATIONS.slice(0, ITEMS_WITHOUT_TIMES)) {
+      step(old);
+    }
+    old.query("INSERT INTO threads (id, cwd, head, updated_at, data) VALUES (?, ?, 1, ?, ?)")
+      .run(chat.id, chat.cwd, chat.updatedAt, JSON.stringify(chat));
+    old.query(`INSERT INTO runs (id, thread_id, status, message_id, seq, data)
+      VALUES (?, ?, 'completed', ?, 1, ?)`)
+      .run(ran.id, chat.id, ran.prompt.messageId, JSON.stringify(ran));
+    for (const { at: _, ...item } of items) {
+      const message = item.kind === "user_message" ? item.payload.messageId : null;
+      old.query(`INSERT INTO items (id, thread_id, run_id, ordinal, message_id, seq, data)
+        VALUES (?, ?, ?, ?, ?, 1, ?)`)
+        .run(item.id, chat.id, ran.id, item.ordinal, message, JSON.stringify(item));
+    }
+    old.run(`PRAGMA user_version = ${String(ITEMS_WITHOUT_TIMES)}`);
+    old.close();
+    const kept = store(path).since(chat.id, 0).items;
+    expect(kept.map(({ at }) => at)).toStrictEqual([asked, null, null, ended]);
   });
 
   test("says the folder each CLI chat kept before was started in, as its agent's files say", () => {

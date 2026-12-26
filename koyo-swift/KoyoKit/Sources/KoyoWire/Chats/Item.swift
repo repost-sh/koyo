@@ -76,9 +76,12 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
     package let runId: String
     package let status: ItemStatus
     package let body: ItemBody
+    /// When a message was sent or an answer begun; nil for one from before that was kept, and for
+    /// anything else, which says no time.
+    package let at: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case id, runId, status, kind, payload
+        case id, runId, status, kind, payload, at
     }
 
     private struct Text: Decodable {
@@ -96,11 +99,12 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
         let text: String
     }
 
-    private init(id: String, runId: String, status: ItemStatus, body: ItemBody) {
+    private init(id: String, runId: String, status: ItemStatus, body: ItemBody, at: Date?) {
         self.id = id
         self.runId = runId
         self.status = status
         self.body = body
+        self.at = at
     }
 
     /// The pictures it has: those its message attached, its tool gave back or its answer shows.
@@ -132,7 +136,7 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
         case .reasoning(let held): grown = .reasoning(held + text)
         default: return self
         }
-        return Item(id: id, runId: runId, status: status, body: grown)
+        return Item(id: id, runId: runId, status: status, body: grown, at: at)
     }
 
     package init(from decoder: any Decoder) throws {
@@ -162,5 +166,11 @@ package struct Item: Decodable, Hashable, Sendable, Identifiable {
             body = .notice(notice.level, notice.text)
         default: body = .unknown(kind: kind)
         }
+        at =
+            switch body {
+            case .userMessage, .assistantText:
+                try container.decodeIfPresent(HostTime.self, forKey: .at)?.date
+            default: nil
+            }
     }
 }

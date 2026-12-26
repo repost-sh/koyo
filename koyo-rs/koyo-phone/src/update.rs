@@ -12,6 +12,7 @@ use koyo_chat_api::ids::{ItemId, RunId, ThreadId};
 use koyo_chat_api::model::{Item, ItemBody, Run, Text, Thread, ThreadSummary, Tool};
 use koyo_chat_api::requests::Request;
 use koyo_chat_api::replica::Replica;
+use koyo_chat_api::seen::Seen;
 use koyo_chat_api::timeline::{self, Row, RowKind, WorkFold};
 use koyo_chat_api::verbosity::{Shows, Verbosity, chosen, stands_alone};
 use koyo_chat_api::words::{held_queue, work_line};
@@ -205,16 +206,16 @@ pub struct WorkShown {
 impl ThreadView {
     /// `replica` as it is now, laid out as the Mac lays it out at `verbosity`: a settled run's
     /// work folded behind its line when it folds turns, and an item of work alone in a row when
-    /// it shows more than its line.
-    pub fn of(replica: &Replica, verbosity: Verbosity) -> ThreadView {
+    /// it shows more than its line; and marked where what a person `back` at it hasn't read starts.
+    pub fn of(replica: &Replica, verbosity: Verbosity, back: Option<&Seen>) -> ThreadView {
         let alone = |item: &Item| stands_alone(item, verbosity);
         let (fold, folded) = if verbosity.fold_turns {
-            let opened = timeline::rows(replica, |_| WorkFold::Open, alone);
+            let opened = timeline::rows(replica, |_| WorkFold::Open, alone, None);
             (WorkFold::Closed, work_by_run(replica, &opened))
         } else {
             (WorkFold::None, HashMap::new())
         };
-        let rows: Vec<Shown> = (timeline::rows(replica, |_| fold, alone).into_iter())
+        let rows: Vec<Shown> = (timeline::rows(replica, |_| fold, alone, back).into_iter())
             .map(|row| Shown {
                 words: said(&row, replica),
                 work: work_shown(&row, replica, &folded, verbosity),
@@ -374,6 +375,7 @@ pub(crate) fn slim_item(item: &Item, keep_output: bool, keep_patch: bool) -> Ite
         ordinal: item.ordinal,
         status: item.status,
         seq: item.seq,
+        at: item.at.clone(),
         body,
     }
 }

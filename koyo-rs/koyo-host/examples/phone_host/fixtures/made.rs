@@ -84,6 +84,7 @@ pub fn requests() -> Vec<Request> {
         Request::ReadThread {
             host,
             thread: thread.clone(),
+            back: true,
         },
         Request::CloseThread {
             host,

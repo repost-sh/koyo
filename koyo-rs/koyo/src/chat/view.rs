@@ -26,6 +26,7 @@ use gpui_kit::{
     StyleRefinement, Styled as _, Subscription, Task, Window, div, px,
 };
 use koyo_agent::ids::ThreadId;
+use koyo_agent::replica::Replica;
 
 use super::{Chats, ChatsEvent};
 use super::composer::{ChatComposer, ComposerEvent};
@@ -102,6 +103,8 @@ pub struct ChatView {
     pub(super) library: Option<library::Library>,
     listed: library::Listed,
     in_sight: bool,
+    /// The chat a person has before them, the window in front.
+    seeing: Option<ThreadId>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -142,6 +145,8 @@ impl ChatView {
             cx.observe_drawing_window_activation(|view, window, cx| {
                 if window.is_window_active() {
                     details::window_active_again(view, cx);
+                } else {
+                    view.look_away(cx);
                 }
             }),
             settings::on_change(cx, Self::float),
@@ -171,6 +176,7 @@ impl ChatView {
             library: None,
             listed: library::Listed::default(),
             in_sight: true,
+            seeing: None,
             _subscriptions: subscriptions,
         };
         if let Some(thread) = opened {
@@ -347,19 +353,39 @@ impl ChatView {
         }
     }
 
-    /// What's on show has been seen, if the window's in front. Only a chat whose tab is shown is
-    /// drawn, and every change of its summary draws it again.
-    fn note_seen(&self, window: &Window, cx: &mut Context<Self>) {
+    /// What's on show is seen, if the window's in front; and as a person comes back to it, what was
+    /// said meanwhile is marked. Only a chat whose tab is shown is drawn, and every change of its
+    /// summary draws it again.
+    fn note_seen(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(shown) = self.showing().filter(|_| window.is_window_active()) else {
             return;
         };
-        if self
-            .chats
-            .read(cx)
-            .summary(&shown.id)
-            .is_some_and(|summary| summary.unread)
-        {
-            let (chats, id) = (self.chats.clone(), shown.id.clone());
+        let (id, thread) = (shown.id.clone(), shown.thread.clone());
+        let unread = (self.chats.read(cx).summary(&id)).is_some_and(|summary| summary.unread);
+        let chats = self.chats.clone();
+        if self.seeing.as_ref() == Some(&id) {
+            if unread {
+                cx.defer(move |cx| chats.update(cx, |chats, cx| chats.saw(&id, cx)));
+            }
+            return;
+        }
+        self.look_away(cx);
+        self.seeing = Some(id);
+        if unread || thread.read(cx).replica().is_none_or(Replica::has_news) {
+            cx.defer(move |cx| chats.update(cx, |chats, cx| chats.came_back(&thread, cx)));
+        }
+    }
+
+    /// The person looks at the chat they saw no more: all that was said until now they've seen.
+    fn look_away(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.seeing.take() else {
+            return;
+        };
+        let news = |shown: &Shown| {
+            shown.id == id && shown.thread.read(cx).replica().is_some_and(Replica::has_news)
+        };
+        if self.shown.iter().any(news) {
+            let chats = self.chats.clone();
             cx.defer(move |cx| chats.update(cx, |chats, cx| chats.saw(&id, cx)));
         }
     }
@@ -373,6 +399,9 @@ impl ChatView {
     /// nothing their threads do, and take in what happened meanwhile once it's back.
     pub(super) fn set_in_sight(&mut self, in_sight: bool, cx: &mut Context<Self>) {
         self.in_sight = in_sight;
+        if !in_sight {
+            self.look_away(cx);
+        }
         for shown in &self.shown {
             (shown.timeline).update(cx, |timeline, cx| timeline.set_in_sight(in_sight, cx));
         }

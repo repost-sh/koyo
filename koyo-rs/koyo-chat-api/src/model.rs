@@ -316,6 +316,9 @@ pub struct Item {
     pub ordinal: u64,
     pub status: ItemStatus,
     pub seq: u64,
+    /// When it was said or first seen: a message, when the person sent it. `None` for one from
+    /// before items had a time.
+    pub at: Option<Time>,
     #[serde(flatten)]
     pub body: ItemBody,
 }

@@ -95,6 +95,14 @@ impl Replica {
         }
     }
 
+    /// Whether the agent said something since the person last read it.
+    pub fn has_news(&self) -> bool {
+        let read = self.thread.read_at.as_ref();
+        self.items.iter().rev().any(|item| {
+            matches!(item.body, ItemBody::AssistantText(_)) && item.at.as_ref() > read
+        })
+    }
+
     /// What a reopen passes as its `sinceSeq`: the last change this holds.
     pub fn seq(&self) -> u64 {
         self.seq

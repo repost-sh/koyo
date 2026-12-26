@@ -32,7 +32,7 @@ use crate::convert::failure::refusal;
 use crate::convert::served::{created, providers, tab_set};
 use crate::methods::{
     Catalog, CatalogParams, Compacting, CreateParams, EditParams, Empty, FilesBackAnswer,
-    HistoryParams, HostStatus, OpenParams, RespondParams, Rewound, Rows, RunParams, SendParams,
+    HistoryParams, HostStatus, OpenParams, RespondParams, Rewound, Rows, RunParams, Seen, SendParams,
     Sent, SentNow, StatusParams, StopParams, TabParams, ThreadParams, ThreadSnapshot, UpdateParams,
     named,
 };
@@ -358,7 +358,7 @@ ChatService {
         get_catalog(GetCatalogRequest -> GetCatalogResponse): CatalogParams => Catalog;
         get_thread_history(GetThreadHistoryRequest -> GetThreadHistoryResponse): HistoryParams => Rows;
         update_thread(UpdateThreadRequest -> UpdateThreadResponse): UpdateParams => Thread;
-        mark_thread_read(MarkThreadReadRequest -> MarkThreadReadResponse): ThreadParams => Empty;
+        mark_thread_read(MarkThreadReadRequest -> MarkThreadReadResponse): ThreadParams => Seen;
         delete_thread(DeleteThreadRequest -> DeleteThreadResponse): ThreadParams => Empty;
         get_files_back(GetFilesBackRequest -> GetFilesBackResponse): RunParams => FilesBackAnswer;
         rewind_thread(RewindThreadRequest -> RewindThreadResponse): crate::methods::RewindParams => Rewound;

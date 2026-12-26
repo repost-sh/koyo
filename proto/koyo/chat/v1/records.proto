@@ -405,6 +405,9 @@ message Item {
     // Something the host or the provider says.
     Notice notice = 15;
   }
+  // When it was said or first seen: a message, when the person sent it. An entry from before
+  // entries had a time has none.
+  optional string at = 16;
 }
 
 // Where a timeline entry stands.

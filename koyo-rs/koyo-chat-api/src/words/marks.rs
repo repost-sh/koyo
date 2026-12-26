@@ -37,6 +37,15 @@ pub fn stopped_line(stop: Option<&Stop>) -> &'static str {
     }
 }
 
+/// What marks where what a person hasn't read starts.
+pub fn unread_line(count: usize) -> String {
+    if count == 1 {
+        "1 unread message".to_owned()
+    } else {
+        format!("{count} unread messages")
+    }
+}
+
 /// How many files a run changed: "3 files changed".
 pub fn files_line(files: &[FileChange]) -> String {
     let count = files.len();

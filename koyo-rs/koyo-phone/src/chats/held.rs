@@ -5,8 +5,9 @@ use std::collections::hash_map::Entry;
 
 use koyo_chat_api::events::Event;
 use koyo_chat_api::ids::ThreadId;
-use koyo_chat_api::methods::ThreadSnapshot;
+use koyo_chat_api::methods::{Seen, ThreadSnapshot};
 use koyo_chat_api::replica::Replica;
+use koyo_chat_api::timeline::unread;
 use koyo_chat_api::verbosity::Verbosity;
 use koyo_pool_api::DeviceId;
 
@@ -24,6 +25,8 @@ pub(super) struct Held {
     pub(super) threads: HashMap<(DeviceId, ThreadId), Slot>,
     pub(super) cached: HashMap<(DeviceId, ThreadId), CachedReplica>,
     pub(super) verbosity: Verbosity,
+    /// When the person came back to each thread open here, and since when they hadn't read it.
+    pub(super) back: HashMap<(DeviceId, ThreadId), Seen>,
     next_generation: u64,
     next_touch: u64,
 }
@@ -89,6 +92,21 @@ impl Held {
         }
     }
 
+    /// The person came back to thread `key`, as its host noted in `seen`: its timeline marks what was
+    /// said since they last read it, handed on when that marks anything, or no longer does.
+    pub(super) fn came_back(&mut self, key: (DeviceId, ThreadId), seen: Seen, feed: &Feed) {
+        let Some(slot) = self.threads.get(&key) else {
+            return;
+        };
+        if let Slot::Open(replica) = slot {
+            let marks = |back: &Seen| unread(replica, back).is_some();
+            if marks(&seen) || self.back.get(&key).is_some_and(marks) {
+                publish_thread(feed, key.0, replica, self.verbosity, Some(&seen));
+            }
+        }
+        self.back.insert(key, seen);
+    }
+
     /// Stores `replica` in the bounded LRU cache, evicting the least recently used entry if full.
     pub(super) fn cache(
         &mut self,
@@ -131,7 +149,7 @@ impl Held {
         let mut cached = self.cached.remove(&key);
         let since_seq = cached.as_mut().map(|existing| {
             if existing.verbosity != self.verbosity {
-                publish_thread(feed, key.0, &existing.replica, self.verbosity);
+                publish_thread(feed, key.0, &existing.replica, self.verbosity, self.back.get(&key));
                 existing.verbosity = self.verbosity;
             }
             existing.replica.seq()
@@ -221,8 +239,10 @@ impl Held {
         let has_pending = !pending.is_empty();
         let (mut replica, changed) = merge_outcome(cached.take(), outcome, self.verbosity);
         replay(&mut replica, pending);
-        if changed || has_pending {
-            publish_thread(feed, key.0, &replica, self.verbosity);
+        let back = self.back.get(key);
+        let marks = back.is_some_and(|back| unread(&replica, back).is_some());
+        if changed || has_pending || marks {
+            publish_thread(feed, key.0, &replica, self.verbosity, back);
         }
         *slot = Slot::Open(replica);
         false
@@ -230,6 +250,7 @@ impl Held {
 
     /// Removes `key` from open threads, preserving its replica in the LRU cache for fast re-open.
     pub(super) fn leave(&mut self, key: &(DeviceId, ThreadId)) {
+        self.back.remove(key);
         match self.threads.remove(key) {
             Some(Slot::Open(replica)) => {
                 let verbosity = self.verbosity;
@@ -268,23 +289,24 @@ impl Held {
             {
                 feed.update(Update::Thread { host, thread: view });
             } else {
-                publish_thread(feed, host, &replica, verbosity);
+                publish_thread(feed, host, &replica, verbosity, None);
             }
         }
         self.cache(key, replica, verbosity);
     }
 }
 
-/// Emits `Update::Thread` for `replica` laid out at `verbosity`.
+/// Emits `Update::Thread` for `replica` laid out at `verbosity`, for a person `back` at it.
 pub(super) fn publish_thread(
     feed: &Feed,
     host: DeviceId,
     replica: &Replica,
     verbosity: Verbosity,
+    back: Option<&Seen>,
 ) {
     feed.update(Update::Thread {
         host,
-        thread: Box::new(ThreadView::of(replica, verbosity)),
+        thread: Box::new(ThreadView::of(replica, verbosity, back)),
     });
 }
 

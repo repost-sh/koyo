@@ -327,7 +327,7 @@ pub fn resize_handle<T: Render + Clone>(id: &'static str, payload: T) -> Statefu
 /// `element` unseen until the pointer's on its `group`, a row's: a row's × and buttons.
 pub fn shown_on_hover<E: gpui_kit::InteractiveElement + Styled>(
     element: E,
-    group: &'static str,
+    group: impl Into<SharedString>,
 ) -> E {
     element
         .opacity(0.)

@@ -526,8 +526,13 @@ message MarkThreadReadRequest {
   string thread_id = 1;
 }
 
-// Noted.
-message MarkThreadReadResponse {}
+// Noted, and what's new since the person last read the chat: what was said after `before`, up to `at`.
+message MarkThreadReadResponse {
+  // When the person had last read it, on any device; none for a chat never read.
+  optional string before = 1;
+  // When it's noted they read it now.
+  string at = 2;
+}
 
 // Delete a chat.
 message DeleteThreadRequest {

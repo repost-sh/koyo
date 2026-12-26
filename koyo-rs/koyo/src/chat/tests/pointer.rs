@@ -120,7 +120,7 @@ fn a_link_to_a_page_opens_it_in_a_browser_tab_beside_the_chat(cx: &mut TestAppCo
     let answer = VisualTestContext::from_window(window, cx)
         .debug_bounds("chat-row-2")
         .expect("the answer's row is drawn");
-    let on_link = point(answer.left() + px(60.), answer.top() + px(8.));
+    let on_link = point(answer.left() + px(60.), answer.top() + px(17.));
     let mut visual = VisualTestContext::from_window(window, cx);
     let none = Modifiers::default();
     visual.simulate_mouse_move(on_link, None, none);

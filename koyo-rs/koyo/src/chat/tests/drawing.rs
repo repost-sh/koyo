@@ -196,7 +196,7 @@ fn a_new_text_size_grows_the_rows_and_measures_them_again(cx: &mut TestAppContex
             .debug_bounds(at)
             .unwrap()
     };
-    let before = bounds("chat-row-0", cx);
+    let (before, words) = (bounds("chat-row-0", cx), bounds("chat-words", cx));
     cx.update(|cx| settings::update(cx, |settings| settings.fonts.chat_size = LARGEST_CHAT_SIZE));
     draw(window, cx);
     let (grown, next) = (bounds("chat-row-0", cx), bounds("chat-row-1", cx));
@@ -204,6 +204,8 @@ fn a_new_text_size_grows_the_rows_and_measures_them_again(cx: &mut TestAppContex
         grown.size.height > before.size.height,
         "{before:?} to {grown:?}"
     );
+    let grew = bounds("chat-words", cx).size.height / words.size.height;
+    assert!(grew > 1.2, "the words themselves grow as the size does, by {grew}");
     assert!(
         next.origin.y >= grown.origin.y + grown.size.height,
         "{grown:?} over {next:?}"

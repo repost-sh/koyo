@@ -25,7 +25,7 @@ fn work_alone_waits_on_the_live_row_while_it_runs_and_leaves_the_work_beside_it_
     ];
     let working = replica(vec![run("r1", RunStatus::Running, 5)], items);
     let alone = |item: &Item| item.id.0 == "c";
-    let shown = rows(&working, |_| WorkFold::None, alone);
+    let shown = rows(&working, |_| WorkFold::None, alone, None);
     assert_eq!(shape(&working, &shown), ["work b,d", "live"]);
 
     let finished = Item {
@@ -39,7 +39,7 @@ fn work_alone_waits_on_the_live_row_while_it_runs_and_leaves_the_work_beside_it_
         done("d", 3, tool("two")),
     ];
     let settled = replica(vec![run("r1", RunStatus::Running, 5)], items);
-    let shown = rows(&settled, |_| WorkFold::None, alone);
+    let shown = rows(&settled, |_| WorkFold::None, alone, None);
     assert_eq!(
         shape(&settled, &shown),
         ["work b", "work c", "work d", "live"]

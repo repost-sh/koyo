@@ -21,6 +21,7 @@ pub use super::providers::{
     Preferences, ProviderCapabilities, ProviderState, ProviderStatus,
 };
 use super::requests::{Request, Response};
+pub use super::seen::Seen;
 use crate::client::{Answer, Client, ClientError};
 
 /// A call of the host's that a client makes as one request and one answer: the shape of what it
@@ -99,8 +100,8 @@ methods! {
     /// beside the turn. A subagent's thread is its parent's work. The answer says how many
     /// changes the session's follow of the chats was told before it.
     ThreadsTab(TabParams) -> Empty = chat.set_thread_tab(SetThreadTabRequest);
-    /// The person has seen the thread.
-    ThreadsRead(ThreadParams) -> Empty = chat.mark_thread_read(MarkThreadReadRequest);
+    /// The person has seen the thread; the answer says since when they hadn't.
+    ThreadsRead(ThreadParams) -> Seen = chat.mark_thread_read(MarkThreadReadRequest);
     ThreadsDelete(ThreadParams) -> Empty = chat.delete_thread(DeleteThreadRequest);
     /// What going back to before run `run_id` could do to the files; none when nothing.
     ThreadsFilesBack(RunParams) -> FilesBackAnswer = chat.get_files_back(GetFilesBackRequest);

@@ -58,6 +58,8 @@ package final class ChatSession {
     /// Serializes open/leave requests to the core so rapid leave-then-open transitions never run
     /// out of order on the core's concurrent request queue.
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
+    /// Whether its host was told the person came back to it, since they last looked away.
+    @ObservationIgnored private var isBack = false
     /// The rows that show each item text streams into, by the item's id.
     @ObservationIgnored private var streaming: [String: [ChatRow]] = [:]
 
@@ -248,11 +250,30 @@ package final class ChatSession {
 
     /// The person has seen it, so what it has new isn't, on every device. A host that isn't told
     /// lists it unread once it's reached again, which no one needs telling.
+    ///
+    /// The first time since they came `back` to it, its timeline marks what was said since they last
+    /// saw it, as its host says when that was; a host that wasn't told is asked again the next.
     package func read() async {
-        let asked = PhoneRequest.readThread(host: key.host, thread: key.thread)
+        let back = !isBack
+        isBack = true
+        if await !noteRead(back: back), back { isBack = false }
+    }
+
+    /// The person looks at it no more: all that was said until now they've seen.
+    package func lookAway() async {
+        guard isBack else { return }
+        isBack = false
+        await noteRead(back: false)
+    }
+
+    @discardableResult
+    private func noteRead(back: Bool) async -> Bool {
+        let asked = PhoneRequest.readThread(host: key.host, thread: key.thread, back: back)
         if case .failure(let failed)? = await phone.ask(asked) {
             Self.log.warning("noting a chat was seen: \(failed.says, privacy: .public)")
+            return false
         }
+        return true
     }
 
     /// Closes it on every device, which stops it (D13); true once the host has.

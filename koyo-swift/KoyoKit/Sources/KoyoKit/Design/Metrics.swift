@@ -106,6 +106,19 @@ enum Metrics {
         static let bubbleCorners: CGFloat = 18
         /// The room a bubble leaves on the leading side, so it never runs the full width.
         static let bubbleInset: CGFloat = 56
+        /// The room an answer's bubble leaves on the trailing side: less, for its tables and code.
+        static let answerInset: CGFloat = 24
+        /// How far out of its bubble a tail reaches, how far up the bubble's side it starts, and how
+        /// far in from that side it meets the bubble's foot.
+        static let tail: CGFloat = 6
+        static let tailUp: CGFloat = 9
+        static let tailIn: CGFloat = 8
+        /// When a message was said, how far from the end of its words, and how far under them.
+        static let time = Font.caption2
+        static let timeGap: CGFloat = 10
+        static let timeUnder: CGFloat = 3
+        /// Over and under the words that mark where what's unread starts, in their band.
+        static let unread: CGFloat = 6
         /// How big a picture a message attached shows, the one picture an answer shows, and one a
         /// tool gave back.
         static let attachedPicture: CGFloat = 112

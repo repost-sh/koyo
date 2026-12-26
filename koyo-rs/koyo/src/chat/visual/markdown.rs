@@ -1,6 +1,7 @@
 //! `--visual-check-chat-markdown`: a chat's markdown and its floating prompts, drawn as the app
 //! draws them on the fake provider, light and dark, in `.artifacts/qa/chat-markdown/`
-//! (`docs/chat.md` 5.3): markdown in the person's bubbles and the answers, a long prompt closed and
+//! (`docs/chat.md` 5.3): bubbles from a word to a table at each width of the chat, markdown in the
+//! person's bubbles and the answers, a long prompt closed and
 //! opened, the composer while each construct is typed and with the caret in one, a chat of three
 //! prompts at each place a scroll stops with what floats there (nothing until a scroll up, then
 //! as far down as it went), the next prompt pushing a floating one up, a floating prompt opened
@@ -31,6 +32,7 @@ use crate::shell::Shared;
 use crate::theme::{UseDarkTheme, UseLightTheme};
 use crate::visual::{Drawn, Result, checkout, prompt};
 
+mod bubbles;
 mod picture;
 
 const OUT: &str = ".artifacts/qa/chat-markdown";
@@ -79,6 +81,7 @@ pub(super) fn draw() -> Result<Vec<String>> {
         drawn: Drawn::open_on_checkout(OUT, &[])?,
         saved: Vec::new(),
     };
+    check.bubbles()?;
     check.history()?;
     check.long_prompt()?;
     check.composer()?;

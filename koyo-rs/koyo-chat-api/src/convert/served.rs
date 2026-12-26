@@ -84,7 +84,6 @@ done!(
     ShutdownResponse,
     SetPreferencesResponse,
     ReloadMachineResponse,
-    MarkThreadReadResponse,
     DeleteThreadResponse,
     StopTurnResponse,
     RemoveQueuedResponse,

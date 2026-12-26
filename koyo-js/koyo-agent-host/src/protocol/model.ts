@@ -270,6 +270,11 @@ const ItemBase = z.object({
   ordinal: Count,
   status: ItemStatus,
   seq: Count,
+  /**
+   * When it was said or first seen: a message, when the person sent it. A row from before rows
+   * had a time doesn't have it.
+   */
+  at: Time.nullable().default(null),
 });
 
 export const Item = z.discriminatedUnion("kind", [

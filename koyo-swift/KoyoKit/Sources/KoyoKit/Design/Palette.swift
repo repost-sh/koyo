@@ -11,13 +11,15 @@ struct Palette: Hashable {
     let canvas: Color
     /// What the home's list of spaces stands on, as the Mac's sidebar stands on its rail.
     let rail: Color
-    /// What a chat is drawn on, and its tables' odd rows.
-    private(set) var chat: Color
+    /// What a chat is drawn on.
+    let chat: Color
     /// The card code is shown on: the theme's terminal ground.
     let terminalCard: Color
     /// What the person's message in a chat stands on, the accent toned down until words read on it;
     /// what's in it is drawn in `inBubble`.
     let bubble: Color
+    /// What an answer of the agent's stands on, a quiet shade off the chat.
+    let answer: Color
     /// Words that say less in a `bubble`.
     let bubbleMuted: Color
     /// Code inline.
@@ -74,6 +76,7 @@ extension Palette {
             chat: ui.canvas.color,
             terminalCard: scheme.colors.background.color,
             bubble: ui.bubble.color,
+            answer: ui.answer.color,
             bubbleMuted: ui.bubbleMuted.color,
             wash: ui.wash.color,
             card: ui.card.color,
@@ -106,7 +109,6 @@ extension Palette {
     /// quiet than on the canvas.
     var inBubble: Palette {
         var inside = self
-        inside.chat = bubble
         inside.muted = bubbleMuted
         inside.accent = text
         inside.underlinesLinks = true
@@ -120,6 +122,7 @@ extension Palette {
         chat: Color(uiColor: .systemBackground),
         terminalCard: Color(uiColor: .secondarySystemBackground),
         bubble: Color(uiColor: .tintColor).opacity(0.3),
+        answer: Color(uiColor: .secondarySystemBackground),
         bubbleMuted: Color(uiColor: .label).opacity(0.75),
         wash: Color(uiColor: .tertiarySystemFill),
         card: Color(uiColor: .secondarySystemGroupedBackground),

@@ -27,8 +27,9 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     case updateThread(host: DeviceKey, params: ThreadChange)
     /// Stops following a chat here; it stays as it is everywhere.
     case leaveThread(host: DeviceKey, thread: String)
-    /// The person has seen a chat, so what it has new isn't, on every device.
-    case readThread(host: DeviceKey, thread: String)
+    /// The person has seen a chat, so what it has new isn't, on every device. When they come `back` to
+    /// it, what was said since they last had is marked in its timeline.
+    case readThread(host: DeviceKey, thread: String, back: Bool)
     /// Closes a chat on every device, which stops it (D13).
     case closeThread(host: DeviceKey, thread: String)
     /// Sends a message: a turn of its own, or, while one is on, waiting in the chat's queue after

@@ -4,8 +4,10 @@
 //! host is this machine's, which the app starts, replaces and stops, or another's, which it only
 //! connects to (`docs/remote.md` 6.8).
 
+mod answer;
 mod asks;
 mod attachments;
+mod bubble;
 mod catalog;
 pub(crate) mod chosen;
 mod composer;

@@ -13,6 +13,8 @@ struct MessageBubble<Content: View>: View {
     let attachments: [Attachment]
     let session: ChatSession
     let waits: Bool
+    /// Whether it points at the person, as the last they said does.
+    let tail: Bool
     @ViewBuilder let content: Content
 
     /// The pictures sent with it, two to a row.
@@ -24,7 +26,7 @@ struct MessageBubble<Content: View>: View {
     }
 
     private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: Metrics.Chat.bubbleCorners, style: .continuous)
+        RoundedRectangle(cornerRadius: Metrics.Chat.bubbleCorners, style: .circular)
     }
 
     /// The colours of what's in it: a waiting one stands on the canvas, not on the fill.
@@ -56,7 +58,7 @@ struct MessageBubble<Content: View>: View {
             if waits {
                 shape.strokeBorder(palette.muted, style: StrokeStyle(lineWidth: 1, dash: [4]))
             } else {
-                shape.fill(palette.bubble)
+                BubbleShape(points: tail ? .trailing : nil).fill(palette.bubble)
             }
         }
         .contentShape(shape)

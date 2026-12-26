@@ -41,6 +41,12 @@ export function runningRun(thread: Thread, prompt: Prompt, at: string): Run {
   return moved(moved(queued, "starting", { startedAt: at }), "running");
 }
 
+/** Where a new item goes in the timeline, and when that is. */
+export interface TimelinePlace {
+  readonly ordinal: number;
+  readonly at: string;
+}
+
 /** The row a subagent has in the timeline of the thread that started it. */
 export type SubagentRow = Extract<Item, { kind: "subagent" }>;
 
@@ -111,7 +117,7 @@ export function subagentThread(
 /** The row of subagent `subagent`, of `run`, whose thread is `threadId`. */
 export function subagentRow(
   run: Run,
-  place: { readonly ordinal: number; readonly at: string },
+  place: TimelinePlace,
   threadId: ThreadId,
   subagent: SubagentStart,
 ): SubagentRow {
@@ -125,7 +131,7 @@ export function subagentRow(
     startedAt: place.at,
     endedAt: null,
   };
-  return newItem(run, place.ordinal, { kind: "subagent", payload }, "running");
+  return newItem(run, place, { kind: "subagent", payload }, "running");
 }
 
 /** `row` started again, as a subagent can be. */
@@ -270,10 +276,10 @@ function closed(item: Item, outcome: Outcome): Item["status"] {
   }
 }
 
-/** An item of `run` at `ordinal`, from what a provider or the actor says it is. */
+/** An item of `run` at `place`, from what a provider or the actor says it is. */
 export function newItem<Said extends ItemBody>(
   run: Run,
-  ordinal: number,
+  { ordinal, at }: TimelinePlace,
   body: Said,
   status: Item["status"],
 ): Omit<SubagentRow, keyof ItemBody> & Said {
@@ -284,25 +290,30 @@ export function newItem<Said extends ItemBody>(
     ordinal,
     status,
     seq: 0,
+    at,
     ...body,
   };
 }
 
-/** An item of `run` at `ordinal` that's whole as it's written: a message, a notice. */
-function closedItem(run: Run, ordinal: number, body: ItemBody): Item {
-  return newItem(run, ordinal, body, "completed");
+/** An item of `run` at `place` that's whole as it's written: a message, a notice. */
+function closedItem(run: Run, place: TimelinePlace, body: ItemBody): Item {
+  return newItem(run, place, body, "completed");
 }
 
-/** The item of the message that started or steered `run`. */
+/**
+ * The item of the message that started or steered `run`. One that started it was sent as the run
+ * was asked for, however long it waited its turn.
+ */
 export function userMessage(
   run: Run,
-  ordinal: number,
+  { ordinal, at }: TimelinePlace,
   prompt: Prompt,
   delivered: "turn" | "steer",
 ): Item {
   const { messageId, text, attachments } = prompt;
   const payload = { messageId, text, attachments, delivered };
-  return closedItem(run, ordinal, { kind: "user_message", payload });
+  const place = { ordinal, at: delivered === "turn" ? run.requestedAt : at };
+  return closedItem(run, place, { kind: "user_message", payload });
 }
 
 /**
@@ -327,19 +338,19 @@ export function turnInput(
 }
 
 /** A note in the timeline from the provider, such as a retry or a warning. */
-export function notice(run: Run, ordinal: number, level: NoticeLevel, text: string): Item {
-  return closedItem(run, ordinal, { kind: "notice", payload: { level, text } });
+export function notice(run: Run, place: TimelinePlace, level: NoticeLevel, text: string): Item {
+  return closedItem(run, place, { kind: "notice", payload: { level, text } });
 }
 
 /**
- * A request of `run`'s, pending since `at`, and its place in the timeline at `ordinal`. A
- * question is live while the agent waits on it (`waited`); else the next message answers it.
+ * A request of `run`'s, pending since `place` says, and its item there. A question is live while
+ * the agent waits on it (`waited`); else the next message answers it.
  */
 export function newRequest(
   run: Run,
   payload: RequestPayload,
   waited: boolean,
-  { ordinal, at }: { readonly ordinal: number; readonly at: string },
+  place: TimelinePlace,
 ): { readonly request: Request; readonly item: Item } {
   const request: Request = {
     id: newId(RequestId),
@@ -348,11 +359,11 @@ export function newRequest(
     status: "pending",
     payload: payload.kind === "question" ? { ...payload, live: waited } : payload,
     answer: null,
-    createdAt: at,
+    createdAt: place.at,
     resolvedAt: null,
     seq: 0,
   };
-  const item = closedItem(run, ordinal, { kind: "request", payload: { requestId: request.id } });
+  const item = closedItem(run, place, { kind: "request", payload: { requestId: request.id } });
   return { request, item };
 }
 

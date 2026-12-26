@@ -7,7 +7,8 @@ import SwiftUI
 /// (`koyo_agent_wire::words`): the person's messages in bubbles on the trailing side, those that
 /// wait their turn in the chat's queue dashed and quiet, the last of its rows until they're said,
 /// each opening on a long touch what can be done with it meanwhile (`QueuedMessage`), the agent's
-/// answers typeset from their markdown and revealed word by word as they stream in, its work as quiet lines marked by their kind, each
+/// answers in quiet bubbles on the leading side, typeset from their markdown and revealed word by
+/// word as they stream in, its work as quiet lines marked by their kind, each
 /// showing as much of what it gave back as the verbosity chose and opening on a touch, what a
 /// live run works on under a glow, the files a run changed and what an agent asks on cards of
 /// their own, and the rest as quiet lines; with the room the Mac leaves under it. It reads its
@@ -25,15 +26,22 @@ struct RowView: View {
     @ViewBuilder
     private func shown(_ shows: RowShows, words: RowWords) -> some View {
         switch shows {
-        case .user(let item):
-            UserMessage(item: item, session: session)
-        case .answer(let item):
+        case .user(let item, let tail):
+            UserMessage(item: item, tail: tail, session: session)
+        case .answer(let item, let tail):
             if case .assistantText(let text, let images) = item.body {
-                VStack(alignment: .leading, spacing: 10) {
+                TimedWords(at: item.at, beside: images.isEmpty && text.isAParagraph) {
                     AnswerView(text: text, streams: item.status == .running)
                         .shows(images)
-                    AnswerPictures(pictures: images, session: session)
+                    if !images.isEmpty {
+                        AnswerPictures(pictures: images, session: session)
+                    }
+                } foot: {
                 }
+                .padding(Metrics.Chat.bubble)
+                .background(palette.answer, in: BubbleShape(points: tail ? .leading : nil))
+                .padding(.trailing, Metrics.Chat.answerInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         case .work(let steps, let folded):
             WorkGroup(line: words.line, steps: steps, folded: folded, session: session)
@@ -68,6 +76,15 @@ struct RowView: View {
             FilesCard(line: words.line, files: files)
         case .queued(let run):
             QueuedMessage(run: run, session: session)
+        case .unread:
+            Text(words.line ?? "")
+                .font(.footnote.weight(.semibold))
+                .padding(.vertical, Metrics.Chat.unread)
+                .frame(maxWidth: .infinity)
+                .background(palette.wash)
+                .padding(.horizontal, -Metrics.Chat.timelineHorizontal)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("unread")
         }
     }
 
@@ -78,14 +95,14 @@ struct RowView: View {
             .foregroundStyle(palette.muted)
     }
 
-    /// The room under a row of `kind` before the next, matching the Mac's spacing (`gap_after`)
-    /// except every piece of an answer keeps room below it because the phone renders no hover-meta
-    /// bar under answers: a little after work, more after a message or an answer, and most after
-    /// the rest.
+    /// The room under a row of `kind` before the next, the Mac's (`gap_after`): little between what one
+    /// side says in a row, more after work, more yet as the other side speaks, and most after the
+    /// rest.
     static func gap(after kind: RowKind) -> CGFloat {
         switch kind {
+        case .user(_, _, _, close: true), .answer(_, _, _, _, close: true): 5
         case .work, .fold, .live, .subagents: 10
-        case .user, .answer, .queued: 14
+        case .user, .answer, .queued, .unread: 14
         default: 18
         }
     }

@@ -13,7 +13,7 @@ struct AnswerView: View {
     @Environment(\.liveAnimations) private var live
 
     var body: some View {
-        MarkdownView(text: text, reveal: reveal.revealing ? reveal : nil)
+        MarkdownView(text: text, fills: false, reveal: reveal.revealing ? reveal : nil)
             .equatable()
             .onAppear { reveal.take(streams: streams && live) }
             .onChange(of: streams) { _, now in
