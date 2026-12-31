@@ -22,6 +22,7 @@ describe("the machine's settings", () => {
         gcpProject: null,
         gcpLocation: null,
       },
+      antigravitySandbox: false,
       cli: {
         claude: {
           arguments: ["--append-system-prompt", "Answer in Portuguese."],

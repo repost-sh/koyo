@@ -34,6 +34,7 @@ pub mod session;
 #[cfg(feature = "stand-in")]
 pub mod stand_in;
 mod summary;
+pub mod swarm;
 pub mod timeline;
 pub mod verbosity;
 pub mod words;

@@ -2,6 +2,7 @@ import type { UUID } from "node:crypto";
 
 import type { Machine } from "../daemon/machine";
 import type { KoyoServer, Place } from "../place/place";
+import type { ChecklistEntry } from "../progress/entries";
 import type { Brief } from "../protocol/brief";
 import type { CliConfig } from "../protocol/cli";
 import { HostError } from "../protocol/errors";
@@ -14,19 +15,10 @@ import type {
   ProviderStatus,
 } from "../protocol/methods";
 import type {
-  Effort,
-  Failure,
-  FailureKind,
-  Item,
-  Mode,
-  NoticeLevel,
-  Plan,
-  ProviderId,
-  RequestPayload,
-  Response,
-  SubagentUsage,
-  Usage,
+  Effort, Failure, FailureKind, Item, Mode, NoticeLevel, Plan, ProviderId, RequestPayload,
+  Response, SubagentUsage, Usage,
 } from "../protocol/model";
+import type { Artifact, Swarm } from "../protocol/swarm";
 import type { ProviderCli } from "./cli";
 import type { Picture } from "./shared/prompts";
 
@@ -41,6 +33,8 @@ export const ALL_CAPABILITIES: Capabilities = {
   rewind: true,
   restoreFiles: true,
   subagents: true,
+  fork: false,
+  multimodal: false,
 };
 
 export const NO_CAPABILITIES: Capabilities = {
@@ -52,6 +46,8 @@ export const NO_CAPABILITIES: Capabilities = {
   rewind: false,
   restoreFiles: false,
   subagents: false,
+  fork: false,
+  multimodal: false,
 };
 
 /**
@@ -114,6 +110,10 @@ export interface SessionSpec {
   readonly instructions: boolean;
   /** What the chat was created to do, which the session is told whatever Koyo's settings say. */
   readonly brief: Brief | null;
+  /** Additional workspace directories granted to the session (`--add-dir`). */
+  readonly additionalDirectories?: readonly string[];
+  /** Custom agent profile name (`--agent`). */
+  readonly agent?: string | null;
 }
 
 /** A change to a live session's settings. */
@@ -175,6 +175,7 @@ export function configOf(preferences: Preferences, machine: Machine, koyo: strin
 /** Nothing chosen and nothing said of the machine: what a provider has until it's told. */
 export const DEFAULT_CONFIG: Config = {
   antigravityProfile: null,
+  antigravitySandbox: false,
   defaultMode: null,
   koyoTools: null,
   progress: false,
@@ -294,6 +295,10 @@ export type DriverEvent =
   | { readonly type: "usage"; readonly usage: Usage }
   /** What a response said of the account's subscription limits, whatever turn runs. */
   | { readonly type: "limits"; readonly limits: AccountLimits }
+  /** Updated snapshot of a swarm coordinated from this chat. */
+  | { readonly type: "swarm"; readonly swarm: Swarm }
+  /** Updated list of structured Markdown artifacts written by this chat. */
+  | { readonly type: "artifacts"; readonly artifacts: readonly Artifact[] }
   /** Something the agent stopped at for the person without waiting, as a plan: the next
    * message answers it (C14). What the agent waits on comes through `SessionSink.ask`. */
   | { readonly type: "request"; readonly request: RequestPayload }
@@ -315,11 +320,10 @@ export interface PlanAnswer {
   readonly text: string;
 }
 
-/** The chat's plan, which the agent keeps with the progress tool (docs/chat.md 5.5). */
+/** The chat's plan, kept with Koyo's progress tool or an agent's checklist (docs/chat.md 5.5). */
 export interface PlanSink {
-  /** Applies a call of the tool, its input as the agent made it, in a step of its own. */
   readonly update: (input: unknown) => Promise<PlanAnswer>;
-  /** The plan as it is now. */
+  readonly sync: (entries: readonly ChecklistEntry[]) => void;
   readonly current: () => Plan | null;
 }
 
@@ -410,6 +414,7 @@ export interface ChatView {
    * as the provider follows them; `null` when it adds none.
    */
   readonly instructions: () => string | null;
+  readonly fork?: ((sessionId: string, cwd: string) => Promise<string>) | undefined;
 }
 
 /**
@@ -455,10 +460,7 @@ export function noProvider(id: ProviderId | null): HostError {
   return new HostError("provider_unavailable", `Koyo has no provider${named}.`);
 }
 
-/**
- * The error returned when a chat in Koyo's chat view is asked of provider `id`, whose chats run
- * in its own CLI only.
- */
+/** Error returned when a chat in Koyo's chat view is asked of a CLI-only provider. */
 export function noChatView(id: ProviderId): HostError {
   return new HostError(
     "provider_unavailable",
@@ -466,10 +468,7 @@ export function noChatView(id: ProviderId): HostError {
   );
 }
 
-/**
- * The error returned when a chat with a brief is asked of provider `id`, whose sessions can't
- * tell its agent the brief.
- */
+/** Error returned when a chat with a brief is asked of a provider that doesn't support briefs. */
 export function noBrief(id: ProviderId): HostError {
   return new HostError(
     "provider_unavailable",

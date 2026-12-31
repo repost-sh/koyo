@@ -182,9 +182,11 @@ pub fn init(
     host::init(cx, may);
     queued::bind_keys(cx);
     subagent_bar::bind_keys(cx);
+    view::artifact::bind_keys(cx);
     view::details::bind_keys(cx);
     view::library::bind_keys(cx);
     view::picture::bind_keys(cx);
+    view::swarm::bind_keys(cx);
 }
 
 impl Chats {

@@ -62,6 +62,8 @@ pub enum Request {
     },
     /// A new thread on `host`, working in `cwd`.
     CreateThread { host: DeviceId, cwd: String },
+    /// Forks `thread` on `host` into a new branched conversation.
+    ForkThread { host: DeviceId, thread: ThreadId },
     /// Follows `thread` on `host`: answered done once it's open, the thread coming as
     /// `Update::Thread` as it is now, then again each time it changes, and the text streaming
     /// into an item of it as `Update::ThreadAppended`.
@@ -297,8 +299,51 @@ pub fn handle(
             home::pick(shared, host);
             Ok(Answer::Done)
         }
+        pictures @ (Request::ThreadPictures { .. }
+        | Request::ReadFile { .. }
+        | Request::ReadThumbnails { .. }) => handle_pictures(shared, pictures),
+        Request::OpenTerminal { host, worktree } => terminals::open(shared, host, worktree)
+            .map(|terminal| Answer::Terminal(Box::new(terminal))),
+        Request::Terminal {
+            host,
+            terminal,
+            act,
+        } => terminals::act(shared, host, &terminal, act),
+        Request::Pane { host, act } => panes::act(shared, host, act),
+        Request::Checkout { host, worktree } => {
+            checkouts::follow(shared, host, worktree).map(|()| Answer::Done)
+        }
+        Request::LeaveCheckout { host, worktree } => {
+            checkouts::leave(shared, host, worktree);
+            Ok(Answer::Done)
+        }
+        Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
+        Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
+        Request::Themes {} => Ok(Answer::Themes(themes::choices())),
+        Request::Acknowledgements {} => Ok(Answer::Acknowledgements(themes::acknowledgements())),
+        Request::PickTheme { host, theme } => {
+            themes::pick(shared, host, &theme).map(|()| Answer::Done)
+        }
+        Request::Accounts { host } => macs::accounts(shared, host).map(|()| Answer::Done),
+        Request::PickAccount { host, pick } => {
+            macs::pick_account(shared, host, pick).map(|()| Answer::Done)
+        }
+        Request::Appearance { dark } => {
+            shared.terminals_open.take_appearance(dark);
+            Ok(Answer::Done)
+        }
+        other => handle_chat(shared, other),
+    }
+}
+
+/// Handles chat thread lifecycle, turns, queue, and prompt response requests.
+fn handle_chat(shared: &Arc<Shared>, request: Request) -> Result<Answer, PhoneError> {
+    match request {
         Request::CreateThread { host, cwd } => {
             chats::create(shared, host, cwd).map(|thread| Answer::Thread(Box::new(thread)))
+        }
+        Request::ForkThread { host, thread } => {
+            chats::fork(shared, host, thread).map(|thread| Answer::Thread(Box::new(thread)))
         }
         Request::OpenThread { host, thread } => {
             chats::opening::open(shared, host, thread).map(|()| Answer::Done)
@@ -333,9 +378,6 @@ pub fn handle(
             text,
             files,
         } => chats::send(shared, host, thread, text, &files).map(|()| Answer::Done),
-        pictures @ (Request::ThreadPictures { .. }
-        | Request::ReadFile { .. }
-        | Request::ReadThumbnails { .. }) => handle_pictures(shared, pictures),
         Request::Stop { host, thread } => chats::stop(shared, host, thread).map(|()| Answer::Done),
         Request::Queue { host, thread, act } => {
             chats::queue::act(shared, host, thread, act).map(|()| Answer::Done)
@@ -348,36 +390,6 @@ pub fn handle(
             let services = shared.services(host)?;
             let answered = services.chats.request::<RequestsRespond>(&respond);
             shared.answer(host, answered).map(|_| Answer::Done)
-        }
-        Request::OpenTerminal { host, worktree } => terminals::open(shared, host, worktree)
-            .map(|terminal| Answer::Terminal(Box::new(terminal))),
-        Request::Terminal {
-            host,
-            terminal,
-            act,
-        } => terminals::act(shared, host, &terminal, act),
-        Request::Pane { host, act } => panes::act(shared, host, act),
-        Request::Checkout { host, worktree } => {
-            checkouts::follow(shared, host, worktree).map(|()| Answer::Done)
-        }
-        Request::LeaveCheckout { host, worktree } => {
-            checkouts::leave(shared, host, worktree);
-            Ok(Answer::Done)
-        }
-        Request::Settings { host } => macs::settings(shared, host).map(|()| Answer::Done),
-        Request::Look { host } => macs::look(shared, host).map(|()| Answer::Done),
-        Request::Themes {} => Ok(Answer::Themes(themes::choices())),
-        Request::Acknowledgements {} => Ok(Answer::Acknowledgements(themes::acknowledgements())),
-        Request::PickTheme { host, theme } => {
-            themes::pick(shared, host, &theme).map(|()| Answer::Done)
-        }
-        Request::Accounts { host } => macs::accounts(shared, host).map(|()| Answer::Done),
-        Request::PickAccount { host, pick } => {
-            macs::pick_account(shared, host, pick).map(|()| Answer::Done)
-        }
-        Request::Appearance { dark } => {
-            shared.terminals_open.take_appearance(dark);
-            Ok(Answer::Done)
         }
         worktree => handle_worktree(shared, worktree),
     }

@@ -1,5 +1,6 @@
 import { errorMessage, log } from "../log";
 import type { Place } from "../place/place";
+import type { ChecklistEntry } from "../progress/entries";
 import type { Plan, RequestPayload, Thread } from "../protocol/model";
 import type {
   ChatView,
@@ -42,6 +43,8 @@ export function specFor(
     progress: config.progress,
     instructions: config.instructions,
     brief: thread.brief,
+    additionalDirectories: thread.additionalDirectories,
+    agent: thread.agent,
   };
 }
 
@@ -59,6 +62,7 @@ export interface Reports {
    * plan as it is. */
   readonly plan: {
     readonly update: (input: unknown) => PlanAnswer;
+    readonly sync: (entries: readonly ChecklistEntry[]) => void;
     readonly current: () => Plan | null;
   };
   /** The session went, by whichever road: what lived in it beside its turn went with it. */
@@ -131,6 +135,13 @@ export class SessionSlot {
             resolve(current() ? this.#planned(input) : DROPPED);
           });
         }),
+        sync: (entries) => {
+          this.#later(() => {
+            if (current()) {
+              this.#reports.plan.sync(entries);
+            }
+          });
+        },
         current: () => this.#reports.plan.current(),
       },
     };

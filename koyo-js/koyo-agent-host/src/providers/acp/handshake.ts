@@ -12,7 +12,7 @@ import {
   findModelOption,
   withOptionValue,
 } from "./mapping";
-import { type AcpRpc, type AcpTransport, RpcError, spawnTransport } from "./rpc";
+import { AcpRpc, type AcpTransport, RpcError, spawnTransport } from "./rpc";
 import {
   type AcpMcpServer,
   type ConfigOption,
@@ -66,6 +66,7 @@ export async function initializeAcp(
     clientCapabilities: {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
+      elicitation: { form: {} },
     },
     clientInfo: { name: "koyo", title: "Koyo", version: String(HOST_VERSION) },
   }, InitializeResult, timeoutMs);
@@ -88,20 +89,40 @@ export async function authenticateAcp(
   await rpc.request("authenticate", { methodId: authMethodId }, EmptyResult, timeoutMs);
 }
 
-/** Calls ACP `session/new` with optional vendor `_meta`. */
+/** Calls ACP `session/new` with optional `additionalDirectories` and vendor `_meta`. */
 export async function createAcpSession(
   rpc: AcpRpc,
   options: {
     readonly cwd: string;
     readonly mcpServers: readonly AcpMcpServer[];
+    readonly additionalDirectories?: readonly string[] | undefined;
     readonly meta?: Meta | undefined;
     readonly timeoutMs?: number | undefined;
   },
 ): Promise<SessionNewResult> {
+  const dirs = options.additionalDirectories ?? [];
   return await rpc.request("session/new", {
     cwd: options.cwd,
     mcpServers: options.mcpServers,
+    ...(dirs.length === 0 ? {} : { additionalDirectories: dirs }),
     ...(options.meta === undefined ? {} : { _meta: options.meta }),
+  }, SessionNewResult, options.timeoutMs ?? HANDSHAKE_MS);
+}
+
+/** Calls ACP `session/fork` to branch an existing conversation into a new session id. */
+export async function forkAcpSession(
+  rpc: AcpRpc,
+  options: {
+    readonly sessionId: string;
+    readonly cwd: string;
+    readonly mcpServers?: readonly AcpMcpServer[] | undefined;
+    readonly timeoutMs?: number | undefined;
+  },
+): Promise<SessionNewResult> {
+  return await rpc.request("session/fork", {
+    sessionId: options.sessionId,
+    cwd: options.cwd,
+    mcpServers: options.mcpServers ?? [],
   }, SessionNewResult, options.timeoutMs ?? HANDSHAKE_MS);
 }
 
@@ -165,20 +186,22 @@ export async function setAcpConfigOption(
   return res.configOptions ?? withOptionValue(options, target.option.id, target.value);
 }
 
-/** Applies model, effort and native `auto` mode changes onto an open ACP session. */
+/** Applies model, effort, plan and native mode changes onto an open ACP session. */
 export async function applyAcpChange(
   rpc: AcpRpc,
   state: {
     readonly sessionId: string;
     readonly configOptions: readonly ConfigOption[];
     readonly availableModes: readonly string[];
-    readonly nativeAutoActive: boolean;
+    readonly currentModeId: string | null;
+    readonly permission: Mode | null;
+    readonly plan: boolean;
   },
   change: SessionChange,
 ): Promise<{
   readonly configOptions: ConfigOption[];
   readonly optionsChanged: boolean;
-  readonly nativeAutoActive: boolean;
+  readonly currentModeId: string | null;
 }> {
   let options = [...state.configOptions];
   let optionsChanged = false;
@@ -203,37 +226,49 @@ export async function applyAcpChange(
       optionsChanged = true;
     }
   }
-  let nativeAutoActive = state.nativeAutoActive;
-  if (change.permission !== undefined) {
-    nativeAutoActive = await syncNativeMode(
+  let currentModeId = state.currentModeId;
+  if (change.permission !== undefined || change.plan !== undefined) {
+    currentModeId = await syncNativeMode(
       rpc,
       state.sessionId,
-      { availableModes: state.availableModes, current: nativeAutoActive },
-      change.permission,
+      { availableModes: state.availableModes, currentModeId },
+      { permission: change.permission ?? state.permission, plan: change.plan ?? state.plan },
     );
   }
-  return { configOptions: options, optionsChanged, nativeAutoActive };
+  return { configOptions: options, optionsChanged, currentModeId };
+}
+
+function targetNativeMode(
+  availableModes: readonly string[],
+  desired: { readonly permission: Mode | null; readonly plan: boolean },
+): string | null {
+  if (desired.plan && availableModes.includes("plan")) {
+    return "plan";
+  }
+  if (desired.permission === "auto" && availableModes.includes("auto")) {
+    return "auto";
+  }
+  if (desired.permission === "accept_edits" && availableModes.includes("accept-edits")) {
+    return "accept-edits";
+  }
+  return availableModes.includes("default") ? "default" : null;
 }
 
 async function syncNativeMode(
   rpc: AcpRpc,
   sessionId: string,
-  state: { readonly availableModes: readonly string[]; readonly current: boolean },
-  mode: Mode | null,
-): Promise<boolean> {
-  if (!state.availableModes.includes("auto")) {
-    return state.current;
-  }
-  const wantAuto = mode === "auto";
-  if (wantAuto === state.current) {
-    return state.current;
-  }
-  const modeId = wantAuto ? "auto" : "default";
-  if (!state.availableModes.includes(modeId)) {
-    return state.current;
+  state: {
+    readonly availableModes: readonly string[];
+    readonly currentModeId: string | null;
+  },
+  desired: { readonly permission: Mode | null; readonly plan: boolean },
+): Promise<string | null> {
+  const modeId = targetNativeMode(state.availableModes, desired);
+  if (modeId === null || modeId === state.currentModeId) {
+    return state.currentModeId;
   }
   await rpc.request("session/set_mode", { sessionId, modeId }, EmptyResult, HANDSHAKE_MS);
-  return wantAuto;
+  return modeId;
 }
 
 /** Resumes `options.sessionId` when requested, falling back to `session/new` on failure. */
@@ -245,6 +280,7 @@ export async function openOrResumeAcpSession(
     readonly resume: boolean;
     readonly cwd: string;
     readonly mcpServers: readonly AcpMcpServer[];
+    readonly additionalDirectories?: readonly string[] | undefined;
     readonly providerName: string;
     readonly meta?: Meta | undefined;
     readonly setReplaying: (value: boolean) => void;
@@ -264,9 +300,12 @@ export async function openOrResumeAcpSession(
     }
     options.onFreshFallback();
   }
+  const supportsExtra = init.agentCapabilities?.sessionCapabilities?.additionalDirectories
+    !== undefined;
   const created = await createAcpSession(rpc, {
     cwd: options.cwd,
     mcpServers: options.mcpServers,
+    additionalDirectories: supportsExtra ? options.additionalDirectories : undefined,
     meta: options.meta,
   });
   return { sessionId: created.sessionId, state: created };
@@ -283,5 +322,40 @@ export async function closeAcpSession(
     await rpc.request("session/close", { sessionId }, EmptyResult, timeoutMs);
   } catch {
     log.debug(`${label} session/close failed during shutdown`);
+  }
+}
+
+/**
+ * Spawns a short-lived ACP transport to fork `sessionId` in `cwd` via `session/fork`, closing the
+ * forked session cleanly and returning its new conversation id.
+ */
+export async function runAcpFork(
+  launch: AcpLaunch,
+  options: {
+    readonly sessionId: string;
+    readonly cwd: string;
+    readonly place: Place;
+    readonly label: string;
+  },
+): Promise<string> {
+  const transport = openTransport(launch, options.place, options.cwd, options.label);
+  const rpc = new AcpRpc(transport, {
+    onNotification: () => {},
+    onRequest: async () => await Promise.reject(new Error("Unexpected request in session/fork")),
+    onExit: () => {},
+  });
+  try {
+    const init = await initializeAcp(rpc);
+    await authenticateAcp(rpc, launch.authMethodId, init);
+    if (init.agentCapabilities?.sessionCapabilities?.fork === undefined) {
+      throw new Error(`${options.label} doesn't advertise session/fork.`);
+    }
+    const forked = await forkAcpSession(rpc, { sessionId: options.sessionId, cwd: options.cwd });
+    if (init.agentCapabilities.sessionCapabilities.close !== undefined) {
+      await closeAcpSession(rpc, forked.sessionId, options.label);
+    }
+    return forked.sessionId;
+  } finally {
+    await rpc.close();
   }
 }

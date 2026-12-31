@@ -17,6 +17,7 @@ import { ProviderId } from "../protocol/model";
  */
 export const Machine = z.object({
   antigravityProfile: AntigravityProfileConfig.nullable().default(null),
+  antigravitySandbox: z.boolean().default(false),
   cli: z.record(ProviderId, CliMachine).default({}),
 });
 export type Machine = z.infer<typeof Machine>;

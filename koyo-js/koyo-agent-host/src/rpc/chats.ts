@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import type { HandlerContext, ServiceImpl } from "@connectrpc/connect";
+import type { ServiceImpl } from "@connectrpc/connect";
 
 import * as pb from "../gen/koyo/chat/v1/chat_pb";
 import { chatViewStatus, reportHere } from "../host";
@@ -8,7 +8,7 @@ import type { AnyChat } from "../protocol/chats";
 import { HostError } from "../protocol/errors";
 import type { ThreadEvent, ThreadsEvent } from "../protocol/events";
 import { CliChatId, RunId } from "../protocol/ids";
-import { chatOf, type Served, streaming } from "./calls";
+import { chatOf, type Served, streaming, told } from "./calls";
 import { BRIEF, clientKind, EFFORT, MODE } from "./convert/enums";
 import {
   readPreferences,
@@ -37,11 +37,6 @@ function actingFor(chat: pb.GetActingWindowRequest["chat"]): AnyChat {
       throw new HostError("bad_request", "The call names no chat.");
     }
   }
-}
-
-/** How many changes the session of the call `context` was sent by its follows of the chats. */
-function told(context: HandlerContext): bigint {
-  return BigInt(session(context)?.told ?? 0);
 }
 
 /** `koyo.chat.v1.ChatService`, as the host serves it. */
@@ -129,6 +124,8 @@ export function chatService(served: Served): ServiceImpl<typeof pb.ChatService> 
         permission: MODE.readOrNone(request.permission, "A mode"),
         plan: request.plan,
         brief: BRIEF.readOrNone(request.brief, "A brief"),
+        additionalDirectories: request.additionalDirectories,
+        agent: orNull(request.agent),
       });
       return { thread: wireThread(thread), told: told(context) };
     },

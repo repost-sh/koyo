@@ -360,6 +360,7 @@ ChatService {
         update_thread(UpdateThreadRequest -> UpdateThreadResponse): UpdateParams => Thread;
         mark_thread_read(MarkThreadReadRequest -> MarkThreadReadResponse): ThreadParams => Seen;
         delete_thread(DeleteThreadRequest -> DeleteThreadResponse): ThreadParams => Empty;
+        fork_thread(ForkThreadRequest -> ForkThreadResponse): ThreadParams => Thread;
         get_files_back(GetFilesBackRequest -> GetFilesBackResponse): RunParams => FilesBackAnswer;
         rewind_thread(RewindThreadRequest -> RewindThreadResponse): crate::methods::RewindParams => Rewound;
         send_turn(SendTurnRequest -> SendTurnResponse): SendParams => Sent;

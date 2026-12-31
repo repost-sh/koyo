@@ -27,6 +27,7 @@ import {
 import { type Env, loginEnvironment, output } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
 import { type ByWhose, whose } from "../shared/whose";
+import { runAcpFork } from "./handshake";
 import { catalogFromAcp } from "./mapping";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
 import type { AcpTransport } from "./rpc";
@@ -104,6 +105,7 @@ export interface AcpProviderSpec {
   readonly id: ProviderId;
   readonly name: string;
   readonly capabilities: Capabilities;
+  readonly briefs?: boolean;
   readonly installCommand: string;
   readonly signInCommand: string;
   /** What its status says while its CLI is missing, by whose copy runs (docs/hosts.md 5.2). */
@@ -111,7 +113,7 @@ export interface AcpProviderSpec {
   /** What a chat is refused with while its CLI is missing, likewise. */
   readonly missingLaunchMessage: ByWhose<string>;
   readonly suspendedUrl: string | null;
-  readonly args: () => readonly string[];
+  readonly args: (spec?: SessionSpec) => readonly string[];
   readonly authMethodId?: () => string | null;
   readonly onConfig?: (config: Config) => boolean;
   readonly cacheScope?: () => string;
@@ -121,7 +123,12 @@ export interface AcpProviderSpec {
   readonly readyMessage?: (version: string | null) => string | null;
   readonly sessionHooks?: Pick<
     AcpSessionDeps,
-    "supportsSteering" | "sessionMeta" | "extractLimits" | "isInteraction" | "optionWarning"
+    | "supportsSteering"
+    | "sessionMeta"
+    | "extractLimits"
+    | "isInteraction"
+    | "optionWarning"
+    | "createObserver"
   >;
   /** What Koyo adds to the instructions of a session; a provider it adds none to has none. */
   readonly instructions?: (config: Config) => string;
@@ -152,8 +159,8 @@ export class AcpProvider implements Provider, ChatView {
   readonly chatView: ChatView = this;
   readonly id: ProviderId;
   readonly capabilities: Capabilities;
-  /** An ACP agent is given no system prompt of Koyo's to add a brief to. */
-  readonly briefs = false;
+  /** Whether its sessions append a chat's brief to the agent's system prompt. */
+  readonly briefs: boolean;
   readonly clientMintsSessionId = false;
   readonly cli?: ProviderCli;
 
@@ -168,6 +175,7 @@ export class AcpProvider implements Provider, ChatView {
   readonly #probes = new AcpProbeCache();
   readonly #catalogs = new Map<string, CatalogBody>();
   readonly #commands = new Map<string, Command[]>();
+  readonly #commandsProbed = new Set<string>();
   #env: Promise<Env> | undefined;
   #config: Config = DEFAULT_CONFIG;
   /** Where its CLI was last found, whose probes, catalogs and commands are kept. */
@@ -176,6 +184,7 @@ export class AcpProvider implements Provider, ChatView {
   constructor(spec: AcpProviderSpec, deps: AcpProviderDeps) {
     this.id = spec.id;
     this.capabilities = spec.capabilities;
+    this.briefs = spec.briefs === true;
     this.#spec = spec;
     this.#envFn = deps.environment ?? loginEnvironment;
     this.#harnessFn = deps.harness;
@@ -203,6 +212,7 @@ export class AcpProvider implements Provider, ChatView {
     this.#probes.clear();
     this.#catalogs.clear();
     this.#commands.clear();
+    this.#commandsProbed.clear();
   }
 
   async status(refresh: boolean): Promise<ProviderReport> {
@@ -211,7 +221,7 @@ export class AcpProvider implements Provider, ChatView {
       return this.#report("missing", { message: this.#spec.missing[whose(this.#onHost)] });
     }
     try {
-      const outcome = await this.#probe(found, process.cwd(), refresh);
+      const outcome = await this.#probe(found, process.cwd(), refresh, false);
       return this.#reportOf(found, outcome);
     } catch (error) {
       log.warn(`${this.#spec.name} status couldn't be read`, error);
@@ -232,7 +242,8 @@ export class AcpProvider implements Provider, ChatView {
    */
   async catalog(cwd: string, withCommands = true): Promise<Catalog> {
     const cached = this.#catalogs.get(cwd);
-    if (cached !== undefined && (!withCommands || this.#commands.has(cwd))) {
+    const hasCommands = this.#commandsProbed.has(cwd) || (this.#commands.get(cwd)?.length ?? 0) > 0;
+    if (cached !== undefined && (!withCommands || hasCommands)) {
       return { ...cached, commands: this.#commands.get(cwd) ?? [] };
     }
     const found = await this.#find();
@@ -243,9 +254,9 @@ export class AcpProvider implements Provider, ChatView {
     if (this.#probes.isSignedOut(key)) {
       return EMPTY_CATALOG;
     }
-    const outcome = withCommands && !this.#commands.has(cwd)
-      ? await this.#probe(found, cwd, true)
-      : await this.#probe(found, process.cwd(), false);
+    const outcome = withCommands && !hasCommands
+      ? await this.#probe(found, cwd, true, true)
+      : await this.#probe(found, process.cwd(), false, false);
     if (outcome.kind === "signed_out") {
       return EMPTY_CATALOG;
     }
@@ -276,6 +287,22 @@ export class AcpProvider implements Provider, ChatView {
       },
       ...(this.#spec.onMeta === undefined ? {} : { onMeta: this.#spec.onMeta }),
     });
+  }
+
+  async fork(sessionId: string, cwd: string): Promise<string> {
+    if (!this.capabilities.fork) {
+      throw this.#unsupported("forking conversations");
+    }
+    const found = await this.#find();
+    if (found === undefined) {
+      throw new HostError(
+        "provider_unavailable",
+        this.#spec.missingLaunchMessage[whose(this.#onHost)],
+      );
+    }
+    const place = this.#places.of(cwd);
+    const launch = await this.#buildLaunch(found, { cwd, place }, []);
+    return await runAcpFork(launch, { sessionId, cwd, place, label: this.#spec.name });
   }
 
   async entryBefore(): Promise<string | null> {
@@ -377,27 +404,31 @@ export class AcpProvider implements Provider, ChatView {
     return `${found.executable}\0${scope}`;
   }
 
-  async #probe(found: Harness, cwd: string, refresh: boolean): Promise<AcpProbeOutcome> {
-    return await this.#probes.get(
-      this.#cacheKey(found),
-      cwd,
-      refresh,
-      async () => await this.#runProbe(found, cwd),
-    );
-  }
-
-  async #runProbe(found: Harness, cwd: string): Promise<AcpProbeOutcome> {
-    const place = this.#places.of(cwd);
-    const launch = await this.#buildLaunch(found, { cwd, place }, []);
-    const outcome = await probeAcp(launch, cwd, {
-      label: this.#spec.name,
-      place,
-      onMeta: this.#spec.onMeta,
+  async #probe(
+    found: Harness,
+    cwd: string,
+    refresh: boolean,
+    withCommands: boolean,
+  ): Promise<AcpProbeOutcome> {
+    return await this.#probes.get(this.#cacheKey(found), cwd, refresh, async () => {
+      const place = this.#places.of(cwd);
+      const launch = await this.#buildLaunch(found, { cwd, place }, []);
+      const outcome = await probeAcp(launch, cwd, {
+        label: this.#spec.name,
+        place,
+        onMeta: this.#spec.onMeta,
+        ...(withCommands ? {} : { commandsGraceMs: 0 }),
+      });
+      if (outcome.kind === "ready") {
+        if (withCommands) {
+          this.#commandsProbed.add(cwd);
+        }
+        if (outcome.commands.length > 0) {
+          this.#commands.set(cwd, outcome.commands);
+        }
+      }
+      return outcome;
     });
-    if (outcome.kind === "ready") {
-      this.#commands.set(cwd, outcome.commands);
-    }
-    return outcome;
   }
 
   /** How a session of `spec`'s, in `place`, starts its CLI now. */
@@ -406,7 +437,7 @@ export class AcpProvider implements Provider, ChatView {
     if (found === undefined) {
       throw new Error(this.#spec.missingLaunchMessage[whose(this.#onHost)]);
     }
-    return await this.#buildLaunch(found, { cwd: spec.cwd, place }, koyoMcpServers(spec));
+    return await this.#buildLaunch(found, { cwd: spec.cwd, place }, koyoMcpServers(spec), spec);
   }
 
   /** How its CLI starts in folder `at.cwd`, whose place is `at.place`. */
@@ -414,12 +445,13 @@ export class AcpProvider implements Provider, ChatView {
     found: Harness,
     at: { readonly cwd: string; readonly place: Place },
     mcpServers: readonly AcpMcpServer[],
+    spec?: SessionSpec,
   ): Promise<AcpLaunch> {
     const { cwd, place } = at;
     await this.#spec.prepare?.(found.env);
     const base: AcpLaunch = {
       command: found.executable,
-      args: this.#spec.args(),
+      args: this.#spec.args(spec),
       env: place.environment(found.env),
       authMethodId: this.#spec.authMethodId?.() ?? null,
       mcpServers,

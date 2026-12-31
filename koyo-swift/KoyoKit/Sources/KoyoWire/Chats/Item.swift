@@ -47,7 +47,9 @@ package enum ItemBody: Hashable, Sendable {
 
     package struct Subagent: Decodable, Hashable, Sendable {
         package let description: String
+        package let agentType: String?
         package let summary: String?
+        package let threadId: String?
         package let progress: String?
     }
 

@@ -34,3 +34,8 @@ export function acted(served: Served, context: HandlerContext, chat: AnyChat): v
 export function chatOf(threadId: string): ThreadId {
   return id(ThreadId, threadId, "A chat");
 }
+
+/** How many changes the session of the call `context` was sent by its follows of the chats. */
+export function told(context: HandlerContext): bigint {
+  return BigInt(session(context)?.told ?? 0);
+}

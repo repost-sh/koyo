@@ -29,6 +29,11 @@ export const ImageBlock = z.object({
   mimeType: z.string(),
   data: z.string(),
 });
+export const AudioBlock = z.object({
+  type: z.literal("audio"),
+  mimeType: z.string(),
+  data: z.string(),
+});
 export const ResourceLinkBlock = z.object({
   type: z.literal("resource_link"),
   uri: z.string(),
@@ -37,12 +42,18 @@ export const ResourceLinkBlock = z.object({
 });
 export const ResourceBlock = z.object({
   type: z.literal("resource"),
-  resource: z.object({ uri: z.string(), text: z.string().optional() }),
+  resource: z.object({
+    uri: z.string(),
+    mimeType: z.string().optional(),
+    text: z.string().optional(),
+    blob: z.string().optional(),
+  }),
 });
 
 const KnownContentBlock = z.discriminatedUnion("type", [
   TextBlock,
   ImageBlock,
+  AudioBlock,
   ResourceLinkBlock,
   ResourceBlock,
 ]);
@@ -161,6 +172,8 @@ export const InitializeResult = z.object({
       resume: z.record(z.string(), z.unknown()).optional(),
       list: z.record(z.string(), z.unknown()).optional(),
       close: z.record(z.string(), z.unknown()).optional(),
+      fork: z.record(z.string(), z.unknown()).optional(),
+      additionalDirectories: z.record(z.string(), z.unknown()).optional(),
     }).optional(),
     mcpCapabilities: z.object({
       http: z.boolean().optional(),

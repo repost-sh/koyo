@@ -15,6 +15,7 @@ struct InfoPage: View {
     let chat: ChatSession?
     let insets: EdgeInsets
     let follows: Bool
+    var onFork: ((ChatKey) -> Void)?
     @Environment(Phone.self) private var phone
 
     private var place: LayoutKey? {
@@ -28,8 +29,22 @@ struct InfoPage: View {
                 WorktreeInfo(worktree: worktree, checkout: place.flatMap { phone.checkouts[$0] })
             }
             if let chat, let info {
+                if let swarm = info.swarm {
+                    SwarmInfo(
+                        swarm: swarm,
+                        host: chat.key.host,
+                        provider: chat.thread?.provider
+                    )
+                }
+                if !info.artifacts.isEmpty {
+                    ArtifactsInfo(artifacts: info.artifacts, session: chat)
+                }
                 if !info.subagents.isEmpty {
-                    SubagentsInfo(agents: info.subagents, provider: chat.thread?.provider)
+                    SubagentsInfo(
+                        agents: info.subagents,
+                        provider: chat.thread?.provider,
+                        host: chat.key.host
+                    )
                 }
                 if let context = info.context {
                     ContextInfo(context: context)
@@ -38,6 +53,7 @@ struct InfoPage: View {
                     PlanInfo(plan: plan, working: chat.atWork)
                         .id(chat.key)
                 }
+                sessionSection(chat: chat)
             }
         }
         .listStyle(.insetGrouped)
@@ -62,5 +78,47 @@ struct InfoPage: View {
     /// The room the strip takes over its end.
     private var bottom: CGFloat {
         insets.bottom + Metrics.Page.plusBottom + PaneStrip.height + Metrics.Info.top
+    }
+
+    @ViewBuilder
+    private func sessionSection(chat: ChatSession) -> some View {
+        let thread = chat.thread
+        let agent = thread?.agent.flatMap { $0.isEmpty ? nil : $0 }
+        let dirs = thread?.additionalDirectories ?? []
+        let canFork = onFork != nil && thread?.provider == .antigravity && thread?.sessionId != nil
+        if agent != nil || !dirs.isEmpty || canFork {
+            Section("Session") {
+                if let agent {
+                    InfoRow(symbol: "person.crop.circle", says: agent) {
+                        Text("Agent")
+                            .font(.footnote)
+                            .foregroundStyle(palette.muted)
+                    }
+                }
+                ForEach(dirs, id: \.self) { dir in
+                    InfoRow(symbol: "folder.badge.plus", says: Words.folder(dir)) {
+                        Text("Extra")
+                            .font(.footnote)
+                            .foregroundStyle(palette.muted)
+                    }
+                }
+                if canFork, let onFork {
+                    Button {
+                        onFork(chat.key)
+                    } label: {
+                        HStack(spacing: Metrics.Info.markGap) {
+                            Image(systemName: "arrow.triangle.branch")
+                                .foregroundStyle(palette.accent)
+                                .frame(width: Metrics.Info.mark)
+                            Text("Fork Chat")
+                                .foregroundStyle(palette.text)
+                            Spacer()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(palette.card)
+                }
+            }
+        }
     }
 }

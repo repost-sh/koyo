@@ -58,21 +58,39 @@ struct UsageBucket {
     reset_time: Option<String>,
 }
 
-/// Runs `<executable> --print /usage --output-format json` off the main thread and parses its
+/// Runs `<executable> usage --json` off the main thread, falling back to
+/// `<executable> --print /usage --output-format json` for older `agy` builds, and parses its
 /// structured quota windows. It runs in the home folder, as `agy` typed in a new terminal does:
 /// it takes the folder it runs in as its workspace, and that is no project of the person's and
 /// not Koyo's data folder, where the app works.
-pub fn fetch_usage(executable: &Path, _: Blocking<'_>) -> Option<Vec<GoogleQuotaWindow>> {
+pub fn fetch_usage(executable: &Path, may: Blocking<'_>) -> Option<Vec<GoogleQuotaWindow>> {
+    let home = koyo_daemon::home_dir().ok().flatten()?;
+    run_usage(executable, &home, &["usage", "--json"], may).or_else(|| {
+        run_usage(
+            executable,
+            &home,
+            &[
+                "--print",
+                "/usage",
+                "--output-format",
+                "json",
+                "--print-timeout",
+                PRINT_TIMEOUT,
+            ],
+            may,
+        )
+    })
+}
+
+fn run_usage(
+    executable: &Path,
+    home: &Path,
+    args: &[&str],
+    _: Blocking<'_>,
+) -> Option<Vec<GoogleQuotaWindow>> {
     let output = Command::new(executable)
-        .current_dir(koyo_daemon::home_dir().ok().flatten()?)
-        .args([
-            "--print",
-            "/usage",
-            "--output-format",
-            "json",
-            "--print-timeout",
-            PRINT_TIMEOUT,
-        ])
+        .current_dir(home)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())

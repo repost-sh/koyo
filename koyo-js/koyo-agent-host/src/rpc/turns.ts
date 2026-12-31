@@ -9,7 +9,7 @@ import { HostError } from "../protocol/errors";
 import { RequestId, RunId } from "../protocol/ids";
 import type { ThreadChange } from "../protocol/methods";
 import { attachmentPath, checkMessage, readBytes } from "../threads/attachments";
-import { acted, chatOf, type Served } from "./calls";
+import { acted, chatOf, type Served, told } from "./calls";
 import { DELIVERED_AS, DELIVERY, EFFORT, MODE } from "./convert/enums";
 import { readResponse } from "./convert/requests";
 import {
@@ -20,7 +20,6 @@ import {
   wireThread,
 } from "./convert/thread";
 import { bytes, id, orNone, orNull } from "./convert/values";
-import { session } from "./served";
 
 /** The calls of `ChatService` that change a chat, its turns and what it attaches. */
 type TurnCalls = Pick<
@@ -29,6 +28,7 @@ type TurnCalls = Pick<
   | "setThreadTab"
   | "markThreadRead"
   | "deleteThread"
+  | "forkThread"
   | "getFilesBack"
   | "rewindThread"
   | "sendTurn"
@@ -76,7 +76,7 @@ export function turnCalls(served: Served): TurnCalls {
         acted(served, context, { chat: threadId });
       }
       threads.actor(threadId).tab(open);
-      return { told: BigInt(session(context)?.told ?? 0) };
+      return { told: told(context) };
     },
     markThreadRead({ threadId }) {
       const { before, at } = threads.actor(chatOf(threadId)).read();
@@ -85,6 +85,10 @@ export function turnCalls(served: Served): TurnCalls {
     deleteThread({ threadId }) {
       threads.delete(chatOf(threadId));
       return {};
+    },
+    async forkThread({ threadId: asked }, context) {
+      const thread = await threads.fork(chatOf(asked));
+      return { thread: wireThread(thread), told: told(context) };
     },
     async getFilesBack({ threadId: asked, runId }, context) {
       const threadId = chatOf(asked);

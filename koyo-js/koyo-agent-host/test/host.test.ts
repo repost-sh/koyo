@@ -81,6 +81,7 @@ describe("the host", () => {
     await app.chats.setPreferences({ preferences });
     expect(chats.provider.config).toStrictEqual({
       antigravityProfile: null,
+      antigravitySandbox: false,
       defaultMode: "auto",
       koyoTools: KOYO,
       progress: true,

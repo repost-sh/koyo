@@ -7,6 +7,7 @@ import { type Fields, fieldsOf } from "../shared/bounds";
 import { type Env, homeOf } from "../shared/environment";
 import { readText, replaceFile, settingsJson } from "../shared/files";
 
+const DEFAULT_APP_DATA_DIR = "antigravity-cli";
 const APP_DATA_DIR = "antigravity-acp";
 const SHARED_GEMINI_PATHS = [
   "AGENTS.md",
@@ -29,11 +30,48 @@ export function antigravityAuthMethodId(
   return method === null || method === undefined ? null : AUTH_METHOD_IDS[method];
 }
 
-/** CLI arguments for launching `agy acp`, using `~/.gemini` by default or an isolated profile. */
-export function antigravityArgs(profile: AntigravityProfileConfig | null): string[] {
+/** Root application data directory where `agy` keeps `brain/`, `conversations/`, and settings. */
+export function antigravityAppDataDir(
+  profile: AntigravityProfileConfig | null,
+  env: Env,
+): string {
   return profile === null
+    ? join(homeOf(env), ".gemini", DEFAULT_APP_DATA_DIR)
+    : join(profile.dir, APP_DATA_DIR);
+}
+
+/** Per-conversation brain directory (`<appDataDir>/brain/<conversationId>`). */
+export function antigravityBrainDir(appDataDir: string, conversationId: string): string {
+  return join(appDataDir, "brain", conversationId);
+}
+
+/** Optional per-session workspace/agent CLI flags for `agy acp`. */
+export interface AntigravitySessionArgs {
+  readonly additionalDirectories?: readonly string[] | undefined;
+  readonly agent?: string | null | undefined;
+}
+
+/** CLI arguments for launching `agy acp`, using `~/.gemini` by default or an isolated profile. */
+export function antigravityArgs(
+  profile: AntigravityProfileConfig | null,
+  sandbox = false,
+  session?: AntigravitySessionArgs,
+): string[] {
+  const args = profile === null
     ? ["acp"]
     : ["acp", "--gemini-dir", profile.dir, "--app-data-dir", APP_DATA_DIR];
+  if (sandbox) {
+    args.push("--sandbox");
+  }
+  for (const dir of session?.additionalDirectories ?? []) {
+    if (dir !== "") {
+      args.push("--add-dir", dir);
+    }
+  }
+  if (session?.agent !== undefined && session.agent !== null && session.agent !== "") {
+    args.push("--agent", session.agent);
+  }
+  return args;
 }
 
 /**

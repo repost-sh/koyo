@@ -13,6 +13,8 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
     /// spaces while it's a Mac whose spaces are followed.
     case homeHost(host: DeviceKey?)
     case createThread(host: DeviceKey, cwd: String)
+    /// Forks `thread` on `host` into a new branched conversation.
+    case forkThread(host: DeviceKey, thread: String)
     case openThread(host: DeviceKey, thread: String)
     /// Preloads a chat into the core's cache and delivers its snapshot without keeping a live
     /// subscription stream open.
@@ -145,6 +147,7 @@ package enum PhoneRequest: Encodable, Hashable, Sendable {
         case join, remove, reconnect, home, send, stop, queue, respond, terminal
         case homeHost = "home_host"
         case createThread = "create_thread"
+        case forkThread = "fork_thread"
         case openThread = "open_thread"
         case warmThread = "warm_thread"
         case chatItem = "chat_item"

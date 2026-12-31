@@ -53,6 +53,8 @@ fn create(cwd: &str) -> CreateParams {
         permission: None,
         plan: false,
         brief: None,
+        additional_directories: Vec::new(),
+        agent: None,
     }
 }
 

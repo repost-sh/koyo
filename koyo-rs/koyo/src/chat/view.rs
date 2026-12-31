@@ -6,6 +6,7 @@
 //! this view again for any change under it (a deferred element's reads aren't told apart), so
 //! it's kept to very little.
 
+pub(super) mod artifact;
 mod context_menu;
 pub(super) mod details;
 pub(super) mod floating;
@@ -13,6 +14,7 @@ pub(super) mod library;
 pub(super) mod picture;
 pub(super) mod picture_menu;
 mod scrolling;
+pub(super) mod swarm;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -46,6 +48,12 @@ use floating::{CARD_GUESS, Floating};
 pub enum ChatViewEvent {
     /// The first send made the chat's thread.
     Created(ThreadId),
+    /// A person forked the chat into a new branched thread to open in its own tab.
+    Forked {
+        id: ThreadId,
+        cwd: PathBuf,
+        provider: String,
+    },
     /// The chat's provider changed (before the first message, or when loaded from its thread).
     ProviderChanged(String),
     /// A person opened a file the chat changed.
@@ -101,6 +109,10 @@ pub struct ChatView {
     pub(super) picture: Option<picture::Opened>,
     /// The chat's library open over it, and its pictures as its host listed them.
     pub(super) library: Option<library::Library>,
+    /// The Swarm Board overlay open over the chat, if any.
+    pub(super) swarm: Option<swarm::SwarmOverlay>,
+    /// The Artifact preview overlay open over the chat, if any.
+    pub(super) artifact: Option<artifact::ArtifactOverlay>,
     listed: library::Listed,
     in_sight: bool,
     /// The chat a person has before them, the window in front.
@@ -174,6 +186,8 @@ impl ChatView {
             hand_scrolls: 0,
             picture: None,
             library: None,
+            swarm: None,
+            artifact: None,
             listed: library::Listed::default(),
             in_sight: true,
             seeing: None,
@@ -469,5 +483,7 @@ impl Render for ChatView {
             .children(self.scroll_pill(cx))
             .child(self.composer_in_place(cx))
             .children(self.library_over(cx))
+            .children(self.swarm_over(cx))
+            .children(self.artifact_over(cx))
     }
 }

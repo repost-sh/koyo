@@ -150,6 +150,8 @@ fn capabilities(wire: pb::ProviderCapabilities) -> ProviderCapabilities {
         rewind: wire.rewind,
         restore_files: wire.restore_files,
         subagents: wire.subagents,
+        fork: wire.fork,
+        multimodal: wire.multimodal,
     }
 }
 
@@ -203,6 +205,8 @@ impl From<ProviderStatus> for pb::ProviderStatus {
                         rewind: capabilities.rewind,
                         restore_files: capabilities.restore_files,
                         subagents: capabilities.subagents,
+                        fork: capabilities.fork,
+                        multimodal: capabilities.multimodal,
                     }),
                     instructions: view.instructions,
                 }

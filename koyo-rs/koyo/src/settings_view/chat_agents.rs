@@ -129,6 +129,14 @@ fn details(
         let menu = |cx: &App| antigravity_auth_menu(settings::get(cx).antigravity_auth_method);
         let button = MenuButton::new(id("sign-in"), antigravity_auth_label(method), menu);
         rows.push(DetailRow::new("Sign-in").beside(button));
+        rows.push(
+            DetailRow::new("Terminal sandbox")
+                .beside(NativeSwitch::new(
+                    "agent-antigravity-sandbox",
+                    |settings| settings.antigravity_sandbox,
+                    |settings, on| settings.antigravity_sandbox = on,
+                )),
+        );
     }
     if let Some(status) = status
         && let Some(cli) = &status.cli

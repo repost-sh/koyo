@@ -8,7 +8,9 @@
 use gpui_kit::{Context, Task};
 use koyo_agent::client::ClientError;
 use koyo_agent::ids::ThreadId;
-use koyo_agent::methods::{CreateParams, TabParams, ThreadsCreate, ThreadsTab};
+use koyo_agent::methods::{
+    CreateParams, Method, TabParams, ThreadParams, ThreadsCreate, ThreadsFork, ThreadsTab,
+};
 use koyo_agent::model::Thread;
 use koyo_agent::session::Mark;
 
@@ -53,11 +55,32 @@ impl Chats {
         params: CreateParams,
         cx: &mut Context<Self>,
     ) -> Task<Result<Thread, ClientError>> {
+        self.make_thread::<ThreadsCreate>(params, cx)
+    }
+
+    /// Forks thread `id` into a new branched conversation on the host, settling its tab like
+    /// [`Chats::create`].
+    pub(crate) fn fork(
+        &mut self,
+        id: &ThreadId,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Thread, ClientError>> {
+        let params = ThreadParams {
+            thread_id: id.clone(),
+        };
+        self.make_thread::<ThreadsFork>(params, cx)
+    }
+
+    fn make_thread<M: Method<Result = Thread>>(
+        &mut self,
+        params: M::Params,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Thread, ClientError>> {
         self.connect(cx);
         let Some(client) = self.client() else {
             return Task::ready(Err(ClientError::Closed));
         };
-        let (mark, made) = client.ordered_marked::<ThreadsCreate>(params);
+        let (mark, made) = client.ordered_marked::<M>(params);
         let settling = Settling {
             thread: None,
             heard: false,

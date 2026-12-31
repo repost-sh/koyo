@@ -4,21 +4,8 @@ import { join } from "node:path";
 import { ItemId, MessageId, newId, RequestId, RunId, ThreadId } from "../protocol/ids";
 import type { CreateParams, ThreadChange } from "../protocol/methods";
 import type {
-  Answer,
-  Failure,
-  Item,
-  Mode,
-  NoticeLevel,
-  Prompt,
-  ProviderId,
-  Request,
-  RequestPayload,
-  Run,
-  RunStatus,
-  Stop,
-  SubagentUsage,
-  Thread,
-  Usage,
+  Answer, Failure, Item, Mode, NoticeLevel, Prompt, ProviderId, Request, RequestPayload,
+  Run, RunStatus, Stop, SubagentUsage, Thread, Usage,
 } from "../protocol/model";
 import type {
   ItemBody,
@@ -62,6 +49,8 @@ export function newThread(
   return {
     id: newId(ThreadId),
     ...params,
+    additionalDirectories: [...(params.additionalDirectories ?? [])],
+    agent: params.agent ?? null,
     provider,
     title: "",
     titleSource: "seed",
@@ -74,6 +63,8 @@ export function newThread(
     folders: [],
     arrival: null,
     progress: null,
+    swarm: null,
+    artifacts: [],
     createdAt: at,
     updatedAt: at,
     readAt: null,
@@ -107,6 +98,10 @@ export function subagentThread(
     arrival: null,
     brief: null,
     progress: null,
+    swarm: null,
+    artifacts: [],
+    additionalDirectories: [],
+    agent: null,
     createdAt: at,
     updatedAt: at,
     readAt: null,

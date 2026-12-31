@@ -64,8 +64,13 @@ fn a_single_choice_goes_on_by_itself_after_a_moment(cx: &mut TestAppContext) {
     a_moment_passes(&chat, cx);
     assert_eq!(chat.said(cx), [], "the second question is still to answer");
     chat.keys("2", cx);
-    assert_eq!(chat.said(cx), [], "it shows what was chosen first");
     a_moment_passes(&chat, cx);
+    assert_eq!(
+        chat.said(cx),
+        [],
+        "the last question waits for Send or Enter so a person can review"
+    );
+    chat.keys("enter", cx);
 
     assert_eq!(
         chat.said(cx),

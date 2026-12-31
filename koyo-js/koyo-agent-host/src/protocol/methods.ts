@@ -60,6 +60,8 @@ export interface ProviderCapabilities {
   readonly rewind: boolean;
   readonly restoreFiles: boolean;
   readonly subagents: boolean;
+  readonly fork: boolean;
+  readonly multimodal: boolean;
 }
 
 export const AntigravityAuthMethod = z.enum([
@@ -171,6 +173,8 @@ export interface CreateParams {
   readonly permission: Mode | null;
   readonly plan: boolean;
   readonly brief: Brief | null;
+  readonly additionalDirectories?: readonly string[];
+  readonly agent?: string | null;
 }
 
 /** A change to a chat (`UpdateThread`): what's left out stays as it is; `null` clears it. */

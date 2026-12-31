@@ -94,6 +94,10 @@ fn thread_of(params: CreateParams) -> Thread {
         folders: Vec::new(),
         arrival: None,
         brief: params.brief,
+        swarm: None,
+        artifacts: Vec::new(),
+        additional_directories: params.additional_directories,
+        agent: params.agent,
     }
 }
 

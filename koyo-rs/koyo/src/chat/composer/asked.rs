@@ -14,7 +14,10 @@ use koyo_agent::failure::{Code, Failure};
 use koyo_agent::ids::RequestId;
 use koyo_agent::requests::{Decision, PlanDecision, Questions, Request, RequestPayload, Response};
 
-use super::question::{CHOOSING, ChooseOption, NextQuestion, QuestionDrawer, SkipQuestion};
+use super::question::{
+    CHOOSING, ChooseOption, ForwardQuestion, NextQuestion, PreviousQuestion, QuestionDrawer,
+    SkipQuestion,
+};
 use super::{ChatComposer, ComposerEvent};
 use crate::chat::asks::{
     ANSWERABLE, AllowRequest, AllowRequestForChat, DenyRequest, SavePlan, StopRequest,
@@ -257,6 +260,12 @@ impl ChatComposer {
             }))
             .on_action(cx.listener(|this, _: &NextQuestion, window, cx| {
                 this.next_question(None, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &PreviousQuestion, _, cx| {
+                this.previous_question(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ForwardQuestion, _, cx| {
+                this.forward_question(cx);
             }))
             .on_action(cx.listener(|this, _: &SkipQuestion, window, cx| {
                 this.skip_question(window, cx);

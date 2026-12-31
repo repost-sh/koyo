@@ -24,6 +24,8 @@ struct ChatPage: View {
     var keyboardFocus: Binding<Bool>?
     var onComposer: (ComposerRoom) -> Void = { _ in }
     @Environment(Phone.self) private var phone
+    @Environment(Navigator.self) private var navigator: Navigator?
+    @Environment(\.dismiss) private var dismiss
     /// Whether the prompt has the keyboard.
     @FocusState private var keyboard: Bool
     /// The panel the composer opens in the keyboard's place, and how tall the keyboard stood last.
@@ -77,20 +79,33 @@ struct ChatPage: View {
                 Color.clear
                     .frame(height: PaneStrip.height)
                     .allowsHitTesting(false)
-                Composer(
-                    session: session,
-                    provider: session.thread?.provider,
-                    active: active,
-                    typing: active && tab.made,
-                    sends: host.map { $0.state == .connected } ?? true,
-                    focused: $keyboard,
-                    panel: panel,
-                    keyboard: keyboardHeight,
-                    onSend: scrollToEnd
-                )
-                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
-                    withAnimation(composerHeight > 0 ? Composer.grows : nil) {
+                if session.thread?.parent != nil {
+                    SubagentBar(session: session) {
+                        if let navigator {
+                            navigator.pop(session: .chat(session.key))
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
                         composerHeight = height
+                    }
+                } else {
+                    Composer(
+                        session: session,
+                        provider: session.thread?.provider,
+                        active: active,
+                        typing: active && tab.made,
+                        sends: host.map { $0.state == .connected } ?? true,
+                        focused: $keyboard,
+                        panel: panel,
+                        keyboard: keyboardHeight,
+                        onSend: scrollToEnd
+                    )
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { height in
+                        withAnimation(composerHeight > 0 ? Composer.grows : nil) {
+                            composerHeight = height
+                        }
                     }
                 }
             }

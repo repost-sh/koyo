@@ -97,6 +97,12 @@ final class Navigator {
         stack.removeSubrange(index...)
     }
 
+    /// Pops the screen showing `session` and anything pushed above it from the navigation stack.
+    func pop(session: SessionID) {
+        guard let index = stack.lastIndex(where: { $0.session == session }) else { return }
+        stack.removeSubrange(index...)
+    }
+
     /// The tab of `route`'s session while it's on the stack; nil once it's popped.
     func existingStackTab(for route: Route) -> OpenTab? {
         stackTabs[route]
@@ -183,6 +189,14 @@ final class Navigator {
         await phone.perform(.createThread(host: worktree.host, cwd: worktree.path)) { answer in
             guard case .thread(let made) = answer else { return }
             open(.chat(worktree.host, ChatRef(id: made.id, made: true)))
+        }
+    }
+
+    /// Forks the chat `key` into a new branched conversation on its host and opens it.
+    func forkChat(_ key: ChatKey) async -> PhoneFailure? {
+        await phone.perform(.forkThread(host: key.host, thread: key.thread)) { answer in
+            guard case .thread(let forked) = answer else { return }
+            open(.chat(key.host, ChatRef(id: forked.id, made: true)))
         }
     }
 }

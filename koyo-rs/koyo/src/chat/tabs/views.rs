@@ -194,7 +194,9 @@ impl Shell {
             ChatViewEvent::RunScript { script, folder } => {
                 self.run_script(folder.clone(), script, cx);
             }
-            ChatViewEvent::Created(_) | ChatViewEvent::ProviderChanged(_) => {}
+            ChatViewEvent::Created(_)
+            | ChatViewEvent::Forked { .. }
+            | ChatViewEvent::ProviderChanged(_) => {}
         }
     }
 }
@@ -206,6 +208,18 @@ impl Shared {
     fn chat_said(&mut self, pane: u64, event: &ChatViewEvent, cx: &mut Context<Self>) {
         match event {
             ChatViewEvent::Created(id) => self.chat_created(pane, id, cx),
+            ChatViewEvent::Forked { id, cwd, provider } => {
+                if let Some(host) = self.workspace.host_of_pane(pane) {
+                    let seat = Seat {
+                        host,
+                        path: cwd.clone(),
+                    };
+                    let _ = self.add_chat(&seat, id.clone(), provider, true, cx);
+                    if let Some(chats) = self.chat_tabs.of(&host).cloned() {
+                        chats.update(cx, |chats, cx| chats.placed(id, cx));
+                    }
+                }
+            }
             ChatViewEvent::ProviderChanged(provider) => {
                 if self.workspace.set_chat_provider(pane, provider) {
                     cx.notify();

@@ -7,12 +7,14 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::text::TextView;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Action, AnyElement, App, ClickEvent, Context, Div, IntoElement, KeyBinding, ParentElement as _,
-    Stateful, StatefulInteractiveElement as _, Styled, Task, Window, actions, div, px,
+    Action, AnyElement, App, ClickEvent, Context, Div, InteractiveElement as _, IntoElement,
+    KeyBinding, ParentElement as _, Stateful, StatefulInteractiveElement as _, Styled, Task,
+    Window, actions, div, px,
 };
 use koyo_agent::ids::RequestId;
 use koyo_agent::model::Answers;
@@ -31,7 +33,10 @@ const GOES_ON_AFTER: Duration = Duration::from_millis(200);
 /// The keys that choose the options, in their order.
 const DIGITS: [&str; 9] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
-actions!(chat, [NextQuestion, SkipQuestion]);
+actions!(
+    chat,
+    [NextQuestion, PreviousQuestion, ForwardQuestion, SkipQuestion]
+);
 
 /// Chooses the option at this place of the question that shows.
 #[derive(Clone, Debug, PartialEq, Action)]
@@ -43,6 +48,8 @@ pub(super) fn bind_keys(cx: &mut App) {
     let context = Some(context.as_str());
     cx.bind_keys([
         KeyBinding::new("enter", NextQuestion, context),
+        KeyBinding::new("left", PreviousQuestion, context),
+        KeyBinding::new("right", ForwardQuestion, context),
         KeyBinding::new("cmd-backspace", SkipQuestion, context),
     ]);
     cx.bind_keys(
@@ -88,15 +95,31 @@ impl QuestionDrawer {
         answer.map_or(&[], Vec::as_slice)
     }
 
+    /// Whether at least one question has an answer selected.
+    fn has_any_answer(&self) -> bool {
+        self.answers.values().any(|vals| !vals.is_empty())
+    }
+
+    /// Whether question `at` already has an answer selected.
+    fn answered(&self, at: usize) -> bool {
+        self.questions
+            .get(at)
+            .and_then(|question| self.answers.get(&question.id))
+            .is_some_and(|vals| !vals.is_empty())
+    }
+
     /// Chooses what's at `option`, or takes it back if several can be chosen. Whether it should
-    /// go on from that, or `None` if there's no such option.
+    /// advance automatically (single-choice on a single question, or advancing from non-last), or
+    /// `None` if there's no such option.
     fn choose(&mut self, option: usize) -> Option<bool> {
+        let count = self.questions.len();
+        let last = self.at + 1 >= count;
         let question = self.questions.get(self.at)?;
         let label = question.options.get(option)?.label.clone();
         let chosen = self.answers.entry(question.id.clone()).or_default();
         if !question.multi_select {
             *chosen = vec![label];
-            return Some(true);
+            return Some(count == 1 || !last);
         }
         if let Some(held) = chosen.iter().position(|each| *each == label) {
             chosen.remove(held);
@@ -106,24 +129,37 @@ impl QuestionDrawer {
         Some(false)
     }
 
-    /// Adds what was typed to the answer of the one that shows, and shows the next. Whether it
-    /// did: there has to be an answer to go on from.
-    fn go_on(&mut self, other: Option<String>) -> bool {
-        let Some(question) = self.questions.get(self.at) else {
-            return false;
-        };
-        let answer = self.answers.entry(question.id.clone()).or_default();
-        if let Some(other) = other {
+    fn record_other(&mut self, other: Option<String>) {
+        if let Some(other) = other
+            && let Some(question) = self.questions.get(self.at)
+        {
+            let answer = self.answers.entry(question.id.clone()).or_default();
             if !question.multi_select {
                 answer.clear();
             }
             answer.push(other);
         }
-        if answer.is_empty() {
+    }
+
+    /// Adds what was typed to the answer of the one that shows, and shows the next. Whether it
+    /// did: there has to be an answer to go on from.
+    fn go_on(&mut self, other: Option<String>) -> bool {
+        self.record_other(other);
+        if !self.answered(self.at) {
             return false;
         }
         self.show(self.at + 1);
         true
+    }
+
+    /// Submits all provided answers once at least one answer is present.
+    fn submit(&mut self, other: Option<String>) -> Option<Answers> {
+        self.record_other(other);
+        if !self.has_any_answer() {
+            return None;
+        }
+        self.show(self.questions.len());
+        Some(self.answers.clone())
     }
 
     /// Shows the one at `at`, as it was left.
@@ -200,35 +236,23 @@ impl QuestionDrawer {
                     .gap_2()
                     .child(options)
                     .children(previews),
-            )
-            .when(question.multi_select, |drawer| {
-                drawer.child(self.next_button(cx))
-            });
+            );
         Some(drawer.into_any_element())
     }
 
-    /// What it's about and how far along, with the ways back and out.
+    /// What it's about and how far along, with question navigation, Skip, and Send beside it.
     fn heading(&self, question: &Question, p: Palette, cx: &mut Context<ChatComposer>) -> Div {
         let count = self.questions.len();
+        let can_send = self.has_any_answer();
+        let nav = (count > 1).then(|| self.nav_controls(count, p, cx));
         div()
             .flex()
             .items_center()
             .gap_2()
             .text_xs()
             .text_color(p.muted)
-            .when(self.at > 0, |row| {
-                row.child(
-                    icon_button("chat-question-back", IconName::ChevronLeft, "Back", cx)
-                        .small()
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.previous_question(cx);
-                        })),
-                )
-            })
-            .child(question.header.clone())
-            .when(count > 1, |row| {
-                row.child(format!("{} of {count}", self.at + 1))
-            })
+            .children(nav)
+            .when(count == 1, |row| row.child(question.header.clone()))
             .child(div().flex_1())
             .child(
                 glass("chat-question-skip", p.text, cx)
@@ -239,6 +263,60 @@ impl QuestionDrawer {
                         this.skip_question(window, cx);
                     })),
             )
+            .child(
+                solid("chat-question-send", can_send, cx)
+                    .small()
+                    .label("Send")
+                    .disabled(!can_send)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.submit_questions(window, cx);
+                    })),
+            )
+    }
+
+    fn nav_controls(&self, count: usize, p: Palette, cx: &mut Context<ChatComposer>) -> Div {
+        let prev = icon_button("chat-question-back", IconName::ChevronLeft, "Previous", cx)
+            .small()
+            .disabled(self.at == 0)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.previous_question(cx);
+            }));
+        let next = icon_button("chat-question-forward", IconName::ChevronRight, "Next", cx)
+            .small()
+            .disabled(self.at + 1 >= count)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.forward_question(cx);
+            }));
+        let pills = (0..count).map(|index| {
+            let active = index == self.at;
+            let done = self.answered(index);
+            let label = format!("{}", index + 1);
+            div()
+                .id(("chat-question-step", index))
+                .cursor_pointer()
+                .px_1p5()
+                .py_0p5()
+                .rounded(px(5.))
+                .flex()
+                .items_center()
+                .gap_1()
+                .bg(if active { p.selected } else { p.faint_wash })
+                .text_color(if active { p.text } else { p.muted })
+                .hover(move |el| el.bg(p.hover))
+                .child(label)
+                .when(done, |el| el.child(icon(IconName::Check, 11.)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.select_question(index, cx);
+                }))
+        });
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(prev)
+            .children(pills)
+            .child(next)
+            .child(format!("{} of {count}", self.at + 1))
     }
 
     fn option_row(
@@ -281,18 +359,6 @@ impl QuestionDrawer {
             )
             .child(words)
             .when(chosen, |row| row.child(icon(IconName::Check, 14.)))
-    }
-
-    fn next_button(&self, cx: &mut Context<ChatComposer>) -> Div {
-        let last = self.at + 1 == self.questions.len();
-        let next = solid("chat-question-next", !self.chosen().is_empty(), cx)
-            .small()
-            .label(if last { "Send" } else { "Next" })
-            .tooltip("↩ with nothing typed")
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.next_question(None, window, cx);
-            }));
-        div().flex().justify_end().child(next)
     }
 }
 
@@ -348,11 +414,41 @@ impl ChatComposer {
         }
     }
 
-    fn previous_question(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn previous_question(&mut self, cx: &mut Context<Self>) {
         if let Asked::Question(drawer) = &mut self.asked {
             drawer.show(drawer.at.saturating_sub(1));
             cx.notify();
         }
+    }
+
+    pub(super) fn forward_question(&mut self, cx: &mut Context<Self>) {
+        if let Asked::Question(drawer) = &mut self.asked {
+            let last = drawer.questions.len().saturating_sub(1);
+            drawer.show((drawer.at + 1).min(last));
+            cx.notify();
+        }
+    }
+
+    fn select_question(&mut self, at: usize, cx: &mut Context<Self>) {
+        if let Asked::Question(drawer) = &mut self.asked
+            && at < drawer.questions.len()
+        {
+            drawer.show(at);
+            cx.notify();
+        }
+    }
+
+    fn submit_questions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.text.read(cx).value().trim().to_owned();
+        let other = (!typed.is_empty()).then_some(typed);
+        let Asked::Question(drawer) = &mut self.asked else {
+            return;
+        };
+        let Some(answers) = drawer.submit(other.clone()) else {
+            return;
+        };
+        cx.notify();
+        self.respond(Response::Question { answers }, other, window, cx);
     }
 
     /// Answers with nothing, which is what skipping says. Nothing shows any more, as all that's
@@ -386,85 +482,4 @@ impl ChatComposer {
 }
 
 #[cfg(test)]
-mod tests {
-    use koyo_agent::ids::RequestId;
-    use koyo_agent::requests::Question;
-
-    use super::QuestionDrawer;
-    use crate::chat::tests::question;
-
-    fn asked(text: &str, multi_select: bool) -> Question {
-        question(text, multi_select, &["A", "B", "C"])
-    }
-
-    fn drawer(questions: Vec<Question>) -> QuestionDrawer {
-        QuestionDrawer::new(RequestId("q".into()), questions)
-    }
-
-    #[test]
-    fn going_back_shows_what_was_chosen_and_it_can_be_changed() {
-        let mut drawer = drawer(vec![asked("one", false), asked("two", false)]);
-        assert_eq!(drawer.choose(0), Some(true));
-        assert!(drawer.go_on(None));
-        assert!(
-            drawer.chosen().is_empty(),
-            "the next one starts with nothing chosen"
-        );
-
-        drawer.show(0);
-        assert_eq!(drawer.chosen(), ["A"]);
-        assert_eq!(drawer.choose(1), Some(true));
-        assert!(drawer.go_on(None));
-        assert_eq!(drawer.choose(2), Some(true));
-        assert!(drawer.go_on(None));
-
-        let answers = drawer.finished().expect("they've all been answered");
-        assert_eq!(answers["one"], ["B"]);
-        assert_eq!(answers["two"], ["C"]);
-    }
-
-    #[test]
-    fn words_stand_for_a_single_choice_and_join_several() {
-        let mut one = drawer(vec![asked("one", false)]);
-        one.choose(0);
-        assert!(one.go_on(Some("mine".into())));
-        assert_eq!(one.answers["one"], ["mine"]);
-
-        let mut several = drawer(vec![asked("one", true)]);
-        several.choose(0);
-        several.choose(1);
-        assert!(several.go_on(Some("mine".into())));
-        assert_eq!(several.answers["one"], ["A", "B", "mine"]);
-    }
-
-    #[test]
-    fn an_answer_that_did_not_go_shows_the_last_again_as_it_was() {
-        let mut drawer = drawer(vec![asked("one", false), asked("two", true)]);
-        drawer.choose(0);
-        assert!(drawer.go_on(None));
-        drawer.choose(1);
-        assert!(drawer.go_on(None));
-        assert!(drawer.shown().is_none());
-
-        drawer.not_finished();
-
-        assert_eq!(drawer.shown().map(|shown| shown.id.as_str()), Some("two"));
-        assert_eq!(drawer.chosen(), ["B"]);
-    }
-
-    #[test]
-    fn a_preview_is_of_what_is_pointed_at_then_chosen_then_the_first() {
-        let mut with_previews = asked("one", false);
-        with_previews.options[0].preview = Some("a".into());
-        with_previews.options[2].preview = Some("c".into());
-        let mut drawer = drawer(vec![with_previews]);
-
-        assert_eq!(drawer.previewed(), Some(0));
-        drawer.choose(2);
-        assert_eq!(drawer.previewed(), Some(2));
-        drawer.pointing_at = Some(1);
-        assert_eq!(drawer.previewed(), None, "that one has none");
-        drawer.pointing_at = Some(0);
-        assert_eq!(drawer.previewed(), Some(0));
-    }
-}
+mod tests;

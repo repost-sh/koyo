@@ -1,5 +1,6 @@
 import { newId, ThreadId } from "../protocol/ids";
 import type { SubagentUsage, Thread } from "../protocol/model";
+import type { Swarm } from "../protocol/swarm";
 import type { Outcome, SubagentEvent } from "../providers/provider";
 import type { ThreadActor } from "./actor";
 import {
@@ -88,6 +89,17 @@ export class Subagents {
         this.#family.ended();
       }
     }
+  }
+
+  /** Links a swarm's members to the child thread ids spawned for each worker. */
+  linkSwarm(swarm: Swarm): Swarm {
+    return {
+      ...swarm,
+      members: swarm.members.map((member) => {
+        const linked = this.#children.get(`swarm:${member.name}`)?.actor.thread.id ?? null;
+        return { ...member, threadId: member.threadId ?? linked };
+      }),
+    };
   }
 
   /** Their session went, and those still working with it, as the chat's thread says itself. */

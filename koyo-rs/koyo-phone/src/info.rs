@@ -8,6 +8,7 @@ use koyo_chat_api::ids::Time;
 use koyo_chat_api::model::{Item, ItemStatus, Subagent};
 use koyo_chat_api::progress::{Plan, PlanPhase, PlanStep, StepStatus, Timed};
 use koyo_chat_api::replica::Replica;
+use koyo_chat_api::swarm::{Artifact, Swarm};
 use koyo_chat_api::words::{
     NEARLY_FULL, PlanNote, context_line, context_percent, percent, phase_count, plan_count,
     plan_doubted_at, subagent_status,
@@ -23,6 +24,12 @@ pub struct Info {
     pub context: Option<Context>,
     /// The plan its agent keeps of its task.
     pub progress: Option<Progress>,
+    /// The swarm coordinated from this chat, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swarm: Option<Swarm>,
+    /// Structured Markdown artifacts written by this chat's agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<Artifact>,
 }
 
 /// A subagent: what it was asked to do, how it's doing and since when.
@@ -30,6 +37,12 @@ pub struct Info {
 pub struct Agent {
     pub id: String,
     pub description: String,
+    /// Its kind, the provider's.
+    #[serde(rename = "agent_type", default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The chat of its own work, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
     /// "Running", "Completed", "Failed".
     pub says: String,
     /// Whether it works now, rather than being done with.
@@ -118,6 +131,8 @@ impl Info {
             subagents: replica.subagents().map(|(item, agent)| Agent::of(item, agent)).collect(),
             context: replica.context().map(|(held, room)| Context::of(held, room)),
             progress: (replica.thread.progress.as_ref()).map(|plan| Progress::of(plan, replica)),
+            swarm: replica.thread.swarm.clone(),
+            artifacts: replica.thread.artifacts.clone(),
         }
     }
 }
@@ -127,6 +142,8 @@ impl Agent {
         Agent {
             id: item.id.to_string(),
             description: agent.description.clone(),
+            kind: agent.agent_type.clone(),
+            thread_id: agent.thread_id.as_ref().map(ToString::to_string),
             says: subagent_status(item.status).to_owned(),
             working: item.status.is_open(),
             failed: item.status == ItemStatus::Failed,

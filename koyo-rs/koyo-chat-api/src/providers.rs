@@ -77,6 +77,7 @@ pub struct Machine {
     pub claude_path: Option<String>,
     pub antigravity_path: Option<String>,
     pub antigravity_profile: Option<AntigravityProfileConfig>,
+    pub antigravity_sandbox: bool,
     pub gemini_path: Option<String>,
     pub opencode_path: Option<String>,
     pub cli: BTreeMap<String, CliMachine>,
@@ -113,6 +114,10 @@ pub struct ProviderCapabilities {
     pub rewind: bool,
     pub restore_files: bool,
     pub subagents: bool,
+    #[serde(default)]
+    pub fork: bool,
+    #[serde(default)]
+    pub multimodal: bool,
 }
 
 impl ProviderCapabilities {
@@ -128,6 +133,8 @@ impl ProviderCapabilities {
             rewind: true,
             restore_files: true,
             subagents: true,
+            fork: false,
+            multimodal: false,
         }
     }
 }

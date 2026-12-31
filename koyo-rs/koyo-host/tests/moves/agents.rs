@@ -120,6 +120,8 @@ impl Chats {
             permission: None,
             plan: false,
             brief: None,
+            additional_directories: Vec::new(),
+            agent: None,
         };
         self.client.call::<ThreadsCreate>(params).unwrap().id
     }

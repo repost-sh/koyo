@@ -207,6 +207,21 @@ private struct SessionScreenToolbar: ToolbarContent {
                 }
                 SettingsMenuSection()
             }
+        } else if case .chat(let host, let ref) = route {
+            let chat = phone.chat(ChatKey(host: host, thread: ref.id))
+            SessionToolbar(width: width) {
+                HStack(spacing: 8) {
+                    ProviderMark(provider: chat.thread?.provider, size: 18)
+                    Text(Words.chatTitle(chat.thread?.title ?? ""))
+                        .font(.headline)
+                        .lineLimit(1)
+                }
+            } actions: {
+                if let stop {
+                    Button(Words.stop, systemImage: "stop", action: stop)
+                }
+                SettingsMenuSection()
+            }
         }
     }
 }

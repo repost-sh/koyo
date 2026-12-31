@@ -20,7 +20,7 @@ use koyo_chat_api::ids::{ItemId, MessageId, ThreadId};
 use koyo_chat_api::kept::{self, Rendition};
 use koyo_chat_api::methods::{
     Catalog, CatalogParams, CreateParams, Delivery, GetCatalog, OpenParams, SendParams, StopParams,
-    TabParams, ThreadParams, ThreadsCreate, ThreadsPictures, ThreadsRead, ThreadsTab,
+    TabParams, ThreadParams, ThreadsCreate, ThreadsFork, ThreadsPictures, ThreadsRead, ThreadsTab,
     ThreadsUpdate, TurnsSend, TurnsStop, UpdateParams,
 };
 use koyo_chat_api::model::{Attachment, Item, Prompt, Thread};
@@ -94,8 +94,17 @@ pub fn create(shared: &Arc<Shared>, host: DeviceId, cwd: String) -> Result<Threa
         permission: None,
         plan: false,
         brief: None,
+        additional_directories: Vec::new(),
+        agent: None,
     };
     shared.answer(host, services.chats.request::<ThreadsCreate>(&params))
+}
+
+/// Forks `thread` on `host` into a new branched conversation.
+pub fn fork(shared: &Arc<Shared>, host: DeviceId, thread: ThreadId) -> Result<Thread, PhoneError> {
+    let services = shared.services(host)?;
+    let params = ThreadParams { thread_id: thread };
+    shared.answer(host, services.chats.request::<ThreadsFork>(&params))
 }
 
 /// Returns the full item `item_id` from the local open or cached replica for `thread` on `host`,

@@ -58,6 +58,14 @@ message Thread {
   // Its change number: each step of its agent's raises it, and a client catching up names the
   // one it has.
   uint64 seq = 24;
+  // The swarm coordinated from this chat, once its agent started one.
+  Swarm swarm = 25;
+  // Artifacts the chat's agent wrote (plans, reports, walkthroughs).
+  repeated Artifact artifacts = 26;
+  // Extra directories added to the chat's workspace context beyond `cwd`.
+  repeated string additional_directories = 27;
+  // Custom agent profile name selected for the chat, if any.
+  optional string agent = 28;
 }
 
 // Where a chat's title came from.
@@ -1013,6 +1021,122 @@ message ChatViewStatus {
   optional string instructions = 2;
 }
 
+// A swarm coordinated from a chat: its goal, threads, members, shared board, and screenshots.
+message Swarm {
+  // Its id.
+  string id = 1;
+  // Its title.
+  string title = 2;
+  // Its high-level goal from `plan.json`, if set.
+  SwarmGoal goal = 3;
+  // Workstreams grouping members by outcome.
+  repeated SwarmThread threads = 4;
+  // The coordinator and every worker.
+  repeated SwarmMember members = 5;
+  // Recent posts on the shared message board, in order.
+  repeated SwarmPost posts = 6;
+  // Screenshots flagged by workers on the board.
+  repeated SwarmScreenshot screenshots = 7;
+}
+
+// A swarm's headline goal.
+message SwarmGoal {
+  // Short title.
+  string title = 1;
+  // One-line summary.
+  string line = 2;
+}
+
+// One outcome group of a swarm's plan.
+message SwarmThread {
+  // Its id.
+  string id = 1;
+  // Its title.
+  string title = 2;
+  // What it delivers.
+  string goal = 3;
+  // The member names assigned to it.
+  repeated string members = 4;
+}
+
+// One member of a swarm.
+message SwarmMember {
+  // Its roster name (such as `coordinator`, `parser`, `verifier`).
+  string name = 1;
+  // Its role (`coordinator` or `worker`).
+  string role = 2;
+  // Where it stands.
+  SwarmMemberState state = 3;
+  // Model id it runs on, when known.
+  optional string model = 4;
+  // Workspace isolation mode (`inherit`, `share`, `branch`).
+  optional string workspace = 5;
+  // Short description of what it owns from `plan.json`.
+  optional string task = 6;
+  // Koyo child thread id for opening its live conversation, when linked.
+  optional string thread_id = 7;
+  // Highest board sequence number it has read.
+  uint64 last_seq = 8;
+}
+
+// Where a swarm member stands.
+enum SwarmMemberState {
+  // Not said.
+  SWARM_MEMBER_STATE_UNSPECIFIED = 0;
+  // Running a turn.
+  SWARM_MEMBER_STATE_WORKING = 1;
+  // Asleep on the board until mentioned.
+  SWARM_MEMBER_STATE_WAITING = 2;
+  // Not loaded; wakes on mention.
+  SWARM_MEMBER_STATE_STOPPED = 3;
+  // Permanently removed.
+  SWARM_MEMBER_STATE_KILLED = 4;
+}
+
+// One post on a swarm's shared board.
+message SwarmPost {
+  // Sequential post number.
+  uint64 seq = 1;
+  // Roster name of who posted it.
+  string author = 2;
+  // The message text.
+  string text = 3;
+  // Kind of post (such as `brief`), if marked.
+  optional string kind = 4;
+  // Channel name (such as `parser`), if posted outside `main`.
+  optional string channel = 5;
+  // When it was posted.
+  optional string at = 6;
+}
+
+// A screenshot flagged by a swarm worker on the board.
+message SwarmScreenshot {
+  // File path on the host.
+  string path = 1;
+  // Short caption of what changed.
+  string caption = 2;
+  // Roster name of the worker who posted it.
+  string author = 3;
+  // Board sequence number that flagged it.
+  uint64 seq = 4;
+}
+
+// A structured Markdown artifact written by a chat's agent.
+message Artifact {
+  // File path on the host.
+  string path = 1;
+  // Short title shown in lists.
+  string title = 2;
+  // Summary provided by the agent, if any.
+  optional string summary = 3;
+  // Whether the artifact is meant for the person to read.
+  bool user_facing = 4;
+  // Whether the agent asked the person to review and approve it.
+  bool request_feedback = 5;
+  // Bounded Markdown content so Desktop and Mobile can render it remotely.
+  optional string content = 6;
+}
+
 // What a provider's conversations support.
 message ProviderCapabilities {
   // A message joins a running turn.
@@ -1031,6 +1155,10 @@ message ProviderCapabilities {
   bool restore_files = 7;
   // An agent starts subagents.
   bool subagents = 8;
+  // A conversation can be forked into a new chat.
+  bool fork = 9;
+  // A message attaches non-image media such as audio, video, or PDFs inline.
+  bool multimodal = 10;
 }
 
 // How a provider's chats run in its own CLI under Koyo's settings as they are. A new chat starts

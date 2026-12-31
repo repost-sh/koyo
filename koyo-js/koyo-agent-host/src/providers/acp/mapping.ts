@@ -1,11 +1,11 @@
 import type { Catalog, Command, Model } from "../../protocol/methods";
-import type {
+import {
   Effort,
-  Hunk,
-  Item,
-  Mode,
-  Todo,
-  ToolFamily,
+  type Hunk,
+  type Item,
+  type Mode,
+  type Todo,
+  type ToolFamily,
 } from "../../protocol/model";
 import type { ItemBody } from "../provider";
 import {
@@ -122,6 +122,34 @@ function effortsOf(option: ConfigOption | undefined): Effort[] {
   return [...seen];
 }
 
+function perModelEfforts(
+  id: string,
+  legacy: SessionModels | undefined,
+  fallback: readonly Effort[],
+): Effort[] {
+  const available = legacy?.availableModels;
+  if (available === undefined || available.length === 0) {
+    return [...fallback];
+  }
+  const prefix = `${id}-`;
+  const found = new Set<Effort>();
+  let exact = false;
+  for (const entry of available) {
+    if (entry.modelId === id) {
+      exact = true;
+    } else if (entry.modelId.startsWith(prefix)) {
+      const mapped = effortFromAcp(entry.modelId.slice(prefix.length));
+      if (mapped !== undefined) {
+        found.add(mapped);
+      }
+    }
+  }
+  if (found.size > 0) {
+    return Effort.options.filter((level) => found.has(level));
+  }
+  return exact ? [] : [...fallback];
+}
+
 function modelsOf(
   option: ConfigOption | undefined,
   legacy: SessionModels | undefined,
@@ -135,7 +163,7 @@ function modelsOf(
     name,
     label: name,
     runs: null,
-    efforts: [...efforts],
+    efforts: option === undefined ? [...efforts] : perModelEfforts(id, legacy, efforts),
     fast: false,
     auto: false,
   }));
@@ -266,17 +294,12 @@ function familyByName(name: string): ToolFamily {
 /** Extracts text from an ACP `ContentBlock`, if present. */
 export function blockText(block: ContentBlock): string {
   switch (block.type) {
-    case "text": {
-      return block.text;
-    }
-    case "resource": {
-      return block.resource.text ?? "";
-    }
+    case "text": { return block.text; }
+    case "resource": { return block.resource.text ?? ""; }
     case "image":
+    case "audio":
     case "resource_link":
-    case "unknown": {
-      return "";
-    }
+    case "unknown": { return ""; }
   }
 }
 
@@ -362,14 +385,21 @@ function extractPatch(content: readonly ToolCallContent[] | undefined): Hunk[] |
   return hunks.length === 0 ? null : hunks;
 }
 
-/** The pictures `content` has, of the types a chat shows. */
+/** The pictures `content` has, of the types a chat shows (inline images or image resources). */
 export function picturesIn(content: readonly ToolCallContent[] | undefined): Picture[] {
   return (content ?? []).flatMap((entry) => {
-    if (entry.type !== "content" || entry.content.type !== "image") {
+    if (entry.type !== "content") {
       return [];
     }
-    const mime = imageMime(entry.content.mimeType);
-    return mime === undefined ? [] : [{ mime, data: entry.content.data }];
+    if (entry.content.type === "image") {
+      const mime = imageMime(entry.content.mimeType);
+      return mime === undefined ? [] : [{ mime, data: entry.content.data }];
+    }
+    if (entry.content.type === "resource" && entry.content.resource.blob !== undefined) {
+      const mime = imageMime(entry.content.resource.mimeType ?? "");
+      return mime === undefined ? [] : [{ mime, data: entry.content.resource.blob }];
+    }
+    return [];
   });
 }
 
@@ -441,28 +471,25 @@ export function mapPlan(entries: readonly PlanEntry[]): ItemBody {
 }
 
 function todoStatus(status: string): Todo["status"] {
-  switch (status) {
-    case "completed": {
-      return "completed";
-    }
-    case "in_progress": {
-      return "in_progress";
-    }
-    default: {
-      return "pending";
-    }
+  if (status === "completed") {
+    return "completed";
   }
+  return status === "in_progress" ? "in_progress" : "pending";
 }
 
 /** Formats a `PreparedPrompt` into ACP `session/prompt` content blocks. */
 export function promptBlocks(prepared: PreparedPrompt): ContentBlock[] {
-  const images: ContentBlock[] = prepared.images.map(({ mime, data }) => ({
-    type: "image",
-    mimeType: mime,
-    data,
-  }));
+  const images: ContentBlock[] = prepared.images.map(({ mime, data }) => (
+    { type: "image", mimeType: mime, data }
+  ));
+  const audio: ContentBlock[] = prepared.audio.map(({ mime, data }) => (
+    { type: "audio", mimeType: mime, data }
+  ));
+  const resources: ContentBlock[] = prepared.resources.map(({ uri, mime, blob }) => (
+    { type: "resource", resource: { uri, mimeType: mime, blob } }
+  ));
   const words: ContentBlock[] = prepared.text === ""
     ? []
     : [{ type: "text", text: prepared.text }];
-  return [...images, ...words];
+  return [...images, ...audio, ...resources, ...words];
 }

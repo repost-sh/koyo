@@ -1,6 +1,7 @@
+import type { ChecklistEntry } from "../../progress/entries";
 import type { AccountLimits } from "../../protocol/limits";
 import type { Command } from "../../protocol/methods";
-import type { Item } from "../../protocol/model";
+import type { Item, StepStatus } from "../../protocol/model";
 import type { SessionSink } from "../provider";
 import type { ToolBody } from "../shared/bounds";
 import type { Picture } from "../shared/prompts";
@@ -20,6 +21,7 @@ export interface StreamCallbacks {
   readonly onCommands: (commands: Command[]) => void;
   readonly onMode: (modeId: string) => void;
   readonly onMeta: (meta: Meta) => void;
+  readonly onTool?: ((call: ToolCallPayload, status: Item["status"]) => boolean) | undefined;
   readonly extractLimits?: ((meta: Meta) => AccountLimits | null) | undefined;
 }
 
@@ -187,6 +189,7 @@ export class AcpStream {
           this.#sink.event({ type: "item.started", key, item });
         }
         this.#sink.event({ type: "item.updated", key, item, status: "completed" });
+        this.#sink.plan.sync(checklistEntries(update.entries));
         return;
       }
       case "usage_update": {
@@ -211,12 +214,15 @@ export class AcpStream {
     update: Extract<SessionUpdate, { readonly sessionUpdate: "tool_call" | "tool_call_update" }>,
   ): void {
     const prev = this.#tools.get(update.toolCallId);
+    const mapped = mapToolCall(update, prev, this.#declined.has(update.toolCallId));
+    const { body: item, status } = mapped;
     if (prev === undefined) {
       this.flush();
     }
-    const mapped = mapToolCall(update, prev, this.#declined.has(update.toolCallId));
-    this.#tools.set(update.toolCallId, mapped.body);
-    const { body: item, status } = mapped;
+    this.#tools.set(update.toolCallId, item);
+    if (this.#callbacks.onTool?.(update, status) === true) {
+      return;
+    }
     const pictures = this.#picturesGiven(update, status);
     const key = `tool:${update.toolCallId}`;
     if (prev === undefined) {
@@ -260,5 +266,37 @@ export class AcpStream {
     }
     this.#stream.text += text;
     this.#sink.event({ type: "item.appended", key: this.#stream.key, text });
+  }
+}
+
+function checklistEntries(
+  entries: readonly { readonly content: string; readonly status: string }[],
+): ChecklistEntry[] {
+  return entries.map((entry) => ({
+    content: entry.content,
+    status: stepStatusOf(entry.status),
+  }));
+}
+
+function stepStatusOf(status: string): StepStatus {
+  switch (status) {
+    case "completed":
+    case "done": {
+      return "done";
+    }
+    case "in_progress":
+    case "running": {
+      return "running";
+    }
+    case "skipped": {
+      return "skipped";
+    }
+    case "failed":
+    case "blocked": {
+      return "blocked";
+    }
+    default: {
+      return "pending";
+    }
   }
 }

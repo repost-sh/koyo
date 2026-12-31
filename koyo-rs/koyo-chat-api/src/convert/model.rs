@@ -12,6 +12,7 @@ use crate::model::{
 };
 use crate::moves::{Arrival, Place};
 use crate::progress::{Plan, PlanPhase, PlanStep};
+use crate::swarm::{Artifact, Swarm};
 
 fn time(time: Option<Time>) -> Option<String> {
     time.map(|time| time.0)
@@ -47,6 +48,10 @@ impl From<Thread> for pb::Thread {
             folders: thread.folders,
             arrival: thread.arrival.map(Into::into),
             brief: number(thread.brief),
+            swarm: thread.swarm.map(Into::into),
+            artifacts: thread.artifacts.into_iter().map(Into::into).collect(),
+            additional_directories: thread.additional_directories,
+            agent: thread.agent,
             created_at: thread.created_at.0,
             updated_at: thread.updated_at.0,
             read_at: time(thread.read_at),
@@ -85,6 +90,10 @@ impl TryFrom<pb::Thread> for Thread {
             folders: wire.folders,
             arrival: wire.arrival.map(Arrival::try_from).transpose()?,
             brief: Enum::of(wire.brief)?,
+            swarm: wire.swarm.map(Swarm::try_from).transpose()?,
+            artifacts: wire.artifacts.into_iter().map(Artifact::from).collect(),
+            additional_directories: wire.additional_directories,
+            agent: wire.agent,
             created_at: Time(wire.created_at),
             updated_at: Time(wire.updated_at),
             read_at: of_time(wire.read_at),

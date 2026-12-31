@@ -16,6 +16,7 @@ use koyo_workspace_control::words::checkout as words;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+mod artifacts;
 mod card;
 mod commit_dialog;
 mod controls;
@@ -23,6 +24,7 @@ mod git_actions;
 mod progress;
 mod scripts;
 mod subagents;
+mod swarm;
 
 #[cfg(test)]
 pub(in crate::chat) use git_actions::{commit_files, went_old};
@@ -30,7 +32,7 @@ pub(super) use git_actions::window_active_again;
 pub(in crate::chat) use card::Card;
 pub(in crate::chat) use controls::Controls;
 
-use super::ChatView;
+use super::{ChatView, ChatViewEvent};
 use crate::checkout::Checkout;
 use crate::editor::ShowChangesInTab;
 use crate::menu::MenuItem;
@@ -112,6 +114,30 @@ impl ChatView {
     pub fn card(&self) -> AnyView {
         self.card.clone().into()
     }
+
+    /// Forks the currently shown chat into a new branched conversation tab.
+    pub(super) fn fork_chat(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.showing().map(|shown| shown.id.clone()) else {
+            return;
+        };
+        let forking = self.chats.update(cx, |chats, cx| chats.fork(&id, cx));
+        cx.spawn(async move |view, cx| {
+            match forking.await {
+                Ok(thread) => {
+                    view.update(cx, |_, cx| {
+                        cx.emit(ChatViewEvent::Forked {
+                            id: thread.id,
+                            cwd: PathBuf::from(thread.cwd),
+                            provider: thread.provider,
+                        });
+                    })
+                    .ok();
+                }
+                Err(error) => log::warn!("forking chat failed: {error}"),
+            }
+        })
+        .detach();
+    }
 }
 
 /// The card's parts, one under another, as tall as what they show.
@@ -142,6 +168,9 @@ fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
             .shows(DetailsItem::Subagents)
             .then(|| subagents::section(view, replica, p, cx))
             .flatten(),
+        swarm::section(replica, p, cx),
+        artifacts::section(replica, p, cx),
+        session_section(view, replica, p, cx),
         choice
             .shows(DetailsItem::Context)
             .then(|| context(replica, p))
@@ -242,6 +271,55 @@ fn changes(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> {
                 window.dispatch_action(Box::new(ShowChangesInTab), cx);
             }),
     ))
+}
+
+fn session_section(
+    view: &ChatView,
+    replica: Option<&Replica>,
+    p: Palette,
+    cx: &Context<ChatView>,
+) -> Option<Div> {
+    let thread = &replica?.thread;
+    let can_fork = thread.session_id.is_some()
+        && crate::chat::catalog::capabilities_in(
+            view.chats.read(cx).providers().read(cx),
+            &thread.provider,
+        )
+        .fork;
+    let has_agent = thread.agent.as_ref().is_some_and(|name| !name.is_empty());
+    let has_dirs = !thread.additional_directories.is_empty();
+    if !can_fork && !has_agent && !has_dirs {
+        return None;
+    }
+    let mut column = div().flex().flex_col();
+    if let Some(agent) = thread.agent.as_ref().filter(|name| !name.is_empty()) {
+        column = column.child(
+            row(IconName::Bot, p)
+                .child(cut_to_fit(agent.clone()).flex_1().min_w_0())
+                .child(meta("Agent", p.muted)),
+        );
+    }
+    for dir in &thread.additional_directories {
+        let label = std::path::Path::new(dir)
+            .file_name()
+            .map_or_else(|| dir.clone(), |name| name.to_string_lossy().into_owned());
+        column = column.child(
+            row(IconName::Folder, p)
+                .child(cut_to_fit(label).flex_1().min_w_0())
+                .child(meta("Extra", p.muted)),
+        );
+    }
+    if can_fork {
+        let line = row(IconName::GitBranch, p).child(div().flex_1().min_w_0().child("Fork chat"));
+        column = column.child(
+            clickable(line, "chat-details-fork", p).on_click(cx.listener(
+                |view, _: &ClickEvent, _, cx| {
+                    view.fork_chat(cx);
+                },
+            )),
+        );
+    }
+    Some(column)
 }
 
 fn context(replica: Option<&Replica>, p: Palette) -> Option<Div> {

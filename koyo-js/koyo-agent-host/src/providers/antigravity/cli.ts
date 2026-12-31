@@ -92,9 +92,13 @@ export function antigravityAdds(folder: string): string[] {
   return ["--settings", sessionSettings(folder)];
 }
 
-/** What the person's settings come to as `agy`'s arguments: the mode, then their own. */
+/** What the person's settings come to as `agy`'s arguments: the mode, sandbox, then their own. */
 export function antigravityOwn(config: Config): string[] {
-  return [...modeArgs(cliMode(config, "antigravity")), ...ownArgs(config, "antigravity")];
+  return [
+    ...modeArgs(cliMode(config, "antigravity")),
+    ...(config.antigravitySandbox ? ["--sandbox"] : []),
+    ...ownArgs(config, "antigravity"),
+  ];
 }
 
 /** `agy`'s own word for each of Koyo's modes; asking is what it does when told nothing. */
@@ -274,6 +278,7 @@ const Given = z.object({
   tool_confirmation_pending: z.boolean().optional(),
   /** How many things the session runs in the background, while it has any. */
   task_count: z.number().optional(),
+  subagent_count: z.number().optional(),
   cycle_mode: z.string().optional(),
 });
 type Given = z.infer<typeof Given>;
@@ -387,7 +392,9 @@ export function antigravityReport(
   const state = stateOf(given);
   return {
     state,
-    beside: state === undefined ? undefined : { subagents: 0, tasks: given.task_count ?? 0 },
+    beside: state === undefined
+      ? undefined
+      : { subagents: given.subagent_count ?? 0, tasks: given.task_count ?? 0 },
     conversation: filled(given.conversation_id),
     title,
     mode: modeOf(given.cycle_mode),

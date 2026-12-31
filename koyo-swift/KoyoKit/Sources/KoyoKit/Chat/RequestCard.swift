@@ -12,8 +12,13 @@ struct RequestCard: View {
     let words: RowWords
     let session: ChatSession
     @State private var chosen: [String: Set<String>] = [:]
+    @State private var questionIndex = 0
 
     private var answering: Bool { asking && request.status == .pending }
+
+    private var hasAnyAnswer: Bool {
+        chosen.values.contains { !$0.isEmpty }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -48,21 +53,7 @@ struct RequestCard: View {
                     }
                 }
             case .question(let questions):
-                ForEach(questions) { question in
-                    QuestionView(
-                        question: question,
-                        answering: answering,
-                        chosen: choice(of: question)
-                    ) {
-                        if questions.count == 1, !question.multiSelect {
-                            respond(.question(answers: answers))
-                        }
-                    }
-                }
-                if answering, questions.count > 1 || questions.contains(where: \.multiSelect) {
-                    answer(Words.send, .question(answers: answers), prominent: true)
-                        .disabled(chosen.values.allSatisfy(\.isEmpty))
-                }
+                questionContent(questions)
             case .plan(let markdown):
                 MarkdownView(text: markdown).equatable()
                 if let outcome = words.line {
@@ -87,6 +78,74 @@ struct RequestCard: View {
                     .strokeBorder(Color.accentColor.opacity(0.6), lineWidth: 1)
             }
         }
+    }
+
+    @ViewBuilder
+    private func questionContent(_ questions: [Question]) -> some View {
+        let safeIndex = min(questionIndex, max(0, questions.count - 1))
+        if answering {
+            questionHeader(questions, current: safeIndex)
+        }
+        if safeIndex < questions.count {
+            let current = questions[safeIndex]
+            QuestionView(
+                question: current,
+                answering: answering,
+                chosen: choice(of: current)
+            ) {
+                if questions.count == 1, !current.multiSelect {
+                    respond(.question(answers: answers))
+                } else if !current.multiSelect, safeIndex + 1 < questions.count {
+                    questionIndex = safeIndex + 1
+                }
+            }
+        }
+    }
+
+    private func questionHeader(_ questions: [Question], current: Int) -> some View {
+        HStack(spacing: 6) {
+            if questions.count > 1 {
+                Button {
+                    questionIndex = max(0, current - 1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .disabled(current == 0)
+                ForEach(questions.indices, id: \.self) { index in
+                    let done = !(chosen[questions[index].id] ?? []).isEmpty
+                    Button {
+                        questionIndex = index
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text("\(index + 1)")
+                            if done {
+                                Image(systemName: "checkmark")
+                                    .font(.caption2)
+                            }
+                        }
+                        .font(.caption.weight(index == current ? .semibold : .regular))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(
+                            index == current ? Color.accentColor.opacity(0.22) : Color.clear
+                        )
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    questionIndex = min(questions.count - 1, current + 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .disabled(current + 1 >= questions.count)
+            }
+            Spacer(minLength: 4)
+            answer("Skip", .question(answers: [:]))
+            answer(Words.send, .question(answers: answers), prominent: true)
+                .disabled(!hasAnyAnswer)
+        }
+        .font(.caption)
     }
 
     private func choice(of question: Question) -> Binding<Set<String>> {

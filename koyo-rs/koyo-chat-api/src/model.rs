@@ -112,6 +112,18 @@ pub struct Thread {
     /// a thread kept from before briefs.
     #[serde(default)]
     pub brief: Option<Brief>,
+    /// The swarm coordinated from this chat, once its agent started one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swarm: Option<super::swarm::Swarm>,
+    /// Structured Markdown artifacts written by this chat's agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<super::swarm::Artifact>,
+    /// Extra directories added to this chat's workspace context beyond `cwd`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_directories: Vec<String>,
+    /// Custom agent profile name selected for this chat, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     pub created_at: Time,
     pub updated_at: Time,
     pub read_at: Option<Time>,

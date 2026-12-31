@@ -26,6 +26,7 @@ import {
 } from "./enums";
 import { readItem, wireItem } from "./items";
 import { readRequest, wireRequest } from "./requests";
+import { readArtifact, readSwarm, wireArtifact, wireSwarm } from "./swarm";
 import { given, id, orNone, orNull } from "./values";
 
 /** A chat as the wire has it. */
@@ -51,6 +52,10 @@ export function wireThread(thread: Thread): pb.Thread {
     folders: thread.folders,
     arrival: thread.arrival === null ? undefined : wireArrival(thread.arrival),
     brief: BRIEF.wireOrNone(thread.brief),
+    swarm: thread.swarm === null ? undefined : wireSwarm(thread.swarm),
+    artifacts: thread.artifacts.map(wireArtifact),
+    additionalDirectories: thread.additionalDirectories,
+    agent: orNone(thread.agent),
     createdAt: thread.createdAt,
     updatedAt: thread.updatedAt,
     readAt: orNone(thread.readAt),
@@ -87,6 +92,10 @@ export function readThread(wire: pb.Thread): Thread {
     folders: wire.folders,
     arrival: wire.arrival === undefined ? null : readArrival(wire.arrival),
     brief: BRIEF.readOrNone(wire.brief, "A brief"),
+    swarm: wire.swarm === undefined ? null : readSwarm(wire.swarm),
+    artifacts: wire.artifacts.map(readArtifact),
+    additionalDirectories: wire.additionalDirectories,
+    agent: orNull(wire.agent),
     createdAt: wire.createdAt,
     updatedAt: wire.updatedAt,
     readAt: orNull(wire.readAt),

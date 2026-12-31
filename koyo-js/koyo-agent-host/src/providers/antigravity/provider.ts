@@ -33,12 +33,18 @@ import {
   extractAntigravityMeta,
   isAntigravityInteraction,
 } from "./meta";
+import { AntigravityObserver } from "./subagents";
 
 export const ANTIGRAVITY_CAPABILITIES: Capabilities = {
   ...NO_CAPABILITIES,
   steer: true,
   resume: true,
   images: true,
+  compact: true,
+  plan: true,
+  subagents: true,
+  fork: true,
+  multimodal: true,
 };
 
 /** External dependencies injected into `AntigravityProvider` for unit tests. */
@@ -48,6 +54,7 @@ export interface AntigravityDeps extends AcpProviderDeps {
 
 class AntigravityState {
   profile: AntigravityProfileConfig | null = null;
+  sandbox = false;
   tier: string | null = null;
   email: string | null = null;
   #prepared: Promise<void> | null = null;
@@ -57,14 +64,19 @@ class AntigravityState {
     this.#prepareFn = prepareFn;
   }
 
-  setProfile(next: AntigravityProfileConfig | null): boolean {
-    if (sameProfile(this.profile, next)) {
+  setConfig(next: AntigravityProfileConfig | null, sandbox: boolean): boolean {
+    const profileChanged = !sameProfile(this.profile, next);
+    const sandboxChanged = this.sandbox !== sandbox;
+    if (!profileChanged && !sandboxChanged) {
       return false;
     }
-    this.profile = next;
-    this.#prepared = null;
-    this.tier = null;
-    this.email = null;
+    this.sandbox = sandbox;
+    if (profileChanged) {
+      this.profile = next;
+      this.#prepared = null;
+      this.tier = null;
+      this.email = null;
+    }
     return true;
   }
 
@@ -89,6 +101,7 @@ export class AntigravityProvider extends AcpProvider {
       id: "antigravity",
       name: ANTIGRAVITY_NAME,
       capabilities: ANTIGRAVITY_CAPABILITIES,
+      briefs: true,
       installCommand: ANTIGRAVITY_INSTALL,
       signInCommand: ANTIGRAVITY_SIGN_IN,
       missing: {
@@ -103,10 +116,10 @@ export class AntigravityProvider extends AcpProvider {
           + "latest.",
       },
       suspendedUrl: ANTIGRAVITY_APPEAL_URL,
-      args: () => antigravityArgs(state.profile),
+      args: (spec) => antigravityArgs(state.profile, state.sandbox, spec),
       authMethodId: () => antigravityAuthMethodId(state.profile?.authMethod),
-      onConfig: (config) => state.setProfile(config.antigravityProfile),
-      cacheScope: () => profileScope(state.profile),
+      onConfig: (config) => state.setConfig(config.antigravityProfile, config.antigravitySandbox),
+      cacheScope: () => `${profileScope(state.profile)}:${state.sandbox ? "sandbox" : "plain"}`,
       prepare: async (env) => {
         await state.prepare(env);
       },
@@ -129,6 +142,7 @@ export class AntigravityProvider extends AcpProvider {
         extractLimits: antigravityExtractLimits,
         isInteraction: isAntigravityInteraction,
         optionWarning: antigravityOptionWarning,
+        createObserver: (sink) => new AntigravityObserver(sink, () => state.profile),
       },
       instructions: (config) => antigravitySystemPrompt(config.koyoTools !== null),
       cli: {

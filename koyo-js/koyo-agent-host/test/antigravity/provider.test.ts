@@ -375,6 +375,28 @@ describe("AntigravityProvider", () => {
     await session.close();
   });
 
+  test("session appends chat brief even while Koyo's instructions are off", async () => {
+    const packets: RpcPacket[] = [];
+    const provider = makeProvider(() => makePeer({
+      systemPromptAppend: true,
+      onPacket: (packet) => {
+        packets.push(packet);
+      },
+    }));
+    expect(provider.briefs).toBe(true);
+    const sink = new Sink();
+    const spec = acpSpec({ instructions: false, brief: "environment" });
+    const session = provider.open(spec, sink);
+    session.start(turnOf("set up env"));
+    await sink.finished;
+
+    const sessionNew = packets.find((packet) => packet.method === "session/new");
+    const metaText = JSON.stringify(sessionNew?.params?.["_meta"]);
+    expect(metaText).toContain("<environment-setup>");
+    expect(metaText).not.toContain("Koyo shows your replies as Markdown");
+    await session.close();
+  });
+
   test("title is undefined and unsupported rewind/restore reject with conflict", async () => {
     const provider = makeProvider(() => makePeer());
     expect(await provider.title()).toBeUndefined();

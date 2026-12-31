@@ -63,6 +63,8 @@ service ChatService {
   rpc MarkThreadRead(MarkThreadReadRequest) returns (MarkThreadReadResponse);
   // Deletes a chat, with its rows and what it attaches.
   rpc DeleteThread(DeleteThreadRequest) returns (DeleteThreadResponse);
+  // Forks a chat into a new chat branching from its current conversation state.
+  rpc ForkThread(ForkThreadRequest) returns (ForkThreadResponse);
   // What going back to before a turn could do to the files the chat changed since.
   rpc GetFilesBack(GetFilesBackRequest) returns (GetFilesBackResponse);
   // Goes back to before a turn, the files too if asked, and says what the person said then.
@@ -372,6 +374,10 @@ message CreateThreadRequest {
   bool plan = 7;
   // What it's made to do; unspecified for a plain chat.
   Brief brief = 8;
+  // Extra directories added to the chat's workspace context beyond `cwd`.
+  repeated string additional_directories = 9;
+  // Custom agent profile name selected for the chat, if any.
+  optional string agent = 10;
 }
 
 // The chat made.
@@ -542,6 +548,20 @@ message DeleteThreadRequest {
 
 // The chat deleted.
 message DeleteThreadResponse {}
+
+// Fork a chat into a new branch of its conversation.
+message ForkThreadRequest {
+  // The chat to fork from.
+  string thread_id = 1;
+}
+
+// The forked chat.
+message ForkThreadResponse {
+  // The newly created forked chat.
+  Thread thread = 1;
+  // How many changes the caller's session was sent by `FollowThreads` before this answer.
+  uint64 told = 2;
+}
 
 // Read what going back would do to the files.
 message GetFilesBackRequest {

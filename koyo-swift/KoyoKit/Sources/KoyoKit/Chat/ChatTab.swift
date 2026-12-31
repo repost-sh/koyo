@@ -32,8 +32,10 @@ final class ChatTab {
     }
 
     /// Whether it's closed: here, once its host has it closed, or on any other device, as its
-    /// host says.
-    var ended: Bool { closed || session.thread?.tabOpen == false }
+    /// host says. A subagent's own thread (`parent != nil`) has no tab of its own and stays open.
+    var ended: Bool {
+        closed || (session.thread?.parent == nil && session.thread?.tabOpen == false)
+    }
 
     /// Whether a turn of it works now, which a person can stop.
     var working: Bool { session.isWorking }

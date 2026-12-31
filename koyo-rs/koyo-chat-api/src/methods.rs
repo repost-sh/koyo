@@ -95,14 +95,12 @@ methods! {
     ThreadsHistory(HistoryParams) -> Rows = chat.get_thread_history(GetThreadHistoryRequest);
     ThreadsPictures(ThreadParams) -> Vec<Attachment> = chat.list_thread_pictures(ListThreadPicturesRequest);
     ThreadsUpdate(UpdateParams) -> Thread = chat.update_thread(UpdateThreadRequest);
-    /// Whether a tab shows the thread. A chat no tab shows any more is stopped, which the answer
-    /// doesn't wait for: its run as the person stops one, then its session, with what runs
-    /// beside the turn. A subagent's thread is its parent's work. The answer says how many
-    /// changes the session's follow of the chats was told before it.
+    /// Whether a tab shows the thread; closing stops its live work.
     ThreadsTab(TabParams) -> Empty = chat.set_thread_tab(SetThreadTabRequest);
     /// The person has seen the thread; the answer says since when they hadn't.
     ThreadsRead(ThreadParams) -> Seen = chat.mark_thread_read(MarkThreadReadRequest);
     ThreadsDelete(ThreadParams) -> Empty = chat.delete_thread(DeleteThreadRequest);
+    ThreadsFork(ThreadParams) -> Thread = chat.fork_thread(ForkThreadRequest);
     /// What going back to before run `run_id` could do to the files; none when nothing.
     ThreadsFilesBack(RunParams) -> FilesBackAnswer = chat.get_files_back(GetFilesBackRequest);
     /// Goes back to before run `run_id`, the files too if asked, and says what the person said
@@ -138,9 +136,7 @@ methods! {
     MoveChats(Folder) -> Chats = moves.list_move_chats(ListMoveChatsRequest);
     /// Writes a piece another host handed over; refuses a chat this host has.
     MoveTakeIn(TakeInParams) -> Empty = moves.take_in(TakeInRequest);
-    /// Deletes a worktree's chats, with what they attach and their conversations' files, and ends
-    /// any move's hold of them: the source's after a move, or the destination's, undoing a
-    /// take-in.
+    /// Deletes a worktree's chats, attachments, and conversation files, ending any move's hold.
     MoveForget(Folder) -> Empty = moves.forget_chats(ForgetChatsRequest);
 }
 
@@ -151,16 +147,14 @@ pub enum ClientKind {
     App,
     /// Koyo on a phone.
     Mobile,
-    /// A service of Koyo's own, as the workspace service moving a worktree's chats: neither the
-    /// person's window nor an agent.
+    /// A service of Koyo's own (such as moving a worktree's chats).
     Koyo,
     /// Koyo's command line, as `koyo cli-chat run` starting a chat's CLI.
     Cli,
     Test,
 }
 
-/// The host's build, and whether it's busy: a run is live, a request waits or another session
-/// is open, so another build waits to replace it.
+/// The host's build, and whether it's busy (live run, waiting request, or open session).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostStatus {
     /// The release of Koyo the host came with.
@@ -284,6 +278,10 @@ pub struct CreateParams {
     pub plan: bool,
     /// What the thread is for, which its agent is briefed on: none for a chat.
     pub brief: Option<Brief>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_directories: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

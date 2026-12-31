@@ -38,6 +38,7 @@ macro_rules! of_thread {
 of_thread!(
     MarkThreadReadRequest,
     DeleteThreadRequest,
+    ForkThreadRequest,
     CompactThreadRequest,
     ResumeQueueRequest
 );
@@ -172,20 +173,23 @@ impl From<CreateParams> for pb::CreateThreadRequest {
             permission: number(params.permission),
             plan: params.plan,
             brief: number(params.brief),
+            additional_directories: params.additional_directories,
+            agent: params.agent,
         }
     }
 }
 
-impl TryFrom<pb::CreateThreadResponse> for Answer<Thread> {
-    type Error = Invalid;
-
-    fn try_from(wire: pb::CreateThreadResponse) -> Result<Self, Invalid> {
-        Ok(Answer {
-            value: required(wire.thread, "thread")?.try_into()?,
-            told: wire.told,
-        })
-    }
+macro_rules! thread_answer {
+    ($($response:ident),*) => {$(
+        impl TryFrom<pb::$response> for Answer<Thread> {
+            type Error = Invalid;
+            fn try_from(wire: pb::$response) -> Result<Self, Invalid> {
+                Ok(Answer { value: required(wire.thread, "thread")?.try_into()?, told: wire.told })
+            }
+        }
+    )*};
 }
+thread_answer!(CreateThreadResponse, ForkThreadResponse);
 
 impl From<OpenParams> for pb::OpenThreadRequest {
     fn from(params: OpenParams) -> Self {

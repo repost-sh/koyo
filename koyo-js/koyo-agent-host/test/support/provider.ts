@@ -1,5 +1,6 @@
 import { randomUUID, type UUID } from "node:crypto";
 
+import { planFromEntries } from "../../src/progress/entries";
 import { updatePlan } from "../../src/progress/tool";
 import type { Plan, RequestPayload, Response } from "../../src/protocol/model";
 import type {
@@ -53,6 +54,9 @@ export class Sink implements SessionSink {
         this.#plan = used.plan;
       }
       return await Promise.resolve(used);
+    },
+    sync: (entries) => {
+      this.#plan = planFromEntries(this.#plan, entries, new Date().toISOString());
     },
     current: () => this.#plan,
   };

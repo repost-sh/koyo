@@ -48,6 +48,7 @@ macro_rules! of_thread {
 of_thread!(
     MarkThreadReadRequest,
     DeleteThreadRequest,
+    ForkThreadRequest,
     CompactThreadRequest,
     ResumeQueueRequest
 );
@@ -165,7 +166,19 @@ impl TryFrom<pb::CreateThreadRequest> for CreateParams {
             permission: Enum::of(wire.permission)?,
             plan: wire.plan,
             brief: Enum::of(wire.brief)?,
+            additional_directories: wire.additional_directories,
+            agent: wire.agent,
         })
+    }
+}
+
+/// A forked chat made, and how many changes the session's follow of the chats was told before it.
+impl From<Thread> for pb::ForkThreadResponse {
+    fn from(thread: Thread) -> Self {
+        pb::ForkThreadResponse {
+            thread: Some(thread.into()),
+            told: 0,
+        }
     }
 }
 

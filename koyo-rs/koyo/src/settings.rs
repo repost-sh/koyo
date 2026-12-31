@@ -161,6 +161,8 @@ pub struct Settings {
     pub antigravity_path: Option<String>,
     /// Default sign-in method for isolated Antigravity profiles.
     pub antigravity_auth_method: Option<koyo_agent::methods::AntigravityAuthMethod>,
+    /// Whether Google Antigravity runs commands inside its OS terminal sandbox (`--sandbox`).
+    pub antigravity_sandbox: bool,
     /// Where the `gemini` program is; with none, it's looked for.
     pub gemini_path: Option<String>,
     /// Whether the Enterprise / API-key Gemini CLI provider is shown in the model menu.
@@ -275,6 +277,7 @@ impl Default for Settings {
             claude_path: None,
             antigravity_path: None,
             antigravity_auth_method: None,
+            antigravity_sandbox: false,
             gemini_path: None,
             opencode_path: None,
             gemini_enabled: false,

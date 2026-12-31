@@ -125,6 +125,51 @@ describe("ACP catalog and version helpers", () => {
     })).toBe("minimal");
   });
 
+  test("infers per-model efforts and effort-less Orchestrator models from legacy availableModels",
+    () => {
+      const catalog = catalogFromAcp({
+        configOptions: [
+          {
+            id: "model",
+            category: "model",
+            currentValue: "gemini-4-neon",
+            options: [
+              { value: "gemini-4-neon", name: "Gemini Neon" },
+              { value: "gemini-4-carbon", name: "Gemini Carbon" },
+              { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+            ],
+          },
+          {
+            id: "thought_level",
+            category: "thought_level",
+            currentValue: "high",
+            options: [
+              { value: "low", name: "Low" },
+              { value: "medium", name: "Medium" },
+              { value: "high", name: "High" },
+              { value: "xhigh", name: "Extra" },
+            ],
+          },
+        ],
+        legacyModels: {
+          currentModelId: "gemini-4-neon-high",
+          availableModels: [
+            { modelId: "gemini-4-neon-high", name: "Gemini Neon (High)" },
+            { modelId: "gemini-4-neon-xhigh", name: "Gemini Neon (XHigh)" },
+            { modelId: "gemini-4-neon-low", name: "Gemini Neon (Low)" },
+            { modelId: "gemini-4-carbon-high", name: "Gemini Carbon (High)" },
+            { modelId: "gemini-4-carbon-medium", name: "Gemini Carbon (Medium)" },
+            { modelId: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
+          ],
+        },
+      });
+      expect(catalog.models.map((m) => ({ id: m.id, efforts: m.efforts }))).toEqual([
+        { id: "gemini-4-neon", efforts: ["low", "high", "xhigh"] },
+        { id: "gemini-4-carbon", efforts: ["medium", "high"] },
+        { id: "gemini-pro-orchestrator-neon", efforts: [] },
+      ]);
+    });
+
   test("falls back to legacy SessionModels and compares semver versions", () => {
     const catalog = catalogFromAcp({
       legacyModels: {
@@ -201,6 +246,31 @@ describe("ACP items, prompts, usage and failures", () => {
     expect(promptBlocks(prepared)).toEqual([
       { type: "image", mimeType: "image/png", data: Buffer.from([1, 2, 3]).toString("base64") },
       { type: "text", text: `Check these\n[Attached file: ${txtPath}]` },
+    ]);
+    const pdfPath = join(dir, "spec.pdf");
+    const mp3Path = join(dir, "note.mp3");
+    writeFileSync(pdfPath, Buffer.from("%PDF-1.7"));
+    writeFileSync(mp3Path, Buffer.from("ID3"));
+    const multimodal = await preparePrompt({
+      promptId: "0193a2f0-6c1e-7b3a-9f21-4d5e6f708193",
+      text: "Review media",
+      attachments: [
+        { path: mp3Path, mime: "application/octet-stream" },
+        { path: pdfPath, mime: "application/octet-stream" },
+      ],
+      compact: false,
+    }, { images: true, audio: true, embeddedContext: true });
+    expect(promptBlocks(multimodal)).toEqual([
+      { type: "audio", mimeType: "audio/mpeg", data: Buffer.from("ID3").toString("base64") },
+      {
+        type: "resource",
+        resource: {
+          uri: `file://${pdfPath}`,
+          mimeType: "application/pdf",
+          blob: Buffer.from("%PDF-1.7").toString("base64"),
+        },
+      },
+      { type: "text", text: "Review media" },
     ]);
 
     expect(usageFromAcp(undefined, {

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { AccountLimits, LimitWindow } from "../../protocol/limits";
+import { brief } from "../../setup/brief";
 import { accountLimitsFromWindows, limitWindowFrom } from "../acp/results";
 import type {
   InitializeResult,
@@ -103,8 +104,8 @@ function tierName(tier: z.infer<typeof AntigravityTier> | undefined): string | u
 }
 
 /**
- * Builds `_meta.antigravity.systemPrompt.append` when the `agy` server advertises support and
- * Koyo's instructions are on.
+ * Builds `_meta.antigravity.systemPrompt.append` when the `agy` server advertises support,
+ * including Koyo's instructions while enabled and the chat's brief whenever one is set.
  */
 export function antigravitySessionMeta(
   init: InitializeResult,
@@ -112,11 +113,16 @@ export function antigravitySessionMeta(
 ): Meta | undefined {
   const supported = extractAntigravityMeta(init.agentCapabilities?._meta).systemPromptAppend
     || extractAntigravityMeta(init._meta).systemPromptAppend;
-  if (!supported || !spec.instructions) {
+  if (!supported) {
     return undefined;
   }
-  const append = antigravitySystemPrompt(spec.koyoTools !== null);
-  return { antigravity: { systemPrompt: { append } } };
+  const parts = [
+    ...(spec.instructions ? [antigravitySystemPrompt(spec.koyoTools !== null)] : []),
+    ...(spec.brief === null ? [] : [brief(spec.brief)]),
+  ];
+  return parts.length === 0
+    ? undefined
+    : { antigravity: { systemPrompt: { append: parts.join("\n\n") } } };
 }
 
 /** Forward-compatible native ACP quota extractor (`google-antigravity/antigravity-cli#1968`). */

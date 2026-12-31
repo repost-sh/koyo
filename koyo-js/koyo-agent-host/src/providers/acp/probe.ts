@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import type { Place } from "../../place/place";
 import type { Command } from "../../protocol/methods";
+import { within } from "../../time";
 import {
   type AcpLaunch,
   authenticateAcp,
@@ -40,12 +41,16 @@ export type AcpProbeOutcome =
     readonly init: InitializeResult;
   };
 
+const COMMANDS_GRACE_MS = 1_000;
+const MOCK_COMMANDS_GRACE_MS = 25;
+
 /** How a probe runs, and what it tells. */
 export interface ProbeOptions {
   readonly label: string;
   /** The place of the folder it runs in. */
   readonly place: Place;
   readonly onMeta?: ((meta: Meta) => void) | undefined;
+  readonly commandsGraceMs?: number | undefined;
 }
 
 /** Runs a zero-inference ACP probe to discover version, auth state, models and commands. */
@@ -55,6 +60,10 @@ export async function probeAcp(
   options: ProbeOptions,
 ): Promise<AcpProbeOutcome> {
   let commands: Command[] = [];
+  let resolveCommands: (() => void) | undefined;
+  const gotCommands = new Promise<void>((resolve) => {
+    resolveCommands = resolve;
+  });
   const rpc = new AcpRpc(openTransport(launch, options.place, cwd, options.label), {
     onNotification: (method, params) => {
       if (method !== "session/update") {
@@ -63,6 +72,7 @@ export async function probeAcp(
       const parsed = CommandsUpdateParams.safeParse(params);
       if (parsed.success) {
         commands = commandsOf(parsed.data.update.availableCommands);
+        resolveCommands?.();
       }
     },
   });
@@ -73,6 +83,13 @@ export async function probeAcp(
       await authenticateAcp(rpc, launch.authMethodId, init);
       const session = await createAcpSession(rpc, { cwd, mcpServers: [] });
       forwardMeta(options.onMeta, session._meta);
+      if (commands.length === 0) {
+        const graceMs = options.commandsGraceMs
+          ?? (launch.transport === undefined ? COMMANDS_GRACE_MS : MOCK_COMMANDS_GRACE_MS);
+        if (graceMs > 0) {
+          await within(gotCommands, graceMs);
+        }
+      }
       if (init.agentCapabilities?.sessionCapabilities?.close !== undefined) {
         await closeAcpSession(rpc, session.sessionId, options.label);
       }

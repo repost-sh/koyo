@@ -66,6 +66,12 @@ package struct ThreadSummary: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// The parent chat and item that spawned a subagent's thread (`ThreadParent`).
+package struct ThreadParent: Decodable, Hashable, Sendable {
+    package let threadId: String
+    package let itemId: String
+}
+
 /// A chat's own record (`Thread`), what a new chat is answered with.
 package struct ChatThread: Decodable, Hashable, Sendable {
     package let id: String
@@ -83,4 +89,35 @@ package struct ChatThread: Decodable, Hashable, Sendable {
     package let permission: PermissionMode?
     /// Whether a tab shows it: false once it's closed, on any device (D13).
     package let tabOpen: Bool
+    /// The parent thread that started this subagent chat; nil for top-level chats.
+    package let parent: ThreadParent?
+    /// Provider session id once a turn has started; needed for forking.
+    package let sessionId: String?
+    /// Additional workspace directories granted to this chat (`--add-dir`).
+    package let additionalDirectories: [String]
+    /// Custom agent profile name (`--agent`), if any.
+    package let agent: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, cwd, title, provider, model, effort, fast, permission, tabOpen, parent
+        case sessionId, additionalDirectories, agent
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        cwd = try container.decode(String.self, forKey: .cwd)
+        title = try container.decode(String.self, forKey: .title)
+        provider = try container.decode(Provider.self, forKey: .provider)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        effort = try container.decodeIfPresent(Effort.self, forKey: .effort)
+        fast = try container.decode(Bool.self, forKey: .fast)
+        permission = try container.decodeIfPresent(PermissionMode.self, forKey: .permission)
+        tabOpen = try container.decode(Bool.self, forKey: .tabOpen)
+        parent = try container.decodeIfPresent(ThreadParent.self, forKey: .parent)
+        sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
+        additionalDirectories =
+            try container.decodeIfPresent([String].self, forKey: .additionalDirectories) ?? []
+        agent = try container.decodeIfPresent(String.self, forKey: .agent)
+    }
 }

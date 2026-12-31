@@ -111,6 +111,47 @@ export function koyoToolRunsUnasked(tool: string, mode: Mode | null): boolean {
 export const KOYO_WITHHELD: readonly string[] = ["worktree_delete", "app_launch"];
 
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
+export type AudioMime =
+  | "audio/mpeg"
+  | "audio/wav"
+  | "audio/mp4"
+  | "audio/aac"
+  | "audio/ogg"
+  | "audio/opus"
+  | "audio/flac"
+  | "audio/webm";
+export type ResourceMime = "application/pdf" | "video/mp4" | "video/webm" | "video/quicktime";
+
+const MAX_INLINE_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_INLINE_TOTAL_BYTES = 30 * 1024 * 1024;
+
+const EXT_MIMES: Readonly<Record<string, string>> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".pdf": "application/pdf",
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/opus",
+  ".flac": "audio/flac",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+};
+
+/** Infers a known multimodal MIME type from `path` when `mime` is generic or empty. */
+export function resolveAttachmentMime(path: string, mime: string): string {
+  if (mime !== "" && mime !== "application/octet-stream") {
+    return mime;
+  }
+  const dot = path.lastIndexOf(".");
+  return dot < 0 ? mime : (EXT_MIMES[path.slice(dot).toLowerCase()] ?? mime);
+}
 
 /** The image MIME types sent inline as base64 content blocks across providers. */
 export function imageMime(mime: string): ImageMime | undefined {
@@ -127,41 +168,194 @@ export function imageMime(mime: string): ImageMime | undefined {
   }
 }
 
+/** The audio MIME types sent inline when the peer advertises `promptCapabilities.audio`. */
+export function audioMime(mime: string): AudioMime | undefined {
+  switch (mime) {
+    case "audio/mpeg":
+    case "audio/wav":
+    case "audio/mp4":
+    case "audio/aac":
+    case "audio/ogg":
+    case "audio/opus":
+    case "audio/flac":
+    case "audio/webm": {
+      return mime;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
+/** PDF and video MIME types sent as embedded resource blobs when `embeddedContext` is enabled. */
+export function resourceMime(mime: string): ResourceMime | undefined {
+  switch (mime) {
+    case "application/pdf":
+    case "video/mp4":
+    case "video/webm":
+    case "video/quicktime": {
+      return mime;
+    }
+    default: {
+      return undefined;
+    }
+  }
+}
+
 /** A picture as providers send and give one: its type and its bytes, base64. */
 export interface Picture {
   readonly mime: ImageMime;
   readonly data: string;
 }
 
-/** Provider-agnostic turn prompt: inline base64 images plus combined text and file paths. */
+/** An audio attachment sent inline as base64. */
+export interface AudioClip {
+  readonly mime: AudioMime;
+  readonly data: string;
+}
+
+/** A PDF or video attachment sent as an embedded ACP resource blob. */
+export interface EmbeddedResource {
+  readonly uri: string;
+  readonly mime: ResourceMime;
+  readonly blob: string;
+}
+
+/** Multimodal attachment capabilities advertised by a session peer. */
+export interface PromptCapabilities {
+  readonly images: boolean;
+  readonly audio?: boolean;
+  readonly embeddedContext?: boolean;
+}
+
+/** Provider-agnostic turn prompt: inline media blocks plus combined text and file paths. */
 export interface PreparedPrompt {
   readonly images: readonly Picture[];
+  readonly audio: readonly AudioClip[];
+  readonly resources: readonly EmbeddedResource[];
   readonly text: string;
 }
 
+type InlineKind =
+  | { readonly kind: "image"; readonly mime: ImageMime }
+  | { readonly kind: "audio"; readonly mime: AudioMime }
+  | { readonly kind: "resource"; readonly mime: ResourceMime };
+
+function normalizeCaps(input: boolean | PromptCapabilities): PromptCapabilities {
+  return typeof input === "boolean"
+    ? { images: input, audio: false, embeddedContext: false }
+    : input;
+}
+
+function classifyInline(
+  path: string,
+  rawMime: string,
+  caps: PromptCapabilities,
+): InlineKind | undefined {
+  const mime = resolveAttachmentMime(path, rawMime);
+  if (caps.images) {
+    const img = imageMime(mime);
+    if (img !== undefined) {
+      return { kind: "image", mime: img };
+    }
+  }
+  if (caps.audio === true) {
+    const audio = audioMime(mime);
+    if (audio !== undefined) {
+      return { kind: "audio", mime: audio };
+    }
+  }
+  if (caps.embeddedContext === true) {
+    const resource = resourceMime(mime);
+    if (resource !== undefined) {
+      return { kind: "resource", mime: resource };
+    }
+  }
+  return undefined;
+}
+
+interface InlineAttachment {
+  readonly path: string;
+  readonly kind: InlineKind;
+}
+
+interface PartitionedAttachments {
+  readonly inline: readonly InlineAttachment[];
+  readonly pathRefs: readonly string[];
+}
+
 /**
- * Reads supported image attachments concurrently as base64 and appends remaining attachment paths
- * to the prompt text using Koyo's `[Attached file: <path>]` convention.
+ * Classifies `turn.attachments` into inline media (checking file size via `stat` first without
+ * loading oversized files into RAM) vs path references (`[Attached file: <path>]`).
+ */
+async function partitionAttachments(
+  turn: TurnInput,
+  capabilities: boolean | PromptCapabilities,
+  strict: boolean,
+): Promise<PartitionedAttachments> {
+  const caps = normalizeCaps(capabilities);
+  const inline: InlineAttachment[] = [];
+  const pathRefs: string[] = [];
+  let totalBytes = 0;
+
+  for (const attachment of turn.attachments) {
+    const classified = classifyInline(attachment.path, attachment.mime, caps);
+    if (classified === undefined) {
+      pathRefs.push(attachment.path);
+      continue;
+    }
+    const size = await attachmentSize(attachment.path, strict);
+    if (size === null) {
+      continue;
+    }
+    if (size > MAX_INLINE_FILE_BYTES || totalBytes + size > MAX_INLINE_TOTAL_BYTES) {
+      pathRefs.push(attachment.path);
+      continue;
+    }
+    totalBytes += size;
+    inline.push({ path: attachment.path, kind: classified });
+  }
+  return { inline, pathRefs };
+}
+
+async function attachmentSize(path: string, strict: boolean): Promise<number | null> {
+  if (strict) {
+    return (await Bun.file(path).stat()).size;
+  }
+  try {
+    return (await Bun.file(path).stat()).size;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads supported multimodal attachments concurrently as base64 (within inline byte limits) and
+ * appends remaining attachment paths using Koyo's `[Attached file: <path>]` convention.
  */
 export async function preparePrompt(
   turn: TurnInput,
-  supportsImages = true,
+  capabilities: boolean | PromptCapabilities = true,
 ): Promise<PreparedPrompt> {
-  const pictures: { readonly path: string; readonly mime: ImageMime }[] = [];
-  const otherFiles: string[] = [];
-  for (const attachment of turn.attachments) {
-    const mime = inlineMime(attachment.mime, supportsImages);
-    if (mime === undefined) {
-      otherFiles.push(`\n[Attached file: ${attachment.path}]`);
+  const { inline, pathRefs } = await partitionAttachments(turn, capabilities, true);
+  const encoded = await Promise.all(inline.map(async ({ path, kind }) => {
+    const data = Buffer.from(await Bun.file(path).arrayBuffer()).toString("base64");
+    return { path, kind, data };
+  }));
+  const images: Picture[] = [];
+  const audio: AudioClip[] = [];
+  const resources: EmbeddedResource[] = [];
+  for (const { path, kind, data } of encoded) {
+    if (kind.kind === "image") {
+      images.push({ mime: kind.mime, data });
+    } else if (kind.kind === "audio") {
+      audio.push({ mime: kind.mime, data });
     } else {
-      pictures.push({ path: attachment.path, mime });
+      resources.push({ uri: `file://${path}`, mime: kind.mime, blob: data });
     }
   }
-  const images = await Promise.all(pictures.map(async ({ path, mime }) => {
-    const data = Buffer.from(await Bun.file(path).arrayBuffer()).toString("base64");
-    return { mime, data };
-  }));
-  return { images, text: `${turn.text}${otherFiles.join("")}`.trim() };
+  const otherFiles = pathRefs.map((path) => `\n[Attached file: ${path}]`).join("");
+  return { images, audio, resources, text: `${turn.text}${otherFiles}`.trim() };
 }
 
 /**
@@ -171,17 +365,10 @@ export async function preparePrompt(
 export async function carryAttachments(
   place: Place,
   turn: TurnInput,
-  supportsImages: boolean,
+  capabilities: boolean | PromptCapabilities,
 ): Promise<void> {
-  const named = turn.attachments.filter((attachment) => {
-    return inlineMime(attachment.mime, supportsImages) === undefined;
-  });
-  await Promise.all(named.map(async ({ path }) => {
+  const { pathRefs } = await partitionAttachments(turn, capabilities, false);
+  await Promise.all(pathRefs.map(async (path) => {
     await place.carry(path);
   }));
-}
-
-/** The type an attachment of type `mime` goes inline as; none for one named by its path. */
-function inlineMime(mime: string, supportsImages: boolean): ImageMime | undefined {
-  return supportsImages ? imageMime(mime) : undefined;
 }

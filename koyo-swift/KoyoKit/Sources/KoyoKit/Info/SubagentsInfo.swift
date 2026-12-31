@@ -1,26 +1,48 @@
+import KoyoPhone
 import KoyoWire
 import SwiftUI
 
 /// A chat's subagents: those working now, then those done with, behind a line that opens them.
 struct SubagentsInfo: View {
     @Environment(\.palette) private var palette
+    @Environment(Navigator.self) private var navigator: Navigator?
     let agents: [ChatInfo.Agent]
     let provider: Provider?
+    var host: DeviceKey?
     @State private var previous = false
 
     var body: some View {
         let done = agents.filter { !$0.working }
         Section(Words.subagents) {
-            ForEach(agents.filter(\.working)) { SubagentRow(agent: $0, provider: provider) }
+            ForEach(agents.filter(\.working)) { agent in
+                rowButton(agent)
+            }
             if !done.isEmpty {
                 InfoFold(open: $previous) {
                     Text(Words.previousAgents(done.count))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } under: {
-                    ForEach(done) { SubagentRow(agent: $0, provider: provider) }
+                    ForEach(done) { agent in
+                        rowButton(agent)
+                    }
                 }
                 .listRowBackground(palette.card)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func rowButton(_ agent: ChatInfo.Agent) -> some View {
+        if let host, let threadId = agent.threadId {
+            Button {
+                navigator?.open(.chat(host, ChatRef(id: threadId, made: false)))
+            } label: {
+                SubagentRow(agent: agent, provider: provider, interactive: true)
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(palette.card)
+        } else {
+            SubagentRow(agent: agent, provider: provider, interactive: false)
         }
     }
 }
@@ -30,6 +52,7 @@ private struct SubagentRow: View {
     @Environment(\.palette) private var palette
     let agent: ChatInfo.Agent
     let provider: Provider?
+    let interactive: Bool
 
     var body: some View {
         HStack(spacing: Metrics.Info.markGap) {
@@ -48,6 +71,10 @@ private struct SubagentRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             if agent.working {
                 Spinner(pace: .agent)
+            } else if interactive {
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(palette.muted)
             }
         }
         .accessibilityElement(children: .combine)

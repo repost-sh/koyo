@@ -12,8 +12,11 @@ use gpui_kit::{
     WeakEntity, Window, div, px,
 };
 
+use koyo_agent::swarm::SwarmMemberState;
+
 use super::super::ChatView;
 use super::{ToggleDetails, items, open, progress, toggle};
+use crate::chat::view::swarm::count_state;
 use crate::menu;
 use crate::settings;
 use crate::theme::{self, Palette, header};
@@ -28,6 +31,8 @@ pub struct Controls {
 struct Shows {
     /// How far the plan has come while it has work open.
     share: Option<SharedString>,
+    /// Swarm summary badge while the chat coordinates a swarm.
+    swarm: Option<SharedString>,
     /// What has the keyboard in the chat, which the menu gives it back to.
     focus: FocusHandle,
 }
@@ -44,8 +49,17 @@ pub(super) fn tell(view: &ChatView, cx: &mut Context<ChatView>) {
     let replica = view
         .showing()
         .and_then(|shown| shown.thread.read(cx).replica());
+    let swarm = replica.and_then(|replica| replica.thread.swarm.as_ref()).map(|swarm| {
+        let working = count_state(swarm, SwarmMemberState::Working);
+        if working > 0 {
+            SharedString::from(format!("Swarm · {working}"))
+        } else {
+            SharedString::from("Swarm")
+        }
+    });
     let shows = Some(Shows {
         share: progress::share(replica, cx),
+        swarm,
         focus: view.focus_handle(cx),
     });
     view.header.update(cx, |controls, cx| {
@@ -60,11 +74,24 @@ impl Render for Controls {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let row = div().size_full().flex().items_center().justify_end().gap_1();
-        let Some(Shows { share, focus }) = self.shows.clone() else {
+        let Some(Shows { share, swarm, focus }) = self.shows.clone() else {
             return row;
         };
         let up = open(cx);
         let toggles = |_: &ClickEvent, _: &mut Window, cx: &mut App| toggle(cx);
+        let swarm_chat = self.chat.clone();
+        let swarm_button = swarm.map(|label| {
+            header::frame("chat-swarm-toggle", false, p)
+                .debug_selector(|| "chat-swarm-toggle".into())
+                .w_auto()
+                .px(px(6.))
+                .child(label)
+                .on_click(move |_, window, cx| {
+                    swarm_chat
+                        .update(cx, |chat, cx| chat.toggle_swarm(window, cx))
+                        .ok();
+                })
+        });
         let share = share.filter(|_| !up).map(|share| {
             header::frame("chat-details-share", false, p)
                 .debug_selector(|| "chat-details-share".into())
@@ -84,6 +111,7 @@ impl Render for Controls {
                     .ok();
             });
         row.children(up.then(|| choosing(focus, p)))
+            .children(swarm_button)
             .children(share)
             .child(header::tip(
                 details,

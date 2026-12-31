@@ -145,7 +145,10 @@ struct TabPanes: View {
                     phone.chat($0)
                 },
                 insets: insets,
-                follows: active
+                follows: active,
+                onFork: { key in
+                    Task { _ = await navigator.forkChat(key) }
+                }
             )
             .reading(as: tab.session(shownPane), of: terminals)
         }

@@ -10,17 +10,42 @@ package struct ChatInfo: Decodable, Hashable, Sendable {
     package let context: Context?
     /// The plan its agent keeps of its task; nil while it keeps none.
     package let progress: Plan?
+    /// The swarm coordinated from this chat; nil while none runs.
+    package let swarm: Swarm?
+    /// Structured Markdown artifacts written by this chat's agent.
+    package let artifacts: [Artifact]
+
+    private enum CodingKeys: String, CodingKey {
+        case subagents, context, progress, swarm, artifacts
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        subagents = try container.decode([Agent].self, forKey: .subagents)
+        context = try container.decodeIfPresent(Context.self, forKey: .context)
+        progress = try container.decodeIfPresent(Plan.self, forKey: .progress)
+        swarm = try container.decodeIfPresent(Swarm.self, forKey: .swarm)
+        artifacts = try container.decodeIfPresent([Artifact].self, forKey: .artifacts) ?? []
+    }
 
     /// A subagent: what it was asked to do, how it's doing and since when.
     package struct Agent: Decodable, Hashable, Sendable, Identifiable {
         package let id: String
         package let description: String
+        package let agentType: String?
+        package let threadId: String?
         /// "Running", "Completed", "Failed".
         package let says: String
         /// Whether it works now, rather than being done with.
         package let working: Bool
         package let failed: Bool
         package let timed: Timed?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, description, says, working, failed, timed
+            case agentType = "agent_type"
+            case threadId = "thread_id"
+        }
     }
 
     /// How full a conversation is.

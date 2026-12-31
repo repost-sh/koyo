@@ -20,13 +20,30 @@ describe("antigravity environment", () => {
     expect(antigravityAuthMethodId("agent_platform")).toBe("agent-platform");
     expect(antigravityAuthMethodId(null)).toBeNull();
     expect(antigravityArgs(null)).toEqual(["acp"]);
+    expect(antigravityArgs(null, true)).toEqual(["acp", "--sandbox"]);
     expect(antigravityArgs({
       id: "work",
       dir: "/tmp/profiles/work",
       authMethod: "oauth_personal",
       gcpProject: null,
       gcpLocation: null,
-    })).toEqual(["acp", "--gemini-dir", "/tmp/profiles/work", "--app-data-dir", "antigravity-acp"]);
+    }, true, {
+      additionalDirectories: ["/repo/shared", "/repo/docs"],
+      agent: "reviewer",
+    })).toEqual([
+      "acp",
+      "--gemini-dir",
+      "/tmp/profiles/work",
+      "--app-data-dir",
+      "antigravity-acp",
+      "--sandbox",
+      "--add-dir",
+      "/repo/shared",
+      "--add-dir",
+      "/repo/docs",
+      "--agent",
+      "reviewer",
+    ]);
   });
 
   test("prepareAntigravityProfile symlinks rules and writes non-secret settings", async () => {

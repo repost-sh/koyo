@@ -38,6 +38,8 @@ fn a_thread_made_with_a_brief_keeps_it_and_one_from_before_briefs_has_none() {
         permission: None,
         plan: false,
         brief,
+        additional_directories: Vec::new(),
+        agent: None,
     };
     let params = |brief| {
         json!({"cwd": "/work/app", "provider": "claude", "model": null, "effort": null,

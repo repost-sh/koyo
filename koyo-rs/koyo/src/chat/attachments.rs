@@ -121,7 +121,25 @@ fn kept(source: Source, folder: &Path) -> Result<(String, String), Failed> {
     let copy = folder.join(&file);
     fs::copy(&path, &copy)?;
     fs::set_permissions(&copy, fs::Permissions::from_mode(0o600))?;
-    Ok((file, SOME_FILE.to_owned()))
+    Ok((file, mime_for_extension(extension).to_owned()))
+}
+
+/// MIME type for known multimodal document, audio and video attachments; other files stay generic.
+fn mime_for_extension(extension: &str) -> &'static str {
+    match extension.to_ascii_lowercase().as_str() {
+        "pdf" => "application/pdf",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "ogg" => "audio/ogg",
+        "opus" => "audio/opus",
+        "flac" => "audio/flac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        _ => SOME_FILE,
+    }
 }
 
 /// Whether the file at `path` is a picture this can read, whatever it's called.
@@ -370,6 +388,22 @@ mod tests {
             "# Notes\n"
         );
         assert!(path.exists(), "the person's own stays");
+    }
+
+    #[test]
+    fn multimodal_files_keep_their_mime_type() {
+        let root = scratch("attachments-multimodal");
+        let folder = root.join("attachments");
+        let pdf = root.join("spec.pdf");
+        let audio = root.join("voice.mp3");
+        let video = root.join("demo.mp4");
+        fs::write(&pdf, b"%PDF-1.7\n").unwrap();
+        fs::write(&audio, b"ID3").unwrap();
+        fs::write(&video, b"ftyp").unwrap();
+
+        assert_eq!(keep(Source::File(pdf), &folder).unwrap().mime, "application/pdf");
+        assert_eq!(keep(Source::File(audio), &folder).unwrap().mime, "audio/mpeg");
+        assert_eq!(keep(Source::File(video), &folder).unwrap().mime, "video/mp4");
     }
 
     #[test]

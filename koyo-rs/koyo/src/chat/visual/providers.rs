@@ -161,6 +161,8 @@ pub(super) fn draw() -> Result<Vec<String>> {
         rewind: false,
         restore_files: false,
         subagents: false,
+        fork: false,
+        multimodal: false,
     };
     drawn.cx.update(|cx| {
         settings::update(cx, |s| s.gemini_enabled = true);

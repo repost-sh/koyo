@@ -5,20 +5,9 @@ import type { Subscriber } from "../protocol/events";
 import { PlainUUID, type RequestId, type RunId } from "../protocol/ids";
 import type { Delivered, Delivery, Rows, ThreadChange, ThreadSnapshot } from "../protocol/methods";
 import type {
-  Answer,
-  Item,
-  Prompt,
-  Response,
-  Run,
-  Stop,
-  Thread,
-  ThreadSummary,
+  Answer, Item, Prompt, Response, Run, Stop, Thread, ThreadSummary,
 } from "../protocol/model";
-import {
-  type DriverEvent,
-  type Outcome,
-  processFailure,
-} from "../providers/provider";
+import { type DriverEvent, type Outcome, processFailure } from "../providers/provider";
 import { within } from "../time";
 import type { Context } from "./context";
 import {
@@ -76,6 +65,9 @@ export class ThreadActor {
       },
       plan: {
         update: (input) => this.#state.progress(input, cx.now()),
+        sync: (entries) => {
+          this.#state.syncPlan(entries, cx.now());
+        },
         current: () => this.#state.thread.progress,
       },
       gone: () => {
@@ -450,6 +442,14 @@ export class ThreadActor {
       case "subagent.event":
       case "subagent.ended": {
         this.#subagents.hear(event);
+        return;
+      }
+      case "swarm": {
+        this.#state.patchThread({ swarm: this.#subagents.linkSwarm(event.swarm) });
+        return;
+      }
+      case "artifacts": {
+        this.#state.patchThread({ artifacts: [...event.artifacts] });
         return;
       }
       case "session.ready":

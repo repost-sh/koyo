@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Arrival } from "./arrival";
 import { Brief } from "./brief";
 import { ItemId, MessageId, RequestId, RunId, ThreadId } from "./ids";
+import { Artifact, Swarm } from "./swarm";
 
 export const Time = z.iso.datetime();
 export type Time = z.infer<typeof Time>;
@@ -126,6 +127,14 @@ export const Thread = z.object({
   arrival: Arrival.nullable().default(null),
   /** What it was created to do, which every session of it is told; none for a plain chat. */
   brief: Brief.nullable().default(null),
+  /** Swarm coordinated from this chat, once one started. */
+  swarm: Swarm.nullable().default(null),
+  /** Structured Markdown artifacts written by this chat's agent. */
+  artifacts: z.array(Artifact).default([]),
+  /** Extra workspace directories beyond `cwd`. */
+  additionalDirectories: z.array(z.string()).default([]),
+  /** Custom agent profile name selected for this chat. */
+  agent: z.string().nullable().default(null),
   createdAt: Time,
   updatedAt: Time,
   readAt: Time.nullable(),

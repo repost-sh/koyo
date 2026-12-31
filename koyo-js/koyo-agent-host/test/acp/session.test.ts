@@ -91,7 +91,12 @@ describe("AcpSession", () => {
           ],
           modes: {
             currentModeId: "default",
-            availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }],
+            availableModes: [
+              { id: "default", name: "Default" },
+              { id: "accept-edits", name: "Accept edits" },
+              { id: "auto", name: "Auto" },
+              { id: "plan", name: "Plan" },
+            ],
           },
         },
       });
@@ -117,7 +122,11 @@ describe("AcpSession", () => {
 
       expect(sent(peer, "initialize")[0]?.params).toMatchObject({
         protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientCapabilities: {
+          fs: { readTextFile: false, writeTextFile: false },
+          terminal: false,
+          elicitation: { form: {} },
+        },
         clientInfo: { name: "koyo", title: "Koyo" },
       });
       expect(sent(peer, "session/new")[0]?.params).toMatchObject({
@@ -203,7 +212,12 @@ describe("AcpSession", () => {
           ],
           modes: {
             currentModeId: "default",
-            availableModes: [{ id: "default", name: "Default" }, { id: "auto", name: "Auto" }],
+            availableModes: [
+              { id: "default", name: "Default" },
+              { id: "accept-edits", name: "Accept edits" },
+              { id: "auto", name: "Auto" },
+              { id: "plan", name: "Plan" },
+            ],
           },
         },
       });
@@ -230,8 +244,17 @@ describe("AcpSession", () => {
         { sessionId: "s-live", configId: "model", value: "gemini-4-carbon" },
         { sessionId: "s-live", configId: "thought_level", value: "high" },
       ]);
-      expect(sent(peer, "session/set_mode")[0]?.params)
-        .toEqual({ sessionId: "s-live", modeId: "auto" });
+      expect(sent(peer, "session/set_mode").map((call) => call.params))
+        .toEqual([{ sessionId: "s-live", modeId: "auto" }]);
+      expect(session.configure({ plan: true })).toBe("applied");
+      await settle();
+      expect(session.configure({ plan: false, permission: "accept_edits" })).toBe("applied");
+      await settle();
+      expect(sent(peer, "session/set_mode").map((call) => call.params)).toEqual([
+        { sessionId: "s-live", modeId: "auto" },
+        { sessionId: "s-live", modeId: "plan" },
+        { sessionId: "s-live", modeId: "accept-edits" },
+      ]);
       expect(session.configure({ model: null })).toBe("reopen");
       await session.close();
     });

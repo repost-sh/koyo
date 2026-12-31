@@ -79,6 +79,8 @@ impl Settings {
             permission: self.permission,
             plan: self.plan,
             brief: None,
+            additional_directories: Vec::new(),
+            agent: None,
         }
     }
 

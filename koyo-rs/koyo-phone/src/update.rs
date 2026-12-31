@@ -231,9 +231,12 @@ impl ThreadView {
                 slim_item(item, flags & KEEP_OUTPUT != 0, flags & KEEP_PATCH != 0)
             })
             .collect();
+        let mut thread = replica.thread.clone();
+        thread.swarm = None;
+        thread.artifacts.clear();
         ThreadView {
             id: replica.thread.id.clone(),
-            thread: replica.thread.clone(),
+            thread,
             work: replica.work(),
             info: Info::of(replica),
             held: held_queue(replica.thread.queue_held, replica.queued().count()),

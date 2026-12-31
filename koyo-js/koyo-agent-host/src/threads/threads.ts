@@ -200,6 +200,38 @@ export class Threads {
     return actor.thread;
   }
 
+  /** Forks `id` into a new chat branching from its current provider session. */
+  async fork(id: ThreadId): Promise<Thread> {
+    const source = this.actor(id).thread;
+    this.holds.refuse(source.cwd);
+    const chatView = this.#chatViewOf(source);
+    if (!chatView.capabilities.fork || chatView.fork === undefined) {
+      throw new HostError("conflict", "This chat's agent doesn't support forking conversations.");
+    }
+    if (source.sessionId === null) {
+      throw new HostError("conflict", "Start a turn before forking this chat.");
+    }
+    const forkedSessionId = await chatView.fork(source.sessionId, source.cwd);
+    const at = this.#options.now();
+    const base = newThread({
+      cwd: source.cwd,
+      provider: source.provider,
+      model: source.model,
+      effort: source.effort,
+      fast: source.fast,
+      permission: source.permission,
+      plan: source.plan,
+      brief: source.brief,
+      additionalDirectories: source.additionalDirectories,
+      agent: source.agent,
+    }, source.provider, at);
+    const title = source.title === "" ? "Forked chat" : `${source.title} (fork)`;
+    const thread: Thread = { ...base, title, titleSource: "user", sessionId: forkedSessionId };
+    const actor = ThreadActor.create(this.#context(thread), thread);
+    this.#actors.set(thread.id, actor);
+    return actor.thread;
+  }
+
   /** The thread's actor, or `thread_not_found`. */
   actor(id: ThreadId): ThreadActor {
     const known = this.#actors.get(id);

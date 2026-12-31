@@ -1,5 +1,6 @@
 import { log } from "../log";
 import { carriesNote } from "../move/note";
+import { type ChecklistEntry, planFromEntries } from "../progress/entries";
 import { updatePlan } from "../progress/tool";
 import { HostError } from "../protocol/errors";
 import type { Subscriber, ThreadEvent } from "../protocol/events";
@@ -120,10 +121,7 @@ export class ThreadState {
     return this.live() ?? this.#ended;
   }
 
-  /**
-   * A new run of `prompt`, unless the chat's going back or a move holds it, which nothing may
-   * start under.
-   */
+  /** A new run of `prompt`, unless the chat's going back or a move holds it. */
   queue(prompt: Prompt, at: string): Run {
     if (this.goingBack) {
       throw new HostError("conflict", "The chat is going back to an earlier message.");
@@ -142,10 +140,7 @@ export class ThreadState {
     return this.#unsettled.find((run) => run.status === "queued");
   }
 
-  /**
-   * Whether a run is live or the agent runs anything beside it, which goes with the session: the
-   * ends of those start turns of the agent's own (docs/chat.md 4.5.6).
-   */
+  /** Whether a run is live or the agent runs anything beside it (`docs/chat.md` 4.5.6). */
   atWork(): boolean {
     const { subagents, tasks } = this.#beside;
     return this.live() !== undefined || subagents > 0 || tasks > 0;
@@ -282,10 +277,7 @@ export class ThreadState {
     return { ...rows, items: this.#overlay(rows.items, false) };
   }
 
-  /**
-   * Writes one step's change, follows it here, and tells the subscribers and watchers. A queue
-   * the change leaves empty isn't held after it (`unheld`).
-   */
+  /** Writes one step's change, follows it here, and tells subscribers and watchers. */
   commit(change: Partial<Change>): void {
     const unsettled = kept(this.#unsettled, change.runs ?? [], (run) => !isSettled(run));
     const thread = unheld(change.thread ?? this.#thread, unsettled);
@@ -336,10 +328,7 @@ export class ThreadState {
     this.#summarize();
   }
 
-  /**
-   * Tells the threads the thread changed, and the watchers what lists show of it, if that's new:
-   * not a subagent's, whose work is its thread's.
-   */
+  /** Tells the threads the thread changed and the watchers what lists show of it, if new. */
   #summarize(): void {
     if (this.#thread.parent === null) {
       const shown = this.summary();
@@ -366,6 +355,23 @@ export class ThreadState {
       this.commit({ thread: { ...this.#thread, progress: used.plan } });
     }
     return used;
+  }
+
+  /** Syncs flat checklist `entries` from a provider's native plan onto `thread.progress`. */
+  syncPlan(entries: readonly ChecklistEntry[], at: string): void {
+    const next = planFromEntries(this.#thread.progress, entries, at);
+    if (!Bun.deepEquals(next, this.#thread.progress)) {
+      this.commit({ thread: { ...this.#thread, progress: next } });
+    }
+  }
+
+  /** Stores updated swarm or artifact state on the thread if it changed. */
+  patchThread(patch: Partial<Pick<Thread, "swarm" | "artifacts">>): void {
+    const cur = this.#thread;
+    if ((patch.swarm !== undefined && !Bun.deepEquals(patch.swarm, cur.swarm))
+      || (patch.artifacts !== undefined && !Bun.deepEquals(patch.artifacts, cur.artifacts))) {
+      this.commit({ thread: { ...cur, ...patch } });
+    }
   }
 
   /** What's said of a session, its account limits, or a running turn's rows. */
@@ -414,10 +420,7 @@ export class ThreadState {
     }
   }
 
-  /**
-   * Has the pictures `item` shows, once it's an answer that's whole, read where its agent works and
-   * kept with it: the files may be gone by the time a person looks.
-   */
+  /** Keeps the pictures `item` shows once the answer is complete, before files disappear. */
   #picture(item: Item, turn: LiveTurn): void {
     if (item.kind !== "assistant_text" || item.status !== "completed") {
       return;
@@ -442,10 +445,7 @@ export class ThreadState {
     });
   }
 
-  /**
-   * The thread as `live` starting leaves it, if that changes it: resumed where it was going back
-   * to, and its agent told of a move when the turn carried the note.
-   */
+  /** The thread as `live` starting leaves it, clearing `resumeAt` and `arrival` once consumed. */
   #started(live: Run): Thread | null {
     const { resumeAt, arrival } = this.#thread;
     const told = arrival !== null && carriesNote(live.prompt.text);
