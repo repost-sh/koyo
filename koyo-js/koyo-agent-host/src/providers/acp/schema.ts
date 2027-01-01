@@ -142,6 +142,7 @@ export const SessionModels = z.object({
     modelId: z.string(),
     name: z.string(),
     description: z.string().nullish(),
+    _meta: Meta.optional(),
   })).optional(),
 });
 export type SessionModels = z.infer<typeof SessionModels>;
@@ -368,4 +369,26 @@ const UpdateTag = z.object({
 export function isReplayTimelineUpdate(params: unknown): boolean {
   const parsed = UpdateTag.safeParse(params);
   return parsed.success && REPLAY_IGNORED.has(parsed.data.update.sessionUpdate);
+}
+
+/** Whether `id` can run fast: its Grok `modelOptions`, else a session `fast` option. */
+export function modelHasFast(
+  id: string,
+  options: readonly ConfigOption[],
+  legacy: SessionModels | undefined,
+): boolean {
+  const models = legacy?.availableModels ?? [];
+  const anyListed = models.some((entry) => Array.isArray(entry._meta?.["modelOptions"]));
+  if (anyListed) {
+    const listed = models.find((entry) => entry.modelId === id)?._meta?.["modelOptions"];
+    return Array.isArray(listed) && listed.some((entry) => fastOptionId(entry) === "fast");
+  }
+  return options.some((opt) => opt.id === "fast");
+}
+
+function fastOptionId(entry: unknown): string | undefined {
+  if (typeof entry !== "object" || entry === null || !("id" in entry)) {
+    return undefined;
+  }
+  return typeof entry.id === "string" ? entry.id : undefined;
 }

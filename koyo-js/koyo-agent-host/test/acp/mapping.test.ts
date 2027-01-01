@@ -125,6 +125,41 @@ describe("ACP catalog and version helpers", () => {
     })).toBe("minimal");
   });
 
+  test("marks a model fast when Grok lists Speed on that model", () => {
+    const catalog = catalogFromAcp({
+      configOptions: [
+        {
+          id: "model",
+          category: "model",
+          currentValue: "grok-4.7",
+          options: [
+            { value: "grok-4.7", name: "Grok 4.7" },
+            { value: "default", name: "Auto" },
+          ],
+        },
+        {
+          id: "fast",
+          currentValue: "false",
+          options: [{ value: "false", name: "Standard" }, { value: "true", name: "Fast" }],
+        },
+      ],
+      legacyModels: {
+        currentModelId: "grok-4.7",
+        availableModels: [
+          {
+            modelId: "grok-4.7",
+            name: "Grok 4.7",
+            _meta: { modelOptions: [{ id: "fast" }] },
+          },
+          { modelId: "default", name: "Auto" },
+        ],
+      },
+    });
+    expect(catalog.models.map((model) => ({ id: model.id, fast: model.fast }))).toEqual([
+      { id: "grok-4.7", fast: true },
+      { id: "default", fast: false },
+    ]);
+  });
   test("falls back to legacy SessionModels and compares semver versions", () => {
     const catalog = catalogFromAcp({
       legacyModels: {
