@@ -18,7 +18,7 @@ import type {
   Effort, Failure, FailureKind, Item, Mode, NoticeLevel, Plan, ProviderId, RequestPayload,
   Response, SubagentUsage, Usage,
 } from "../protocol/model";
-import type { Artifact, Swarm } from "../protocol/swarm";
+import type { Artifact, Orchestrator, Swarm } from "../protocol/swarm";
 import type { ProviderCli } from "./cli";
 import type { Picture } from "./shared/prompts";
 
@@ -299,6 +299,8 @@ export type DriverEvent =
   | { readonly type: "swarm"; readonly swarm: Swarm }
   /** Updated list of structured Markdown artifacts written by this chat. */
   | { readonly type: "artifacts"; readonly artifacts: readonly Artifact[] }
+  /** Updated Orchestrator planner/executor state for this chat. */
+  | { readonly type: "orchestrator"; readonly orchestrator: Orchestrator }
   /** Something the agent stopped at for the person without waiting, as a plan: the next
    * message answers it (C14). What the agent waits on comes through `SessionSink.ask`. */
   | { readonly type: "request"; readonly request: RequestPayload }
@@ -479,20 +481,17 @@ export function noBrief(id: ProviderId): HostError {
 
 /** A chat view of which everything asked fails with `refusal`. */
 export function refusingChatView(refusal: HostError): ChatView {
+  const reject = async (): Promise<never> => await Promise.reject(refusal);
   return {
     capabilities: NO_CAPABILITIES,
     briefs: false,
     clientMintsSessionId: false,
-    catalog: async () => await Promise.reject(refusal),
-    open: () => {
-      throw refusal;
-    },
-    entryBefore: async () => await Promise.reject(refusal),
-    filesAt: async () => await Promise.reject(refusal),
-    restoreFiles: async () => {
-      await Promise.reject(refusal);
-    },
-    title: async () => await Promise.reject(refusal),
+    catalog: reject,
+    open: () => { throw refusal; },
+    entryBefore: reject,
+    filesAt: reject,
+    restoreFiles: reject,
+    title: reject,
     instructions: () => null,
   };
 }

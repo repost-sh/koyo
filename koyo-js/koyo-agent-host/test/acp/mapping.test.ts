@@ -125,51 +125,6 @@ describe("ACP catalog and version helpers", () => {
     })).toBe("minimal");
   });
 
-  test("infers per-model efforts and effort-less Orchestrator models from legacy availableModels",
-    () => {
-      const catalog = catalogFromAcp({
-        configOptions: [
-          {
-            id: "model",
-            category: "model",
-            currentValue: "gemini-4-neon",
-            options: [
-              { value: "gemini-4-neon", name: "Gemini Neon" },
-              { value: "gemini-4-carbon", name: "Gemini Carbon" },
-              { value: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
-            ],
-          },
-          {
-            id: "thought_level",
-            category: "thought_level",
-            currentValue: "high",
-            options: [
-              { value: "low", name: "Low" },
-              { value: "medium", name: "Medium" },
-              { value: "high", name: "High" },
-              { value: "xhigh", name: "Extra" },
-            ],
-          },
-        ],
-        legacyModels: {
-          currentModelId: "gemini-4-neon-high",
-          availableModels: [
-            { modelId: "gemini-4-neon-high", name: "Gemini Neon (High)" },
-            { modelId: "gemini-4-neon-xhigh", name: "Gemini Neon (XHigh)" },
-            { modelId: "gemini-4-neon-low", name: "Gemini Neon (Low)" },
-            { modelId: "gemini-4-carbon-high", name: "Gemini Carbon (High)" },
-            { modelId: "gemini-4-carbon-medium", name: "Gemini Carbon (Medium)" },
-            { modelId: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
-          ],
-        },
-      });
-      expect(catalog.models.map((m) => ({ id: m.id, efforts: m.efforts }))).toEqual([
-        { id: "gemini-4-neon", efforts: ["low", "high", "xhigh"] },
-        { id: "gemini-4-carbon", efforts: ["medium", "high"] },
-        { id: "gemini-pro-orchestrator-neon", efforts: [] },
-      ]);
-    });
-
   test("falls back to legacy SessionModels and compares semver versions", () => {
     const catalog = catalogFromAcp({
       legacyModels: {

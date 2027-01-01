@@ -4,6 +4,7 @@ use koyo_proto::chat::v1 as pb;
 use koyo_rpc::call::Invalid;
 use serde::{Deserialize, Serialize};
 
+use crate::convert::{Enum as _, said};
 use crate::ids::ThreadId;
 
 /// Where a swarm member stands.
@@ -93,6 +94,54 @@ pub struct Artifact {
     pub user_facing: bool,
     pub request_feedback: bool,
     pub content: Option<String>,
+}
+
+/// Where an Orchestrator turn stands between its planner and executor models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrchestratorPhase {
+    Planning,
+    Executing,
+}
+
+/// Live state of a two-model Orchestrator conversation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Orchestrator {
+    pub phase: OrchestratorPhase,
+    pub planner_model: Option<String>,
+    pub executor_model: Option<String>,
+    pub active_model: Option<String>,
+    pub handoffs: u64,
+    pub plan_path: Option<String>,
+}
+
+impl From<Orchestrator> for pb::Orchestrator {
+    fn from(orchestrator: Orchestrator) -> Self {
+        pb::Orchestrator {
+            phase: orchestrator.phase.number(),
+            planner_model: orchestrator.planner_model,
+            executor_model: orchestrator.executor_model,
+            active_model: orchestrator.active_model,
+            handoffs: orchestrator.handoffs,
+            plan_path: orchestrator.plan_path,
+        }
+    }
+}
+
+impl TryFrom<pb::Orchestrator> for Orchestrator {
+    type Error = Invalid;
+
+    fn try_from(wire: pb::Orchestrator) -> Result<Self, Invalid> {
+        Ok(Orchestrator {
+            phase: said(wire.phase, "orchestrator phase")?,
+            planner_model: wire.planner_model,
+            executor_model: wire.executor_model,
+            active_model: wire.active_model,
+            handoffs: wire.handoffs,
+            plan_path: wire.plan_path,
+        })
+    }
 }
 
 impl From<SwarmMemberState> for i32 {

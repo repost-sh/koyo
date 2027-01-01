@@ -32,7 +32,7 @@ import { catalogFromAcp } from "./mapping";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
 import type { AcpTransport } from "./rpc";
 import type { AcpMcpServer, Meta } from "./schema";
-import { type AcpLaunch, AcpSession, type AcpSessionDeps } from "./session";
+import { type AcpLaunch, AcpSession, type AcpSessionHooks } from "./session";
 
 const EMPTY_CATALOG: Catalog = { models: [], commands: [], defaultMode: null, defaultModel: null };
 const DEFAULT_STOP_MS = 10_000;
@@ -121,15 +121,7 @@ export interface AcpProviderSpec {
   readonly onMeta?: (meta: Meta) => void;
   readonly account?: () => ProviderStatus["account"];
   readonly readyMessage?: (version: string | null) => string | null;
-  readonly sessionHooks?: Pick<
-    AcpSessionDeps,
-    | "supportsSteering"
-    | "sessionMeta"
-    | "extractLimits"
-    | "isInteraction"
-    | "optionWarning"
-    | "createObserver"
-  >;
+  readonly sessionHooks?: AcpSessionHooks;
   /** What Koyo adds to the instructions of a session; a provider it adds none to has none. */
   readonly instructions?: (config: Config) => string;
   /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
@@ -263,7 +255,7 @@ export class AcpProvider implements Provider, ChatView {
     const { commands: _ignored, ...body } = catalogFromAcp({
       configOptions: outcome.session.configOptions,
       legacyModels: outcome.session.models,
-    });
+    }, this.#spec.sessionHooks?.mapCatalog);
     this.#catalogs.set(cwd, body);
     return { ...body, commands: this.#commands.get(cwd) ?? [] };
   }

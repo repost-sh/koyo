@@ -6,6 +6,31 @@ export interface ChecklistEntry {
   readonly status: StepStatus;
 }
 
+/** Maps a raw checklist status token (`in_progress`, `completed`, etc.) to `StepStatus`. */
+export function stepStatusOf(raw: string | undefined): StepStatus {
+  switch (raw?.toLowerCase()) {
+    case "completed":
+    case "done": {
+      return "done";
+    }
+    case "in_progress":
+    case "running": {
+      return "running";
+    }
+    case "skipped": {
+      return "skipped";
+    }
+    case "failed":
+    case "blocked": {
+      return "blocked";
+    }
+    case undefined:
+    default: {
+      return "pending";
+    }
+  }
+}
+
 /**
  * Projects flat checklist `entries` onto Koyo's persistent `Plan`, keeping prior step timestamps
  * when a step with the same title already existed.

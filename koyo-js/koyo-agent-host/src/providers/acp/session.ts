@@ -11,8 +11,10 @@ import {
   type SessionSpec,
   type TurnInput,
 } from "../provider";
+import type { ToolBody } from "../shared/bounds";
 import type { Env } from "../shared/environment";
 import { carryAttachments, preparePrompt } from "../shared/prompts";
+import type { ElicitationParser } from "./elicitation";
 import {
   type AcpLaunch,
   applyAcpChange,
@@ -22,7 +24,13 @@ import {
   openOrResumeAcpSession,
   openTransport,
 } from "./handshake";
-import { catalogFromAcp, findModelOption, promptBlocks } from "./mapping";
+import {
+  type AcpCatalogInput,
+  catalogFromAcp,
+  findModelOption,
+  type MappedTool,
+  promptBlocks,
+} from "./mapping";
 import { handleAcpRequest } from "./permissions";
 import { usageFromAcp } from "./results";
 import { AcpRpc } from "./rpc";
@@ -47,13 +55,31 @@ const FRESH_NOTICE = "The earlier conversation wasn't available, so a fresh sess
 /** Provider-specific observer hooking into live ACP session tool calls and lifecycle. */
 export interface AcpSessionObserver {
   readonly onSession: (sessionId: string, env: Env) => void;
+  readonly onModel?: (model: string | null) => void;
   readonly onTool: (call: ToolCallPayload, status: Item["status"]) => boolean;
   readonly stopSubagent: (key: string) => void;
   readonly dispose: () => void;
 }
 
+/** Optional vendor-specific hooks plugged into `AcpSession`. */
+export interface AcpSessionHooks {
+  readonly supportsSteering?: ((init: InitializeResult) => boolean) | undefined;
+  readonly sessionMeta?: ((init: InitializeResult, spec: SessionSpec) => Meta | undefined)
+    | undefined;
+  readonly extractLimits?: ((meta: Meta) => AccountLimits | null) | undefined;
+  readonly isInteraction?: ((toolCall: ToolCallPayload) => boolean) | undefined;
+  readonly koyoTool?: ((toolCall: ToolCallPayload, name: string) => string | undefined) | undefined;
+  readonly parseElicitation?: ElicitationParser | undefined;
+  readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
+  readonly mapTool?:
+    | ((call: ToolCallPayload, mapped: MappedTool, previous?: ToolBody) => MappedTool)
+    | undefined;
+  readonly mapCatalog?: ((catalog: Catalog, input: AcpCatalogInput) => Catalog) | undefined;
+  readonly createObserver?: ((sink: SessionSink) => AcpSessionObserver) | undefined;
+}
+
 /** Provider-specific configuration and vendor hooks plugged into `AcpSession`. */
-export interface AcpSessionDeps {
+export interface AcpSessionDeps extends AcpSessionHooks {
   readonly providerId: ProviderId;
   readonly providerName: string;
   readonly suspendedUrl: string | null;
@@ -64,13 +90,6 @@ export interface AcpSessionDeps {
    */
   readonly place: Place;
   readonly launch: (spec: SessionSpec) => Promise<AcpLaunch>;
-  readonly supportsSteering?: ((init: InitializeResult) => boolean) | undefined;
-  readonly sessionMeta?: ((init: InitializeResult, spec: SessionSpec) => Meta | undefined)
-    | undefined;
-  readonly extractLimits?: ((meta: Meta) => AccountLimits | null) | undefined;
-  readonly isInteraction?: ((toolCall: ToolCallPayload) => boolean) | undefined;
-  readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
-  readonly createObserver?: ((sink: SessionSink) => AcpSessionObserver) | undefined;
   readonly onCatalog?: (cwd: string, catalog: Catalog) => void;
   readonly onCommands?: (cwd: string, commands: Command[]) => void;
   readonly onMeta?: (meta: Meta) => void;
@@ -91,7 +110,7 @@ export class AcpSession implements ProviderSession {
   #ready = false;
   #chain: Promise<void> = Promise.resolve();
   #configOptions: ConfigOption[] = [];
-  #legacyModelId: string | null = null;
+  #legacyModels: SessionResumeResult["models"] | undefined;
   #availableModes: string[] = [];
   #currentModeId: string | null = null;
   #supportsImages = false;
@@ -127,6 +146,7 @@ export class AcpSession implements ProviderSession {
         deps.onMeta?.(meta);
       },
       onTool: (call, status) => this.#observer?.onTool(call, status) === true,
+      mapTool: deps.mapTool,
       extractLimits: deps.extractLimits,
     });
   }
@@ -307,7 +327,9 @@ export class AcpSession implements ProviderSession {
     }
     const model = this.#spec.model
       ?? findModelOption(this.#configOptions)?.currentValue
-      ?? this.#legacyModelId;
+      ?? this.#legacyModels?.currentModelId
+      ?? null;
+    this.#observer?.onModel?.(model);
     this.#sink.event({
       type: "session.ready",
       mode: this.#spec.permission ?? "ask",
@@ -355,8 +377,10 @@ export class AcpSession implements ProviderSession {
   }
 
   #ingestSessionState(state: SessionResumeResult): void {
-    this.#legacyModelId = state.models?.currentModelId ?? this.#legacyModelId;
-    this.#updateOptions(state.configOptions, state.models);
+    if (state.models !== undefined) {
+      this.#legacyModels = state.models;
+    }
+    this.#updateOptions(state.configOptions, state.models !== undefined);
     if (state.modes?.availableModes !== undefined) {
       this.#availableModes = state.modes.availableModes.map((mode) => mode.id);
     }
@@ -384,19 +408,22 @@ export class AcpSession implements ProviderSession {
     if (applied.optionsChanged) {
       this.#updateOptions(applied.configOptions);
     }
+    if (change.model !== undefined) {
+      this.#observer?.onModel?.(change.model);
+    }
   }
 
-  #updateOptions(
-    options: readonly ConfigOption[] | undefined,
-    legacyModels?: SessionResumeResult["models"],
-  ): void {
+  #updateOptions(options: readonly ConfigOption[] | undefined, modelsChanged = false): void {
     if (options !== undefined) {
       this.#configOptions = [...options];
     }
-    if (options !== undefined || legacyModels !== undefined) {
+    if (options !== undefined || modelsChanged) {
       this.#deps.onCatalog?.(
         this.#spec.cwd,
-        catalogFromAcp({ configOptions: options, legacyModels }),
+        catalogFromAcp(
+          { configOptions: options, legacyModels: this.#legacyModels },
+          this.#deps.mapCatalog,
+        ),
       );
     }
   }
@@ -426,7 +453,10 @@ export class AcpSession implements ProviderSession {
         sink: this.#sink,
         signal: turn === undefined ? signal : AbortSignal.any([signal, turn.signal]),
         isInteraction: this.#deps.isInteraction,
+        koyoTool: this.#deps.koyoTool,
+        parseElicitation: this.#deps.parseElicitation,
         optionWarning: this.#deps.optionWarning,
+        mapTool: this.#deps.mapTool,
         onDeclined: (toolCallId) => {
           this.#stream.markDeclined(toolCallId);
         },

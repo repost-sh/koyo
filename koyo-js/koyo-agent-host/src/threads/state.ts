@@ -7,16 +7,8 @@ import type { Subscriber, ThreadEvent } from "../protocol/events";
 import type { MessageId, RequestId, RunId } from "../protocol/ids";
 import type { Delivered, Rows, ThreadSnapshot } from "../protocol/methods";
 import {
-  type Attachment,
-  type Beside,
-  type Item,
-  type Mode,
-  NOTHING_BESIDE,
-  type Prompt,
-  type Request,
-  type Run,
-  type Thread,
-  type ThreadSummary,
+  type Attachment, type Beside, type Item, type Mode, NOTHING_BESIDE,
+  type Prompt, type Request, type Run, type Thread, type ThreadSummary,
 } from "../protocol/model";
 import type { DriverEvent, ItemEvent, PlanAnswer } from "../providers/provider";
 import type { Change, Store } from "../store/store";
@@ -24,15 +16,7 @@ import { picturesShown } from "./answers";
 import type { Told } from "./context";
 import { kept, spoken } from "./lists";
 import {
-  lost,
-  moved,
-  notice,
-  orphaned,
-  queuedRun,
-  settled,
-  stopBy,
-  type TimelinePlace,
-  titleFrom,
+  lost, moved, notice, orphaned, queuedRun, settled, stopBy, type TimelinePlace, titleFrom,
 } from "./records";
 import { isLive, isSettled, summary, unheld } from "./rules";
 import { LiveTurn } from "./turn";
@@ -365,11 +349,14 @@ export class ThreadState {
     }
   }
 
-  /** Stores updated swarm or artifact state on the thread if it changed. */
-  patchThread(patch: Partial<Pick<Thread, "swarm" | "artifacts">>): void {
+  /** Stores updated swarm, artifact, or orchestrator state on the thread if it changed. */
+  patchThread(patch: Partial<Pick<Thread, "swarm" | "artifacts" | "orchestrator">>): void {
     const cur = this.#thread;
-    if ((patch.swarm !== undefined && !Bun.deepEquals(patch.swarm, cur.swarm))
-      || (patch.artifacts !== undefined && !Bun.deepEquals(patch.artifacts, cur.artifacts))) {
+    const changed = (patch.swarm !== undefined && !Bun.deepEquals(patch.swarm, cur.swarm))
+      || (patch.artifacts !== undefined && !Bun.deepEquals(patch.artifacts, cur.artifacts))
+      || (patch.orchestrator !== undefined
+        && !Bun.deepEquals(patch.orchestrator, cur.orchestrator));
+    if (changed) {
       this.commit({ thread: { ...cur, ...patch } });
     }
   }

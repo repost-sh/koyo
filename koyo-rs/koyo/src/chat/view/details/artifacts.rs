@@ -19,7 +19,18 @@ pub(super) fn section(
     p: Palette,
     cx: &Context<ChatView>,
 ) -> Option<Div> {
-    let artifacts = &replica?.thread.artifacts;
+    let replica = replica?;
+    let plan_path = replica
+        .thread
+        .orchestrator
+        .as_ref()
+        .and_then(|orch| orch.plan_path.as_deref());
+    let artifacts: Vec<_> = replica
+        .thread
+        .artifacts
+        .iter()
+        .filter(|artifact| plan_path != Some(artifact.path.as_str()))
+        .collect();
     if artifacts.is_empty() {
         return None;
     }

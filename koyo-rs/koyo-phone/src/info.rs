@@ -8,7 +8,7 @@ use koyo_chat_api::ids::Time;
 use koyo_chat_api::model::{Item, ItemStatus, Subagent};
 use koyo_chat_api::progress::{Plan, PlanPhase, PlanStep, StepStatus, Timed};
 use koyo_chat_api::replica::Replica;
-use koyo_chat_api::swarm::{Artifact, Swarm};
+use koyo_chat_api::swarm::{Artifact, Orchestrator, Swarm};
 use koyo_chat_api::words::{
     NEARLY_FULL, PlanNote, context_line, context_percent, percent, phase_count, plan_count,
     plan_doubted_at, subagent_status,
@@ -30,6 +30,9 @@ pub struct Info {
     /// Structured Markdown artifacts written by this chat's agent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub artifacts: Vec<Artifact>,
+    /// Live planner/executor state when the chat runs an Orchestrator model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator: Option<Orchestrator>,
 }
 
 /// A subagent: what it was asked to do, how it's doing and since when.
@@ -133,6 +136,7 @@ impl Info {
             progress: (replica.thread.progress.as_ref()).map(|plan| Progress::of(plan, replica)),
             swarm: replica.thread.swarm.clone(),
             artifacts: replica.thread.artifacts.clone(),
+            orchestrator: replica.thread.orchestrator.clone(),
         }
     }
 }

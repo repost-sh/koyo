@@ -1,11 +1,18 @@
-import type { ChecklistEntry } from "../../progress/entries";
+import { type ChecklistEntry, stepStatusOf } from "../../progress/entries";
 import type { AccountLimits } from "../../protocol/limits";
 import type { Command } from "../../protocol/methods";
-import type { Item, StepStatus } from "../../protocol/model";
+import type { Item } from "../../protocol/model";
 import type { SessionSink } from "../provider";
 import type { ToolBody } from "../shared/bounds";
 import type { Picture } from "../shared/prompts";
-import { blockText, commandsOf, mapPlan, mapToolCall, picturesIn } from "./mapping";
+import {
+  blockText,
+  commandsOf,
+  type MappedTool,
+  mapPlan,
+  mapToolCall,
+  picturesIn,
+} from "./mapping";
 import { usageFromAcp } from "./results";
 import type { ConfigOption, Meta, SessionUpdate, ToolCallPayload, UsageUpdate } from "./schema";
 
@@ -22,6 +29,9 @@ export interface StreamCallbacks {
   readonly onMode: (modeId: string) => void;
   readonly onMeta: (meta: Meta) => void;
   readonly onTool?: ((call: ToolCallPayload, status: Item["status"]) => boolean) | undefined;
+  readonly mapTool?:
+    | ((call: ToolCallPayload, mapped: MappedTool, previous?: ToolBody) => MappedTool)
+    | undefined;
   readonly extractLimits?: ((meta: Meta) => AccountLimits | null) | undefined;
 }
 
@@ -214,7 +224,10 @@ export class AcpStream {
     update: Extract<SessionUpdate, { readonly sessionUpdate: "tool_call" | "tool_call_update" }>,
   ): void {
     const prev = this.#tools.get(update.toolCallId);
-    const mapped = mapToolCall(update, prev, this.#declined.has(update.toolCallId));
+    const base = mapToolCall(update, prev, this.#declined.has(update.toolCallId));
+    const mapped = this.#callbacks.mapTool === undefined
+      ? base
+      : this.#callbacks.mapTool(update, base, prev);
     const { body: item, status } = mapped;
     if (prev === undefined) {
       this.flush();
@@ -276,27 +289,4 @@ function checklistEntries(
     content: entry.content,
     status: stepStatusOf(entry.status),
   }));
-}
-
-function stepStatusOf(status: string): StepStatus {
-  switch (status) {
-    case "completed":
-    case "done": {
-      return "done";
-    }
-    case "in_progress":
-    case "running": {
-      return "running";
-    }
-    case "skipped": {
-      return "skipped";
-    }
-    case "failed":
-    case "blocked": {
-      return "blocked";
-    }
-    default: {
-      return "pending";
-    }
-  }
 }

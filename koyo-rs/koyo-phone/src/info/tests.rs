@@ -72,6 +72,7 @@ fn replica(progress: Option<Plan>, items: Vec<Item>, beside: Beside) -> Replica 
             artifacts: Vec::new(),
             additional_directories: Vec::new(),
             agent: None,
+            orchestrator: None,
             created_at: at("18:00:00"),
             updated_at: at("18:00:00"),
             read_at: None,

@@ -124,6 +124,9 @@ pub struct Thread {
     /// Custom agent profile name selected for this chat, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
+    /// Live planner/executor state when the chat runs an Orchestrator model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator: Option<super::swarm::Orchestrator>,
     pub created_at: Time,
     pub updated_at: Time,
     pub read_at: Option<Time>,

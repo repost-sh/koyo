@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import { constants, Database } from "bun:sqlite";
@@ -21,6 +21,23 @@ export function stampOf(path: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Modification timestamp and byte size of `path`, or `null` when absent. */
+export async function statOptional(
+  path: string,
+): Promise<{ readonly mtimeMs: number; readonly size: number } | null> {
+  try {
+    const info = await stat(path);
+    return { mtimeMs: info.mtimeMs, size: info.size };
+  } catch {
+    return null;
+  }
+}
+
+/** Byte size of `path`, or `null` when absent. */
+export async function fileSize(path: string): Promise<number | null> {
+  return (await statOptional(path))?.size ?? null;
 }
 
 /** The text of the file at `path`; `null` when it can't be read. */

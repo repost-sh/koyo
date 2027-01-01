@@ -114,20 +114,40 @@ extension ScreenTests {
         try await Screen.check("antigravity-subagent-chat", page.environment(phone))
     }
 
+    @Test func antigravityOrchestrator() async throws {
+        let phone = Given.phone(taking: try Given.home())
+        let host = try Given.macbook()
+        let session = try await Self.antigravityChat(
+            on: phone,
+            host: host,
+            infoJson: Self.orchestratorInfoJson,
+            threadJson: Self.orchestratorThreadJson
+        )
+        let worktree = try #require(Given.projects(of: try Given.listed()).first?.worktrees.last)
+        phone.take(.update(try Given.checkout(of: worktree)))
+        let page = InfoPage(
+            worktree: worktree,
+            chat: session,
+            insets: EdgeInsets(),
+            follows: true,
+            onFork: { _ in }
+        )
+        try await Screen.check("antigravity-orchestrator", page.environment(phone))
+    }
+
     private static func antigravityChat(
         on phone: Phone,
-        host: DeviceKey
+        host: DeviceKey,
+        infoJson: String = Self.antigravityInfoJson,
+        threadJson: @MainActor (String) -> String = Self.antigravityThreadJson
     ) async throws
         -> ChatSession
     {
         let (_, base) = try Given.threadUpdate("update-thread-work")
-        let info = try JSONDecoder().decode(
-            ChatInfo.self,
-            from: Data(Self.antigravityInfoJson.utf8)
-        )
+        let info = try JSONDecoder().decode(ChatInfo.self, from: Data(infoJson.utf8))
         let thread = try JSONDecoder().decode(
             ChatThread.self,
-            from: Data(Self.antigravityThreadJson(id: base.id).utf8)
+            from: Data(threadJson(base.id).utf8)
         )
         let view = ThreadView(
             id: base.id,
@@ -228,23 +248,63 @@ extension ScreenTests {
         """
     }
 
+    private static func ago(_ minutes: Double) -> String {
+        Date.now.addingTimeInterval(-minutes * 60 - 20)
+            .formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+    }
+
     private static var antigravityInfoJson: String {
-        func ago(_ minutes: Double) -> String {
-            Date.now.addingTimeInterval(-minutes * 60 - 20)
-                .formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
-        }
+        """
+        {"subagents":[
+           {"id":"a","description":"alpha · Inspect README.md","agent_type":"swarm",
+            "thread_id":"child-alpha","says":"Completed","working":false,"failed":false,
+            "timed":{"from":"\(Self.ago(4))","until":"\(Self.ago(2))"}},
+           {"id":"b","description":"beta · Inspect git history","agent_type":"swarm:share",
+            "thread_id":"child-beta","says":"Running","working":true,"failed":false,
+            "timed":{"from":"\(Self.ago(2))","until":null}}],
+         "context":{"percent":2,"says":"2 % · 24k of 1048k","nearly_full":false},
+         "progress":null,
+         "swarm":\(swarmJson),
+         "artifacts":[\(artifactJson)]}
+        """
+    }
+
+    private static func orchestratorThreadJson(id: String) -> String {
+        """
+        {"id":"\(id)","cwd":"/Users/me/colosso","title":"Finish USD balance prefunding fixes",
+         "provider":"antigravity","model":"gemini-pro-orchestrator",
+         "fast":false,"permission":"full_access","tabOpen":true,
+         "sessionId":"agy-orch-9501"}
+        """
+    }
+
+    private static var orchestratorInfoJson: String {
+        let planArtifact = """
+            {"path":"orchestrator://plan","title":"Execution Plan",
+             "summary":"Active Orchestrator execution plan",
+             "userFacing":true,"requestFeedback":false,
+             "content":"# Execution Plan\\n\\n## Steps\\n1. Wire `update_steps` into Progress.\\n2. Discover subagent descriptors from disk."}
+            """
         return """
             {"subagents":[
-               {"id":"a","description":"alpha · Inspect README.md","agent_type":"swarm",
-                "thread_id":"child-alpha","says":"Completed","working":false,"failed":false,
-                "timed":{"from":"\(ago(4))","until":"\(ago(2))"}},
-               {"id":"b","description":"beta · Inspect git history","agent_type":"swarm:share",
-                "thread_id":"child-beta","says":"Running","working":true,"failed":false,
-                "timed":{"from":"\(ago(2))","until":null}}],
-             "context":{"percent":2,"says":"2 % · 24k of 1048k","nearly_full":false},
-             "progress":null,
-             "swarm":\(swarmJson),
-             "artifacts":[\(artifactJson)]}
+               {"id":"s1","description":"QA Worker Group A","agent_type":"qa-worker",
+                "thread_id":"child-qa","says":"Running","working":true,"failed":false,
+                "timed":{"from":"\(Self.ago(3))","until":null}}],
+             "context":{"percent":18,"says":"18 % · 189k of 1048k","nearly_full":false},
+             "progress":{"share":0.5,"percent":"50%","count":"1 of 2","closed":false,
+               "timed":{"from":"\(Self.ago(4))","until":null},
+               "phases":[
+                 {"id":"1","title":"Rebase branch onto origin/main","detail":null,
+                  "status":"done","open":false,"timed":{"from":"\(Self.ago(4))","until":"\(Self.ago(3))"},
+                  "count":null,"steps":[]},
+                 {"id":"2","title":"Wire sandbox REST endpoints","detail":null,
+                  "status":"running","open":true,"timed":{"from":"\(Self.ago(2))","until":null},
+                  "count":null,"steps":[]}],
+               "note":{"kind":"now","says":"Wire sandbox REST endpoints"},"doubted":null},
+             "orchestrator":{"phase":"executing","plannerModel":"Gemini Carbon",
+               "executorModel":"Gemini Helium","activeModel":"Gemini Helium",
+               "handoffs":2,"planPath":"orchestrator://plan"},
+             "artifacts":[\(planArtifact)]}
             """
     }
 }

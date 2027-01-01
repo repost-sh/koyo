@@ -234,6 +234,7 @@ impl ThreadView {
         let mut thread = replica.thread.clone();
         thread.swarm = None;
         thread.artifacts.clear();
+        thread.orchestrator = None;
         ThreadView {
             id: replica.thread.id.clone(),
             thread,

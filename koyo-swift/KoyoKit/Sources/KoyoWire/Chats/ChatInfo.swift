@@ -14,9 +14,11 @@ package struct ChatInfo: Decodable, Hashable, Sendable {
     package let swarm: Swarm?
     /// Structured Markdown artifacts written by this chat's agent.
     package let artifacts: [Artifact]
+    /// Live planner/executor state when the chat runs an Orchestrator model.
+    package let orchestrator: Orchestrator?
 
     private enum CodingKeys: String, CodingKey {
-        case subagents, context, progress, swarm, artifacts
+        case subagents, context, progress, swarm, artifacts, orchestrator
     }
 
     package init(from decoder: any Decoder) throws {
@@ -26,6 +28,7 @@ package struct ChatInfo: Decodable, Hashable, Sendable {
         progress = try container.decodeIfPresent(Plan.self, forKey: .progress)
         swarm = try container.decodeIfPresent(Swarm.self, forKey: .swarm)
         artifacts = try container.decodeIfPresent([Artifact].self, forKey: .artifacts) ?? []
+        orchestrator = try container.decodeIfPresent(Orchestrator.self, forKey: .orchestrator)
     }
 
     /// A subagent: what it was asked to do, how it's doing and since when.

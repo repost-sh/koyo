@@ -119,6 +119,7 @@ pub(super) fn snapshot(id: &str, seq: u64, items: Vec<Item>) -> ThreadSnapshot {
             artifacts: Vec::new(),
             additional_directories: Vec::new(),
             agent: None,
+            orchestrator: None,
         },
         runs: Vec::new(),
         items,

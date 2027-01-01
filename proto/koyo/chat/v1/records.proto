@@ -66,6 +66,8 @@ message Thread {
   repeated string additional_directories = 27;
   // Custom agent profile name selected for the chat, if any.
   optional string agent = 28;
+  // Orchestrator planner and executor state, when the chat runs an Orchestrator model.
+  Orchestrator orchestrator = 29;
 }
 
 // Where a chat's title came from.
@@ -1135,6 +1137,32 @@ message Artifact {
   bool request_feedback = 5;
   // Bounded Markdown content so Desktop and Mobile can render it remotely.
   optional string content = 6;
+}
+
+// Where an Orchestrator turn stands between its planner and executor models.
+enum OrchestratorPhase {
+  // Not said.
+  ORCHESTRATOR_PHASE_UNSPECIFIED = 0;
+  // The planner model is exploring or reviewing and writing a plan.
+  ORCHESTRATOR_PHASE_PLANNING = 1;
+  // The executor model is carrying out the plan.
+  ORCHESTRATOR_PHASE_EXECUTING = 2;
+}
+
+// Live state of a two-model Orchestrator conversation.
+message Orchestrator {
+  // Whether the planner or the executor currently holds the turn.
+  OrchestratorPhase phase = 1;
+  // Friendly name of the planner model seen in the session, when known.
+  optional string planner_model = 2;
+  // Friendly name of the executor model seen in the session, when known.
+  optional string executor_model = 3;
+  // Friendly name of the model executing the latest step, when known.
+  optional string active_model = 4;
+  // Number of planner-to-executor plan handoffs completed so far.
+  uint64 handoffs = 5;
+  // Artifact path of the latest Orchestrator plan, when one was handed off.
+  optional string plan_path = 6;
 }
 
 // What a provider's conversations support.

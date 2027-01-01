@@ -38,6 +38,7 @@ pub fn thread(seq: u64) -> Thread {
         artifacts: Vec::new(),
         additional_directories: Vec::new(),
         agent: None,
+        orchestrator: None,
         created_at: Time(AT.into()),
         updated_at: Time(AT.into()),
         read_at: None,

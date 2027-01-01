@@ -2,7 +2,13 @@ import { create } from "@bufbuild/protobuf";
 
 import * as pb from "../../gen/koyo/chat/v1/records_pb";
 import { ThreadId } from "../../protocol/ids";
-import type { Artifact, Swarm, SwarmMemberState } from "../../protocol/swarm";
+import type {
+  Artifact,
+  Orchestrator,
+  OrchestratorPhase,
+  Swarm,
+  SwarmMemberState,
+} from "../../protocol/swarm";
 import { pairs } from "./enums";
 import { id, orNone, orNull } from "./values";
 
@@ -11,6 +17,11 @@ const SWARM_STATE = pairs<SwarmMemberState, pb.SwarmMemberState>({
   waiting: pb.SwarmMemberState.WAITING,
   stopped: pb.SwarmMemberState.STOPPED,
   killed: pb.SwarmMemberState.KILLED,
+});
+
+const ORCHESTRATOR_PHASE = pairs<OrchestratorPhase, pb.OrchestratorPhase>({
+  planning: pb.OrchestratorPhase.PLANNING,
+  executing: pb.OrchestratorPhase.EXECUTING,
 });
 
 /** Converts a host `Swarm` into its protobuf representation. */
@@ -109,5 +120,29 @@ export function readArtifact(wire: pb.Artifact): Artifact {
     userFacing: wire.userFacing,
     requestFeedback: wire.requestFeedback,
     content: orNull(wire.content),
+  };
+}
+
+/** Converts a host `Orchestrator` into its protobuf representation. */
+export function wireOrchestrator(orchestrator: Orchestrator): pb.Orchestrator {
+  return create(pb.OrchestratorSchema, {
+    phase: ORCHESTRATOR_PHASE.wire(orchestrator.phase),
+    plannerModel: orNone(orchestrator.plannerModel),
+    executorModel: orNone(orchestrator.executorModel),
+    activeModel: orNone(orchestrator.activeModel),
+    handoffs: BigInt(orchestrator.handoffs),
+    planPath: orNone(orchestrator.planPath),
+  });
+}
+
+/** Reads a protobuf `Orchestrator` back into the host model. */
+export function readOrchestrator(wire: pb.Orchestrator): Orchestrator {
+  return {
+    phase: ORCHESTRATOR_PHASE.read(wire.phase, "An orchestrator phase"),
+    plannerModel: orNull(wire.plannerModel),
+    executorModel: orNull(wire.executorModel),
+    activeModel: orNull(wire.activeModel),
+    handoffs: Number(wire.handoffs),
+    planPath: orNull(wire.planPath),
   };
 }

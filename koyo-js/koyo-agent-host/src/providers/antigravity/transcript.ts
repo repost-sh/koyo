@@ -1,18 +1,21 @@
-import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { z } from "zod";
 
 import type { Item, SubagentUsage } from "../../protocol/model";
-import { toolFamily } from "../acp/mapping";
 import type { ItemEvent, SubagentEvent } from "../provider";
-import { bounded, fieldsOf, firstLine, head, tail, text, type ToolBody } from "../shared/bounds";
-import { parsedJson } from "../shared/files";
+import { fieldsOf, firstLine, head, tail, text, type ToolBody } from "../shared/bounds";
+import { fileSize, parsedJson } from "../shared/files";
+import { antigravityTranscriptTool, transcriptLabel } from "./tools";
 
 const POLL_MS = 750;
 const SUMMARY_BOUND = 4 * 1024;
+const TASK_START = /background task with task id:\s*(\S+)/u;
+const TASK_DONE = /Task id "([^"]+)" finished/gu;
+const SENDER_WAKE = /\bsender=(\S+\/task-\d+)\b/u;
+const EXIT_NONZERO = /Command exited with code [1-9]/u;
 
-const TranscriptToolCall = z.object({
+export const TranscriptToolCall = z.object({
   name: z.string(),
   args: z.unknown().optional(),
 });
@@ -35,41 +38,80 @@ type TranscriptLine = z.infer<typeof TranscriptLine>;
 interface PendingCall {
   readonly key: string;
   readonly body: ToolBody;
+  readonly isDaemon: boolean;
+  readonly killTaskId: string | null;
 }
 
 /** Callbacks receiving projected Koyo subagent events from a child conversation's JSONL log. */
 export interface TranscriptCallbacks {
   readonly emit: (event: SubagentEvent) => void;
   readonly onIdle?: ((summary: string | null, usage: SubagentUsage) => void) | undefined;
+  readonly onActive?: (() => void) | undefined;
+}
+
+/**
+ * Incremental byte-offset line reader for a session's `transcript_full.jsonl` log.
+ */
+export class TranscriptCursor {
+  readonly #path: string;
+  #offset = 0;
+  #remainder = "";
+  #reading = false;
+
+  constructor(brainDir: string) {
+    this.#path = join(brainDir, ".system_generated", "logs", "transcript_full.jsonl");
+  }
+
+  /** Appended non-empty lines since the previous read, or `null` while another read runs. */
+  async readLines(): Promise<string[] | null> {
+    if (this.#reading) {
+      return null;
+    }
+    this.#reading = true;
+    try {
+      const size = await fileSize(this.#path);
+      if (size === null || size <= this.#offset) {
+        return [];
+      }
+      const chunk = await Bun.file(this.#path).slice(this.#offset, size).text();
+      this.#offset = size;
+      const combined = `${this.#remainder}${chunk}`;
+      const lines = combined.split("\n");
+      this.#remainder = lines.pop() ?? "";
+      return lines.map((line) => line.trim()).filter((line) => line !== "");
+    } finally {
+      this.#reading = false;
+    }
+  }
 }
 
 /**
  * Incrementally reads an Antigravity child conversation's `transcript_full.jsonl` and projects
- * its reasoning, replies, tool calls, model, and usage into Koyo `SubagentEvent`s.
+ * its reasoning, replies, tool calls, background tasks, model, and usage into `SubagentEvent`s.
  */
 export class TranscriptTailer {
   readonly #key: string;
-  readonly #path: string;
+  readonly #cursor: TranscriptCursor;
   readonly #callbacks: TranscriptCallbacks;
   readonly #pending: PendingCall[] = [];
-  #offset = 0;
-  #remainder = "";
+  readonly #backgroundTasks = new Map<string, PendingCall>();
   #model: string | null = null;
   #tokens = 0;
   #tools = 0;
   #lastSummary: string | null = null;
+  #lastSentMessage: string | null = null;
   #timer: Timer | undefined;
-  #reading = false;
+  #idle = false;
   #stopped = false;
 
   constructor(key: string, brainDir: string, callbacks: TranscriptCallbacks) {
     this.#key = key;
-    this.#path = join(brainDir, ".system_generated", "logs", "transcript_full.jsonl");
+    this.#cursor = new TranscriptCursor(brainDir);
     this.#callbacks = callbacks;
   }
 
   get summary(): string | null {
-    return this.#lastSummary;
+    return this.#lastSentMessage ?? this.#lastSummary;
   }
 
   get usage(): SubagentUsage {
@@ -87,47 +129,43 @@ export class TranscriptTailer {
     }, intervalMs);
   }
 
-  /** Stops polling and discards pending tool state. */
+  /** Flushes any remaining unread transcript bytes before stopping the tailer. */
+  async finish(): Promise<{ readonly summary: string | null; readonly usage: SubagentUsage }> {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    if (!this.#stopped) {
+      await this.poll().catch(() => {});
+    }
+    const result = { summary: this.summary, usage: this.usage };
+    this.stop();
+    return result;
+  }
+
+  /** Stops polling and discards pending tool and background task state. */
   stop(): void {
     this.#stopped = true;
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#pending.length = 0;
+    this.#backgroundTasks.clear();
   }
 
   /** Reads any newly appended bytes once; exported for deterministic unit tests. */
   async poll(): Promise<void> {
-    if (this.#stopped || this.#reading) {
+    if (this.#stopped) {
       return;
     }
-    this.#reading = true;
-    try {
-      const size = await fileSize(this.#path);
-      if (size === null || size <= this.#offset) {
-        return;
-      }
-      const chunk = await Bun.file(this.#path).slice(this.#offset, size).text();
-      this.#offset = size;
-      this.#ingestChunk(chunk);
-    } finally {
-      this.#reading = false;
+    const lines = await this.#cursor.readLines();
+    if (lines === null) {
+      return;
+    }
+    for (const line of lines) {
+      this.#ingestLine(line);
     }
   }
 
   #pollNow(): void {
     this.poll().catch(() => {});
-  }
-
-  #ingestChunk(chunk: string): void {
-    const combined = `${this.#remainder}${chunk}`;
-    const lines = combined.split("\n");
-    this.#remainder = lines.pop() ?? "";
-    for (const raw of lines) {
-      const trimmed = raw.trim();
-      if (trimmed !== "") {
-        this.#ingestLine(trimmed);
-      }
-    }
   }
 
   #ingestLine(raw: string): void {
@@ -140,10 +178,17 @@ export class TranscriptTailer {
       this.#handlePlanner(entry);
     } else if (entry.type === "GENERIC") {
       this.#handleGeneric(entry);
+    } else if (entry.type === "SYSTEM_MESSAGE") {
+      this.#handleSystemMessage(entry);
     }
   }
 
   #handlePlanner(entry: TranscriptLine): void {
+    this.#clearPending();
+    if (this.#idle && entry.status !== "CANCELED") {
+      this.#idle = false;
+      this.#callbacks.onActive?.();
+    }
     this.#recordUsage(entry);
     const step = String(entry.step_index);
     if (entry.thinking !== undefined && entry.thinking.trim() !== "") {
@@ -163,18 +208,38 @@ export class TranscriptTailer {
         status: "completed",
       });
     }
-    const calls = entry.tool_calls ?? [];
+    const calls = entry.status === "CANCELED" ? [] : (entry.tool_calls ?? []);
     for (const [index, call] of calls.entries()) {
+      if (call.name === "send_message") {
+        const msg = text(fieldsOf(call.args), "Message")?.trim() ?? "";
+        if (msg !== "") {
+          this.#lastSentMessage = head(msg, SUMMARY_BOUND);
+        }
+      }
       this.#startCall(step, index, call);
     }
-    if (calls.length === 0 && entry.status === "DONE" && this.#pending.length === 0) {
-      this.#callbacks.onIdle?.(this.#lastSummary, this.usage);
+    if (entry.status === "DONE" && calls.length === 0
+      && this.#pending.length === 0 && this.#backgroundTasks.size === 0) {
+      this.#idle = true;
+      this.#callbacks.onIdle?.(this.summary, this.usage);
     }
+  }
+
+  #clearPending(): void {
+    for (const pending of this.#pending) {
+      this.#item({
+        type: "item.updated",
+        key: pending.key,
+        item: pending.body,
+        status: "interrupted",
+      });
+    }
+    this.#pending.length = 0;
   }
 
   #recordUsage(entry: TranscriptLine): void {
     const added = (entry.input_tokens ?? 0) + (entry.output_tokens ?? 0);
-    const toolCount = entry.tool_calls?.length ?? 0;
+    const toolCount = entry.status === "CANCELED" ? 0 : (entry.tool_calls?.length ?? 0);
     this.#tokens += added;
     this.#tools += toolCount;
     const modelChanged = entry.model !== undefined && entry.model !== this.#model;
@@ -197,8 +262,13 @@ export class TranscriptTailer {
 
   #startCall(step: string, index: number, call: z.infer<typeof TranscriptToolCall>): void {
     const key = `call:${step}:${String(index)}`;
-    const body = toolBodyOf(call.name, call.args);
-    this.#pending.push({ key, body });
+    const body = antigravityTranscriptTool(call.name, call.args);
+    const fields = fieldsOf(call.args);
+    const isDaemon = fields["IsDaemon"] === true;
+    const killTaskId = call.name === "manage_task" && text(fields, "Action") === "kill"
+      ? (text(fields, "TaskId") ?? null)
+      : null;
+    this.#pending.push({ key, body, isDaemon, killTaskId });
     this.#item({ type: "item.started", key, item: body });
   }
 
@@ -207,16 +277,55 @@ export class TranscriptTailer {
     if (pending === undefined) {
       return;
     }
+    if (pending.killTaskId !== null) {
+      this.#backgroundTasks.delete(pending.killTaskId);
+    }
     const status = genericStatus(entry);
-    const output = entry.content === undefined || entry.content === ""
+    const rawContent = entry.content ?? "";
+    const output = rawContent === ""
       ? pending.body.payload.output
-      : tail(stripTimestamps(entry.content));
+      : tail(stripTimestamps(rawContent));
     const exitCode = entry.exit_code ?? pending.body.payload.exitCode;
     const updated: ToolBody = {
       kind: "tool",
       payload: { ...pending.body.payload, output, exitCode },
     };
+    if (entry.status === "RUNNING" && !pending.isDaemon) {
+      const taskId = TASK_START.exec(rawContent)?.[1];
+      if (taskId !== undefined) {
+        this.#backgroundTasks.set(taskId, { ...pending, body: updated });
+      }
+    }
     this.#item({ type: "item.updated", key: pending.key, item: updated, status });
+  }
+
+  #handleSystemMessage(entry: TranscriptLine): void {
+    const content = entry.content ?? "";
+    const finished = new Set<string>();
+    for (const match of content.matchAll(TASK_DONE)) {
+      if (match[1] !== undefined) {
+        finished.add(match[1]);
+      }
+    }
+    if (finished.size === 0 && !content.includes("still running")) {
+      const sender = SENDER_WAKE.exec(content)?.[1];
+      if (sender !== undefined) {
+        finished.add(sender);
+      }
+    }
+    for (const taskId of finished) {
+      const pending = this.#backgroundTasks.get(taskId);
+      if (pending === undefined) {
+        continue;
+      }
+      this.#backgroundTasks.delete(taskId);
+      const status: Item["status"] = EXIT_NONZERO.test(content) ? "failed" : "completed";
+      const updated: ToolBody = {
+        kind: "tool",
+        payload: { ...pending.body.payload, output: tail(content) },
+      };
+      this.#item({ type: "item.updated", key: pending.key, item: updated, status });
+    }
   }
 
   #item(event: ItemEvent): void {
@@ -225,43 +334,13 @@ export class TranscriptTailer {
 }
 
 function progressLabel(entry: TranscriptLine): string | undefined {
-  const first = entry.tool_calls?.[0];
+  const first = entry.status === "CANCELED" ? undefined : entry.tool_calls?.[0];
   if (first !== undefined) {
-    return firstLine(labelFor(first.name, first.args));
+    return firstLine(transcriptLabel(first.name, first.args));
   }
   return entry.content === undefined || entry.content.trim() === ""
     ? undefined
     : firstLine(entry.content.trim());
-}
-
-function toolBodyOf(name: string, args: unknown): ToolBody {
-  const fields = fieldsOf(args);
-  const path = text(fields, "Path") ?? text(fields, "file_path") ?? text(fields, "path");
-  return {
-    kind: "tool",
-    payload: {
-      name,
-      family: toolFamily(undefined, name),
-      label: labelFor(name, args),
-      input: args === undefined ? null : bounded(args),
-      output: null,
-      exitCode: null,
-      patch: null,
-      files: path === undefined ? [] : [path],
-      server: null,
-      images: [],
-    },
-  };
-}
-
-function labelFor(name: string, args: unknown): string {
-  const fields = fieldsOf(args);
-  const detail = text(fields, "toolSummary")
-    ?? text(fields, "CommandLine")
-    ?? text(fields, "Path")
-    ?? text(fields, "query")
-    ?? text(fields, "Recipient");
-  return detail === undefined ? firstLine(name) : `${firstLine(name)}: ${firstLine(detail)}`;
 }
 
 function genericStatus(entry: TranscriptLine): Item["status"] {
@@ -273,12 +352,4 @@ function genericStatus(entry: TranscriptLine): Item["status"] {
 
 function stripTimestamps(content: string): string {
   return content.replace(/^Created At:[^\n]*\n(?:Completed At:[^\n]*\n)?/u, "");
-}
-
-async function fileSize(path: string): Promise<number | null> {
-  try {
-    return (await stat(path)).size;
-  } catch {
-    return null;
-  }
 }

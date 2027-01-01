@@ -21,6 +21,7 @@ mod card;
 mod commit_dialog;
 mod controls;
 mod git_actions;
+mod orchestrator;
 mod progress;
 mod scripts;
 mod subagents;
@@ -164,6 +165,7 @@ fn card(view: &ChatView, cx: &mut Context<ChatView>) -> AnyElement {
             .shows(DetailsItem::Changes)
             .then(|| changes(view, p, cx))
             .flatten(),
+        orchestrator::section(replica, p, cx),
         choice
             .shows(DetailsItem::Subagents)
             .then(|| subagents::section(view, replica, p, cx))

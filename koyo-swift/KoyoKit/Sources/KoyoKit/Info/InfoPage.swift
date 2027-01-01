@@ -29,6 +29,17 @@ struct InfoPage: View {
                 WorktreeInfo(worktree: worktree, checkout: place.flatMap { phone.checkouts[$0] })
             }
             if let chat, let info {
+                let planPath = info.orchestrator?.planPath
+                if let orchestrator = info.orchestrator {
+                    let planArtifact = planPath.flatMap { path in
+                        info.artifacts.first { $0.path == path }
+                    }
+                    OrchestratorInfo(
+                        orchestrator: orchestrator,
+                        planArtifact: planArtifact,
+                        session: chat
+                    )
+                }
                 if let swarm = info.swarm {
                     SwarmInfo(
                         swarm: swarm,
@@ -36,8 +47,9 @@ struct InfoPage: View {
                         provider: chat.thread?.provider
                     )
                 }
-                if !info.artifacts.isEmpty {
-                    ArtifactsInfo(artifacts: info.artifacts, session: chat)
+                let extraArtifacts = info.artifacts.filter { $0.path != planPath }
+                if !extraArtifacts.isEmpty {
+                    ArtifactsInfo(artifacts: extraArtifacts, session: chat)
                 }
                 if !info.subagents.isEmpty {
                     SubagentsInfo(

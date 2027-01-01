@@ -38,6 +38,7 @@ export function thread(): Thread {
     artifacts: [],
     additionalDirectories: [],
     agent: null,
+    orchestrator: null,
     createdAt: AT,
     updatedAt: AT,
     readAt: null,

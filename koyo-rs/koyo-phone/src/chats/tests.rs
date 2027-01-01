@@ -36,6 +36,7 @@ fn snapshot(id: &str, item: &str, seq: u64) -> ThreadSnapshot {
             artifacts: Vec::new(),
             additional_directories: Vec::new(),
             agent: None,
+            orchestrator: None,
             created_at: Time("2026-01-01T00:00:00Z".into()),
             updated_at: Time("2026-01-01T00:00:00Z".into()),
             read_at: None,

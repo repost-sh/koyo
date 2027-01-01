@@ -1,28 +1,46 @@
 import type { Item } from "../../protocol/model";
 import { blockText } from "../acp/mapping";
 import type { ToolCallPayload } from "../acp/schema";
-import type { Outcome, SubagentStart } from "../provider";
-import { fieldsOf, firstLine, text } from "../shared/bounds";
+import type { Outcome, SessionSink, SubagentStart } from "../provider";
+import { fieldsOf, firstLine, head, text } from "../shared/bounds";
 import type { TranscriptTailer } from "./transcript";
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu;
+const SUMMARY_BOUND = 4 * 1024;
 
 export type AgentKind = "subagent" | "workflow" | "swarm";
+
+/** Spawn specification registered on `AgentRegistry`. */
+export interface SpawnSpec {
+  readonly kind: AgentKind;
+  readonly subagent: SubagentStart;
+  readonly parentKey?: string | null;
+  readonly expected?: { readonly role: string | null; readonly typeName: string | null };
+}
 
 /** Mutable state tracked for one Antigravity subagent, workflow, or swarm worker. */
 export class TrackedAgent {
   readonly key: string;
   readonly kind: AgentKind;
+  readonly expectedRole: string | null;
+  readonly expectedType: string | null;
   conversationId: string | null = null;
   running = true;
   tailer: TranscriptTailer | null = null;
   lastModel: string | null;
   lastProgress: string | null = null;
 
-  constructor(key: string, kind: AgentKind, model: string | null) {
+  constructor(
+    key: string,
+    kind: AgentKind,
+    model: string | null,
+    expected?: { readonly role: string | null; readonly typeName: string | null },
+  ) {
     this.key = key;
     this.kind = kind;
     this.lastModel = model;
+    this.expectedRole = expected?.role ?? null;
+    this.expectedType = expected?.typeName ?? null;
   }
 
   attach(conversationId: string, tailer: TranscriptTailer | null): void {
@@ -44,6 +62,14 @@ export class TrackedAgent {
     this.running = true;
   }
 
+  markIdle(): {
+    readonly summary: string | null;
+    readonly usage: TranscriptTailer["usage"] | null;
+  } {
+    this.running = false;
+    return { summary: this.tailer?.summary ?? null, usage: this.tailer?.usage ?? null };
+  }
+
   stop(): { readonly summary: string | null; readonly usage: TranscriptTailer["usage"] | null } {
     this.running = false;
     const summary = this.tailer?.summary ?? null;
@@ -51,6 +77,110 @@ export class TrackedAgent {
     this.tailer?.stop();
     this.tailer = null;
     return { summary, usage };
+  }
+}
+
+/**
+ * Shared registry owning tracked Antigravity subagents, workflows, swarm workers, conversation
+ * lookups, and lifecycle event emission.
+ */
+export class AgentRegistry {
+  readonly #sink: SessionSink;
+  readonly #agents = new Map<string, TrackedAgent>();
+  readonly #byConversation = new Map<string, TrackedAgent>();
+  readonly #swarmConversations = new Set<string>();
+
+  constructor(sink: SessionSink) {
+    this.#sink = sink;
+  }
+
+  get(key: string): TrackedAgent | undefined {
+    return this.#agents.get(key);
+  }
+
+  byConversation(conversationId: string): TrackedAgent | undefined {
+    return this.#byConversation.get(conversationId);
+  }
+
+  values(): IterableIterator<TrackedAgent> {
+    return this.#agents.values();
+  }
+
+  trackConversation(conversationId: string, agent: TrackedAgent): void {
+    this.#byConversation.set(conversationId, agent);
+  }
+
+  noteSwarm(conversationId: string): void {
+    this.#swarmConversations.add(conversationId);
+  }
+
+  isSwarm(conversationId: string): boolean {
+    return this.#swarmConversations.has(conversationId);
+  }
+
+  spawn(key: string, spec: SpawnSpec): TrackedAgent {
+    const agent = new TrackedAgent(key, spec.kind, spec.subagent.model, spec.expected);
+    this.#agents.set(key, agent);
+    this.#sink.event({
+      type: "subagent.started",
+      key,
+      parentKey: spec.parentKey ?? null,
+      subagent: spec.subagent,
+    });
+    return agent;
+  }
+
+  revive(agent: TrackedAgent, subagent: SubagentStart): void {
+    agent.revive();
+    this.#sink.event({
+      type: "subagent.started",
+      key: agent.key,
+      parentKey: null,
+      subagent,
+    });
+  }
+
+  idle(agent: TrackedAgent, rawSummary: string | null): void {
+    if (!agent.running) {
+      return;
+    }
+    const { summary: tailSummary, usage } = agent.markIdle();
+    this.emitEnded(agent, "completed", rawSummary ?? tailSummary, usage);
+  }
+
+  finish(agent: TrackedAgent, outcome: Outcome, rawSummary: string | null): void {
+    if (!agent.running) {
+      return;
+    }
+    const { summary: tailSummary, usage } = agent.stop();
+    this.emitEnded(agent, outcome, rawSummary ?? tailSummary, usage);
+  }
+
+  emitEnded(
+    agent: TrackedAgent,
+    outcome: Outcome,
+    rawSummary: string | null,
+    usage: TranscriptTailer["usage"] | null,
+  ): void {
+    const summary = rawSummary === null || rawSummary.trim() === ""
+      ? null
+      : head(rawSummary.trim(), SUMMARY_BOUND);
+    this.#sink.event({
+      type: "subagent.ended",
+      key: agent.key,
+      outcome,
+      summary,
+      usage: usage !== null && (usage.tokens > 0 || usage.tools > 0) ? usage : null,
+    });
+  }
+
+  clear(): void {
+    for (const agent of this.#agents.values()) {
+      agent.stop();
+    }
+    this.#agents.clear();
+    this.#byConversation.clear();
+    this.#swarmConversations.clear();
   }
 }
 
@@ -64,14 +194,6 @@ export function outcomeOf(status: Item["status"]): Outcome {
     return "completed";
   }
   return status === "failed" ? "failed" : "interrupted";
-}
-
-export function canonicalToolName(raw: string | undefined): string {
-  if (raw === undefined) {
-    return "";
-  }
-  const stripped = raw.includes(":") ? (raw.split(":").at(-1) ?? raw) : raw;
-  return stripped.trim().toLowerCase().replace(/^run\s+/u, "");
 }
 
 export function subagentStartFrom(call: ToolCallPayload): SubagentStart {

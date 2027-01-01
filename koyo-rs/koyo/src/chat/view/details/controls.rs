@@ -7,12 +7,13 @@
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, ClickEvent, Context, FocusHandle, Focusable as _, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    WeakEntity, Window, div, px,
+    App, ClickEvent, Context, Div, FocusHandle, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div, px,
 };
 
 use koyo_agent::swarm::SwarmMemberState;
+use koyo_agent::words::orchestrator_phase;
 
 use super::super::ChatView;
 use super::{ToggleDetails, items, open, progress, toggle};
@@ -33,6 +34,8 @@ struct Shows {
     share: Option<SharedString>,
     /// Swarm summary badge while the chat coordinates a swarm.
     swarm: Option<SharedString>,
+    /// Active Orchestrator phase pill and whether a plan artifact can be opened.
+    orchestrator: Option<(&'static str, bool)>,
     /// What has the keyboard in the chat, which the menu gives it back to.
     focus: FocusHandle,
 }
@@ -57,9 +60,22 @@ pub(super) fn tell(view: &ChatView, cx: &mut Context<ChatView>) {
             SharedString::from("Swarm")
         }
     });
+    let working = replica.is_some_and(|replica| replica.work().any());
+    let orchestrator = replica
+        .and_then(|replica| replica.thread.orchestrator.as_ref())
+        .filter(|orch| working || orch.plan_path.is_some())
+        .map(|orch| {
+            let label = if working {
+                orchestrator_phase(orch.phase)
+            } else {
+                "Plan"
+            };
+            (label, orch.plan_path.is_some())
+        });
     let shows = Some(Shows {
         share: progress::share(replica, cx),
         swarm,
+        orchestrator,
         focus: view.focus_handle(cx),
     });
     view.header.update(cx, |controls, cx| {
@@ -74,32 +90,51 @@ impl Render for Controls {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = theme::palette(cx);
         let row = div().size_full().flex().items_center().justify_end().gap_1();
-        let Some(Shows { share, swarm, focus }) = self.shows.clone() else {
+        let Some(Shows {
+            share,
+            swarm,
+            orchestrator,
+            focus,
+        }) = self.shows.clone()
+        else {
             return row;
         };
         let up = open(cx);
         let toggles = |_: &ClickEvent, _: &mut Window, cx: &mut App| toggle(cx);
+        let orch_chat = self.chat.clone();
+        let orch_button = orchestrator.map(|(label, has_plan)| {
+            pill("chat-orchestrator-toggle", label, p).on_click(move |_, window, cx| {
+                if has_plan {
+                    orch_chat
+                        .update(cx, |chat, cx| {
+                            let path = chat
+                                .showing()
+                                .and_then(|shown| shown.thread.read(cx).replica())
+                                .and_then(|replica| replica.thread.orchestrator.as_ref())
+                                .and_then(|orch| orch.plan_path.clone());
+                            if let Some(path) = path {
+                                chat.open_artifact(path, window, cx);
+                            } else {
+                                toggle(cx);
+                            }
+                        })
+                        .ok();
+                } else {
+                    toggle(cx);
+                }
+            })
+        });
         let swarm_chat = self.chat.clone();
         let swarm_button = swarm.map(|label| {
-            header::frame("chat-swarm-toggle", false, p)
-                .debug_selector(|| "chat-swarm-toggle".into())
-                .w_auto()
-                .px(px(6.))
-                .child(label)
-                .on_click(move |_, window, cx| {
-                    swarm_chat
-                        .update(cx, |chat, cx| chat.toggle_swarm(window, cx))
-                        .ok();
-                })
+            pill("chat-swarm-toggle", label, p).on_click(move |_, window, cx| {
+                swarm_chat
+                    .update(cx, |chat, cx| chat.toggle_swarm(window, cx))
+                    .ok();
+            })
         });
-        let share = share.filter(|_| !up).map(|share| {
-            header::frame("chat-details-share", false, p)
-                .debug_selector(|| "chat-details-share".into())
-                .w_auto()
-                .px(px(6.))
-                .child(share)
-                .on_click(toggles)
-        });
+        let share = share
+            .filter(|_| !up)
+            .map(|share| pill("chat-details-share", share, p).on_click(toggles));
         let details = header::button("chat-details-toggle", IconName::Info, up, p)
             .debug_selector(|| "chat-details-toggle".into())
             .on_click(toggles);
@@ -111,6 +146,7 @@ impl Render for Controls {
                     .ok();
             });
         row.children(up.then(|| choosing(focus, p)))
+            .children(orch_button)
             .children(swarm_button)
             .children(share)
             .child(header::tip(
@@ -120,6 +156,14 @@ impl Render for Controls {
             ))
             .child(header::tip(media, "Media", None))
     }
+}
+
+fn pill(id: &'static str, label: impl Into<SharedString>, p: Palette) -> Stateful<Div> {
+    header::frame(id, false, p)
+        .debug_selector(move || id.into())
+        .w_auto()
+        .px(px(6.))
+        .child(label.into())
 }
 
 /// What a person can have the card show, the chat's `focus` having the keyboard back once it's

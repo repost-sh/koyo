@@ -6,18 +6,17 @@ import type {
   ToolFamily,
 } from "../../protocol/model";
 import type { SessionSink } from "../provider";
-import { approvalTitle, bounded, fieldsOf, firstLine, head } from "../shared/bounds";
+import { approvalTitle, fieldsOf, firstLine, head, type ToolBody } from "../shared/bounds";
 import { koyoToolRunsUnasked } from "../shared/prompts";
 import { previewChange } from "./diff";
-import { answerElicitation } from "./elicitation";
+import { answerElicitation, type ElicitationParser } from "./elicitation";
 import {
   commandOf,
   diffEntries,
-  filePathOf,
   isKoyoMcpServer,
+  type MappedTool,
+  mapToolCall,
   mcpTarget,
-  toolFamily,
-  toolNameOf,
 } from "./mapping";
 
 export { answerElicitation } from "./elicitation";
@@ -45,8 +44,16 @@ export interface PermissionContext {
   readonly signal: AbortSignal;
   /** Vendor predicate identifying interactive questions sent over `request_permission`. */
   readonly isInteraction?: ((toolCall: ToolCallPayload) => boolean) | undefined;
+  /** Vendor extractor returning Koyo's MCP tool name when `toolCall` targets Koyo's server. */
+  readonly koyoTool?: ((toolCall: ToolCallPayload, name: string) => string | undefined) | undefined;
+  /** Vendor parser for non-standard ACP `elicitation/create` schemas. */
+  readonly parseElicitation?: ElicitationParser | undefined;
   /** Vendor extractor for security warning text attached to an option's `_meta`. */
   readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
+  /** Vendor hook normalizing tool calls into Koyo `ToolBody` payloads for timeline and prompts. */
+  readonly mapTool?:
+    | ((call: ToolCallPayload, mapped: MappedTool, previous?: ToolBody) => MappedTool)
+    | undefined;
   readonly onDeclined: (toolCallId: string) => void;
   readonly onCancel: () => void;
 }
@@ -64,7 +71,12 @@ export async function handleAcpRequest(
   if (method === "elicitation/create" || method === "session/elicit") {
     const parsed = ElicitParams.safeParse(params);
     return parsed.success
-      ? await answerElicitation(parsed.data, context.sink, context.signal)
+      ? await answerElicitation(
+          parsed.data,
+          context.sink,
+          context.signal,
+          context.parseElicitation,
+        )
       : { action: "cancel" };
   }
   throw new RpcError(METHOD_NOT_FOUND, `Unsupported ACP client method: ${method}`);
@@ -82,18 +94,21 @@ export async function answerPermission(
   if (context.isInteraction?.(toolCall) === true) {
     return await answerInteraction(toolCall, options, context);
   }
-  const name = toolNameOf(toolCall) ?? "Tool";
-  const family = toolFamily(toolCall.kind, name, toolCall);
+  const base = mapToolCall(toolCall);
+  const { payload: tool } = (context.mapTool === undefined
+    ? base
+    : context.mapTool(toolCall, base)).body;
   if (shouldAutoAllow({
     mode: context.mode,
     nativeAutoActive: context.nativeAutoActive,
-    family,
-    name,
+    family: tool.family,
+    name: tool.name,
     toolCall,
+    koyoTool: context.koyoTool,
   })) {
     return selectOption(pickOption(options, ["allow_once", "allow_always"]));
   }
-  const payload = approvalPayload(toolCall, name, family, {
+  const payload = approvalPayload(toolCall, tool, {
     options,
     optionWarning: context.optionWarning,
   });
@@ -102,11 +117,20 @@ export async function answerPermission(
 }
 
 /** Whether a tool call is one of Koyo's own that runs without asking in `mode`. */
-function isKoyoToolUnasked(name: string, toolCall: ToolCallPayload, mode: Mode | null): boolean {
-  const target = mcpTarget(toolCall, name);
+function isKoyoToolUnasked(check: {
+  readonly name: string;
+  readonly toolCall: ToolCallPayload;
+  readonly mode: Mode | null;
+  readonly koyoTool?: ((toolCall: ToolCallPayload, name: string) => string | undefined) | undefined;
+}): boolean {
+  const custom = check.koyoTool?.(check.toolCall, check.name);
+  if (custom !== undefined) {
+    return koyoToolRunsUnasked(custom, check.mode);
+  }
+  const target = mcpTarget(check.toolCall, check.name);
   return target !== undefined
     && isKoyoMcpServer(target.server)
-    && koyoToolRunsUnasked(target.tool, mode);
+    && koyoToolRunsUnasked(target.tool, check.mode);
 }
 
 function shouldAutoAllow(check: {
@@ -115,9 +139,10 @@ function shouldAutoAllow(check: {
   readonly family: ToolFamily;
   readonly name: string;
   readonly toolCall: ToolCallPayload;
+  readonly koyoTool?: ((toolCall: ToolCallPayload, name: string) => string | undefined) | undefined;
 }): boolean {
-  const { mode, nativeAutoActive, family, name, toolCall } = check;
-  if (isKoyoToolUnasked(name, toolCall, mode)) {
+  const { mode, nativeAutoActive, family, name, toolCall, koyoTool } = check;
+  if (isKoyoToolUnasked({ name, toolCall, mode, koyoTool })) {
     return true;
   }
   switch (mode) {
@@ -167,25 +192,24 @@ async function answerInteraction(
 
 function approvalPayload(
   toolCall: ToolCallPayload,
-  name: string,
-  family: ToolFamily,
+  tool: ToolBody["payload"],
   extras: {
     readonly options: readonly PermissionOption[];
     readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
   },
 ): RequestPayload {
-  const kept = bounded(toolCall.rawInput ?? {});
+  const kept = tool.input ?? {};
   const fields = fieldsOf(toolCall.rawInput);
   const diff = diffEntries(toolCall.content)[0];
   const allowAlways = pickOption(extras.options, ["allow_always"]);
   const warning = allowAlways === undefined ? null : (extras.optionWarning?.(allowAlways) ?? null);
   return {
     kind: "approval",
-    tool: name,
-    family,
-    title: approvalTitle(family, name),
-    label: firstLine(toolCall.title ?? diff?.path ?? name),
-    detail: approvalDetail(family, fields, diff?.path, kept),
+    tool: tool.name,
+    family: tool.family,
+    title: approvalTitle(tool.family, tool.name),
+    label: firstLine(toolCall.title ?? diff?.path ?? tool.label),
+    detail: approvalDetail(tool, fields, diff?.path, kept),
     change: diff === undefined ? null : previewChange(diff.oldText, diff.newText),
     input: kept,
     reason: warning,
@@ -225,22 +249,25 @@ function translateDecision(
 }
 
 function approvalDetail(
-  family: ToolFamily,
+  tool: ToolBody["payload"],
   fields: Readonly<Record<string, unknown>>,
   diffPath: string | undefined,
   kept: unknown,
 ): string {
-  if (family === "command") {
+  if (tool.family === "command") {
     const command = commandOf(fields);
     if (command !== undefined) {
       return head(command);
+    }
+    if (tool.label !== tool.name) {
+      return head(tool.label);
     }
   }
   if (diffPath !== undefined) {
     return diffPath;
   }
-  const path = filePathOf(fields);
-  return (family === "read" || family === "edit") && path !== undefined
+  const path = tool.files[0];
+  return (tool.family === "read" || tool.family === "edit") && path !== undefined
     ? path
     : head(JSON.stringify(kept, null, 2));
 }

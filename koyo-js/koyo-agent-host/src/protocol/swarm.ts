@@ -71,3 +71,16 @@ export const Artifact = z.object({
   content: z.string().nullable(),
 });
 export type Artifact = z.infer<typeof Artifact>;
+
+export const OrchestratorPhase = z.enum(["planning", "executing"]);
+export type OrchestratorPhase = z.infer<typeof OrchestratorPhase>;
+
+export const Orchestrator = z.object({
+  phase: OrchestratorPhase,
+  plannerModel: z.string().nullable(),
+  executorModel: z.string().nullable(),
+  activeModel: z.string().nullable(),
+  handoffs: Count,
+  planPath: z.string().nullable(),
+});
+export type Orchestrator = z.infer<typeof Orchestrator>;

@@ -11,6 +11,7 @@ use crate::requests::{
     Answer, Approval, Decision, PlanDecision, Question, Request, RequestPayload, RequestStatus,
     Response,
 };
+use crate::swarm::{Orchestrator, OrchestratorPhase};
 
 mod marks;
 mod progress;
@@ -427,5 +428,32 @@ pub fn live_line(item: Option<&Item>, cwd: &str) -> String {
         Some(ItemBody::Tool(tool)) => tool_line(tool, ItemStatus::Running, cwd),
         Some(ItemBody::Reasoning(_)) => "Thinking".to_owned(),
         _ => "Working".to_owned(),
+    }
+}
+
+/// Active phase label for an Orchestrator turn.
+pub fn orchestrator_phase(phase: OrchestratorPhase) -> &'static str {
+    match phase {
+        OrchestratorPhase::Planning => "Planning",
+        OrchestratorPhase::Executing => "Executing",
+    }
+}
+
+/// Paired planner and executor model label (`"Gemini Carbon → Gemini Helium"`).
+pub fn orchestrator_models(orch: &Orchestrator) -> String {
+    match (&orch.planner_model, &orch.executor_model) {
+        (Some(planner), Some(executor)) => format!("{planner} → {executor}"),
+        (Some(planner), None) => planner.clone(),
+        (None, Some(executor)) => executor.clone(),
+        (None, None) => String::new(),
+    }
+}
+
+/// Count of planner-to-executor handoffs (`"1 handoff"`, `"2 handoffs"`).
+pub fn orchestrator_handoffs(count: u64) -> String {
+    if count == 1 {
+        "1 handoff".to_owned()
+    } else {
+        format!("{count} handoffs")
     }
 }

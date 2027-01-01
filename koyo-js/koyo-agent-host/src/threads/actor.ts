@@ -11,19 +11,8 @@ import { type DriverEvent, type Outcome, processFailure } from "../providers/pro
 import { within } from "../time";
 import type { Context } from "./context";
 import {
-  answered,
-  answeredByNextMessage,
-  type Ending,
-  moved,
-  runningRun,
-  seedTitle,
-  settingsChanged,
-  settled,
-  stopBy,
-  textPrompt,
-  turnInput,
-  updatedThread,
-  userMessage,
+  answered, answeredByNextMessage, type Ending, moved, runningRun, seedTitle,
+  settingsChanged, settled, stopBy, textPrompt, turnInput, updatedThread, userMessage,
 } from "./records";
 import { Requests } from "./requests";
 import { compacts } from "./rules";
@@ -78,12 +67,8 @@ export class ThreadActor {
       root: this,
       now: cx.now,
       spawn: cx.spawn,
-      stop: (key) => {
-        this.#session.stopSubagent(key);
-      },
-      ended: () => {
-        this.#session.idleSoon();
-      },
+      stop: (key) => { this.#session.stopSubagent(key); },
+      ended: () => { this.#session.idleSoon(); },
     });
   }
 
@@ -450,6 +435,10 @@ export class ThreadActor {
       }
       case "artifacts": {
         this.#state.patchThread({ artifacts: [...event.artifacts] });
+        return;
+      }
+      case "orchestrator": {
+        this.#state.patchThread({ orchestrator: event.orchestrator });
         return;
       }
       case "session.ready":

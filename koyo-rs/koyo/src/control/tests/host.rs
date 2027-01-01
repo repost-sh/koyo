@@ -283,6 +283,7 @@ fn thread_of(params: CreateParams) -> Thread {
         artifacts: Vec::new(),
         additional_directories: params.additional_directories,
         agent: params.agent,
+        orchestrator: None,
     }
 }
 

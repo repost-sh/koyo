@@ -1,9 +1,12 @@
-import { readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 
 import type { Artifact } from "../../protocol/swarm";
 import type { ToolCallPayload } from "../acp/schema";
 import { fieldsOf, firstLine, head, text } from "../shared/bounds";
+import { parsedJson, readText, statOptional } from "../shared/files";
+import { ORCHESTRATOR_PLAN_PATH } from "./orchestrator";
+import { antigravityPathOf, markdownHeading } from "./tools";
 
 const CONTENT_BOUND = 64 * 1024;
 const SKIP_DIRS = new Set([".system_generated", ".user_uploaded", "scratch"]);
@@ -25,11 +28,29 @@ interface CachedArtifact {
 export class ArtifactTracker {
   readonly #meta = new Map<string, ArtifactMeta>();
   readonly #cache = new Map<string, CachedArtifact>();
+  #orchestratorPlan: Artifact | null = null;
+
+  /** Stores the active Orchestrator execution plan as a virtual artifact for preview sheets. */
+  setOrchestratorPlan(plan: string): void {
+    const trimmed = plan.trim();
+    if (trimmed === "") {
+      return;
+    }
+    const content = head(trimmed, CONTENT_BOUND);
+    this.#orchestratorPlan = {
+      path: ORCHESTRATOR_PLAN_PATH,
+      title: titleOf("orchestrator-plan.md", content, "Execution Plan"),
+      summary: "Active Orchestrator execution plan",
+      userFacing: true,
+      requestFeedback: false,
+      content,
+    };
+  }
 
   /** Records `ArtifactMetadata` from a `write_file` / `edit_file` tool call, if present. */
   noteTool(call: ToolCallPayload): boolean {
     const fields = fieldsOf(call.rawInput);
-    const path = text(fields, "Path") ?? text(fields, "TargetFile");
+    const path = antigravityPathOf(fields);
     const rawMeta = fieldsOf(fields["ArtifactMetadata"]);
     if (path === undefined || Object.keys(rawMeta).length === 0) {
       return false;
@@ -56,7 +77,8 @@ export class ArtifactTracker {
     const loaded = await Promise.all(
       [...paths].toSorted().map(async (path) => await this.#read(path)),
     );
-    return loaded.filter((item): item is Artifact => item !== null);
+    const items = loaded.filter((item): item is Artifact => item !== null);
+    return this.#orchestratorPlan === null ? items : [this.#orchestratorPlan, ...items];
   }
 
   async #read(path: string): Promise<Artifact | null> {
@@ -65,12 +87,17 @@ export class ArtifactTracker {
       this.#cache.delete(path);
       return null;
     }
-    const meta = this.#meta.get(path);
+    const toolMeta = this.#meta.get(path);
     const cached = this.#cache.get(path);
-    if (cached?.mtimeMs === info.mtimeMs && cached.size === info.size && cached.meta === meta) {
+    if (cached?.mtimeMs === info.mtimeMs
+      && cached.size === info.size
+      && (toolMeta === undefined || cached.meta === toolMeta)) {
       return cached.artifact;
     }
-    const content = await readBounded(path);
+    const [content, meta] = await Promise.all([
+      readBounded(path),
+      toolMeta === undefined ? readSidecarMeta(path) : Promise.resolve(toolMeta),
+    ]);
     if (content === null) {
       this.#cache.delete(path);
       return null;
@@ -106,17 +133,6 @@ async function scanMarkdown(dir: string): Promise<string[]> {
   }
 }
 
-async function statOptional(
-  path: string,
-): Promise<{ readonly mtimeMs: number; readonly size: number } | null> {
-  try {
-    const info = await stat(path);
-    return { mtimeMs: info.mtimeMs, size: info.size };
-  } catch {
-    return null;
-  }
-}
-
 async function readBounded(path: string): Promise<string | null> {
   try {
     const raw = await Bun.file(path).slice(0, CONTENT_BOUND).text();
@@ -126,12 +142,26 @@ async function readBounded(path: string): Promise<string | null> {
   }
 }
 
+async function readSidecarMeta(path: string): Promise<ArtifactMeta | undefined> {
+  const raw = await readText(`${path}.metadata.json`);
+  if (raw === null) {
+    return undefined;
+  }
+  const fields = fieldsOf(parsedJson(raw));
+  if (Object.keys(fields).length === 0) {
+    return undefined;
+  }
+  return {
+    summary: text(fields, "summary") ?? text(fields, "Summary") ?? null,
+    userFacing: fields["userFacing"] !== false && fields["UserFacing"] !== false,
+    requestFeedback: fields["requestFeedback"] === true || fields["RequestFeedback"] === true,
+  };
+}
+
 function titleOf(path: string, content: string, summary: string | null): string {
-  for (const line of content.split("\n")) {
-    const match = /^#\s+(.+)$/u.exec(line.trim());
-    if (match?.[1] !== undefined && match[1].trim() !== "") {
-      return firstLine(match[1].trim());
-    }
+  const heading = markdownHeading(content);
+  if (heading !== undefined) {
+    return firstLine(heading);
   }
   const trimmed = summary?.trim() ?? "";
   return trimmed === ""

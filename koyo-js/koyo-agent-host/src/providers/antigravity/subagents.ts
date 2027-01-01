@@ -1,82 +1,181 @@
 import type { AntigravityProfileConfig } from "../../protocol/methods";
 import type { Item } from "../../protocol/model";
-import type { Artifact, Swarm } from "../../protocol/swarm";
+import type { Artifact } from "../../protocol/swarm";
 import { toolNameOf } from "../acp/mapping";
 import type { ToolCallPayload } from "../acp/schema";
 import type { AcpSessionObserver } from "../acp/session";
-import type { Outcome, SessionSink, SubagentStart } from "../provider";
-import { fieldsOf, firstLine, head, text } from "../shared/bounds";
+import type { Outcome, SessionSink } from "../provider";
+import { fieldsOf, firstLine, text } from "../shared/bounds";
 import type { Env } from "../shared/environment";
-import {
-  type AgentKind,
-  canonicalToolName,
-  extractConversationId,
-  isTerminalStatus,
-  outcomeOf,
-  outputText,
-  subagentStartFrom,
-  TrackedAgent,
-} from "./agents";
+import { AgentRegistry, type TrackedAgent } from "./agents";
 import { ArtifactTracker } from "./artifacts";
 import { antigravityAppDataDir, antigravityBrainDir } from "./environment";
-import { type LocalSwarm, type LocalSwarmMember, readLocalSwarm } from "./swarm";
+import { OrchestratorTracker, stepsFromRawInput } from "./orchestrator";
+import { SubagentReconciler } from "./subagent-files";
+import {
+  handleInvokeSubagent,
+  handleManageSubagents,
+  handleSendMessage,
+  handleWorkflow,
+  type ToolHandlerContext,
+} from "./subagent-tools";
+import { type LocalSwarm, readLocalSwarm } from "./swarm";
+import { SwarmSync } from "./swarm-sync";
+import { canonicalToolName } from "./tools";
 import { TranscriptTailer } from "./transcript";
 
-const SWARM_POLL_MS = 1_000;
-const SUMMARY_BOUND = 4 * 1024;
+const WATCH_POLL_MS = 1_000;
 
 /**
  * Observes Antigravity ACP sessions to project `invoke_subagent`, `manage_subagents`,
- * `send_message`, `run_workflow`, `schedule`, and `/swarm` workers into Koyo's native
- * `SubagentEvent` and `background` task indicators, tailing each child's `transcript_full.jsonl`.
+ * `send_message`, `run_workflow`, `schedule`, `update_steps`, Orchestrator handoffs, and
+ * `/swarm` workers into Koyo's native events, tailing each child's `transcript_full.jsonl`.
  */
 export class AntigravityObserver implements AcpSessionObserver {
   readonly #sink: SessionSink;
   readonly #profile: () => AntigravityProfileConfig | null;
-  readonly #agents = new Map<string, TrackedAgent>();
-  readonly #byConversation = new Map<string, TrackedAgent>();
+  readonly #registry: AgentRegistry;
   readonly #workflows = new Set<string>();
   readonly #artifacts = new ArtifactTracker();
+  readonly #reconciler: SubagentReconciler;
+  readonly #orchestrator: OrchestratorTracker;
+  readonly #swarmSync: SwarmSync;
+  readonly #toolCtx: ToolHandlerContext;
   #scheduledTasks = 0;
   #appDataDir: string | null = null;
   #sessionId: string | null = null;
-  #lastSwarm: Swarm | null = null;
   #lastArtifacts: Artifact[] = [];
-  #swarmTimer: Timer | undefined;
+  #watchTimer: Timer | undefined;
   #pollingSwarm: Promise<LocalSwarm | null> | null = null;
+  #pollingSubagents: Promise<void> | null = null;
+  #pollingArtifacts: Promise<Artifact[]> | null = null;
+  #artifactsDirty = false;
   #disposed = false;
 
   constructor(sink: SessionSink, profile: () => AntigravityProfileConfig | null) {
     this.#sink = sink;
     this.#profile = profile;
+    this.#registry = new AgentRegistry(sink);
+    this.#orchestrator = new OrchestratorTracker({
+      onPlan: (plan) => {
+        this.#artifacts.setOrchestratorPlan(plan);
+        this.#pollArtifactsNow();
+      },
+      onHydratedSteps: (steps) => {
+        if (!this.#disposed && this.#sink.plan.current() === null) {
+          this.#sink.plan.sync(steps);
+        }
+      },
+      onState: (orchestrator) => {
+        if (!this.#disposed) {
+          this.#sink.event({ type: "orchestrator", orchestrator });
+        }
+      },
+    });
+    this.#reconciler = new SubagentReconciler({
+      isDisposed: () => this.#disposed,
+      getByConversation: (id) => this.#registry.byConversation(id),
+      isSwarmConversation: (id) => this.#registry.isSwarm(id),
+      unlinkedAgents: () => this.#registry.values(),
+      activeWorkflow: () => [...this.#workflows].at(-1),
+      spawnWorkflowChild: (workflow, entry) => {
+        const agent = this.#registry.spawn(`wf:${entry.conversationId}`, {
+          kind: "subagent",
+          parentKey: workflow,
+          subagent: {
+            description: firstLine(entry.role ?? entry.typeName ?? "Workflow agent"),
+            agentType: entry.typeName,
+            prompt: "",
+            model: null,
+            effort: null,
+          },
+        });
+        this.#attachConversation(agent, entry.conversationId, true);
+      },
+      attach: (agent, id) => {
+        this.#attachConversation(agent, id, true);
+      },
+      killTracked: async (agent) => {
+        await this.#killTracked(agent);
+      },
+    });
+    this.#swarmSync = new SwarmSync({
+      sink,
+      registry: this.#registry,
+      attach: (agent, id) => {
+        this.#attachConversation(agent, id, false);
+      },
+      claim: (id) => {
+        this.#reconciler.claim(id);
+      },
+    });
+    this.#toolCtx = {
+      registry: this.#registry,
+      workflows: this.#workflows,
+      reconciler: this.#reconciler,
+      attach: (agent, id, finishOnIdle) => {
+        this.#attachConversation(agent, id, finishOnIdle);
+      },
+      pollSubagents: () => {
+        this.#pollSubagentsNow();
+      },
+      emitBackground: () => {
+        this.#emitBackground();
+      },
+    };
   }
 
   onSession(sessionId: string, env: Env): void {
     this.#sessionId = sessionId;
     this.#appDataDir = antigravityAppDataDir(this.#profile(), env);
-    this.#startSwarmWatch();
+    this.#startWatch();
+  }
+
+  onModel(model: string | null): void {
+    this.#orchestrator.noteModel(model);
   }
 
   onTool(call: ToolCallPayload, status: Item["status"]): boolean {
     const name = canonicalToolName(toolNameOf(call));
+    if (name === "update_steps") {
+      const steps = stepsFromRawInput(call.rawInput);
+      if (steps.length > 0) {
+        this.#sink.plan.sync(steps);
+      }
+      return true;
+    }
+    if (name === "exit_plan_mode") {
+      const plan = text(fieldsOf(call.rawInput), "plan")?.trim() ?? "";
+      if (plan !== "") {
+        this.#orchestrator.noteExitPlan(call.toolCallId, plan);
+      }
+      return false;
+    }
+    if (name === "enter_plan_mode") {
+      this.#orchestrator.noteEnterPlan();
+      return false;
+    }
     if (name === "invoke_subagent") {
-      this.#handleInvokeSubagent(call, status);
+      handleInvokeSubagent(this.#toolCtx, call, status);
       return true;
     }
     if (name === "manage_subagents") {
-      this.#handleManageSubagents(call, status);
+      handleManageSubagents(this.#toolCtx, call, status);
       return false;
     }
     if (name === "send_message") {
-      this.#handleSendMessage(call);
+      handleSendMessage(this.#toolCtx, call);
       return false;
     }
     if (name === "run_workflow") {
-      this.#handleWorkflow(call, status);
+      handleWorkflow(this.#toolCtx, call, status);
       return true;
     }
     if (name === "schedule") {
-      this.#handleSchedule(status);
+      if (status === "completed") {
+        this.#scheduledTasks += 1;
+        this.#emitBackground();
+      }
       return false;
     }
     if (name === "swarm") {
@@ -90,21 +189,18 @@ export class AntigravityObserver implements AcpSessionObserver {
   }
 
   stopSubagent(key: string): void {
-    const agent = this.#agents.get(key);
+    const agent = this.#registry.get(key);
     if (agent?.running === true) {
-      this.#finish(agent, "interrupted", agent.tailer?.summary ?? null);
+      this.#registry.finish(agent, "interrupted", agent.tailer?.summary ?? null);
     }
   }
 
   dispose(): void {
     this.#disposed = true;
-    clearInterval(this.#swarmTimer);
-    this.#swarmTimer = undefined;
-    for (const agent of this.#agents.values()) {
-      agent.stop();
-    }
-    this.#agents.clear();
-    this.#byConversation.clear();
+    clearInterval(this.#watchTimer);
+    this.#watchTimer = undefined;
+    this.#registry.clear();
+    this.#reconciler.clear();
     this.#workflows.clear();
     if (this.#scheduledTasks > 0) {
       this.#scheduledTasks = 0;
@@ -112,9 +208,10 @@ export class AntigravityObserver implements AcpSessionObserver {
     }
   }
 
-  /** Polls the session's `.system_generated/swarm/` files once; public for unit tests. */
+  /** Polls `.system_generated/swarm/` once; public for deterministic unit tests. */
   async pollSwarm(): Promise<LocalSwarm | null> {
-    if (this.#disposed || this.#appDataDir === null || this.#sessionId === null) {
+    const brainDir = this.#brainDir();
+    if (brainDir === null || this.#sessionId === null) {
       return null;
     }
     if (this.#pollingSwarm !== null) {
@@ -123,12 +220,9 @@ export class AntigravityObserver implements AcpSessionObserver {
     if (this.#isDisposed()) {
       return null;
     }
-    const brainDir = antigravityBrainDir(this.#appDataDir, this.#sessionId);
-    const sessionId = this.#sessionId;
-    const run = readLocalSwarm(brainDir, sessionId).then((swarm) => {
+    const run = readLocalSwarm(brainDir, this.#sessionId).then((swarm) => {
       if (!this.#isDisposed() && swarm !== null) {
-        this.#syncSwarm(swarm);
-        this.#emitSwarm(swarm);
+        this.#swarmSync.apply(swarm);
       }
       return swarm;
     });
@@ -142,197 +236,80 @@ export class AntigravityObserver implements AcpSessionObserver {
     }
   }
 
-  /** Scans `<brainDir>` and tracked artifact paths once; public for unit tests. */
+  /** Scans `.system_generated/subagents/*.json` once; public for deterministic unit tests. */
+  async pollSubagents(): Promise<void> {
+    const brainDir = this.#brainDir();
+    if (brainDir === null) {
+      return;
+    }
+    if (this.#pollingSubagents !== null) {
+      await this.#pollingSubagents;
+    }
+    if (this.#isDisposed()) {
+      return;
+    }
+    const run = this.#reconciler.scan(brainDir);
+    this.#pollingSubagents = run;
+    try {
+      await run;
+    } finally {
+      if (this.#pollingSubagents === run) {
+        this.#pollingSubagents = null;
+      }
+    }
+  }
+
+  /** Scans `<brainDir>` and tracked artifact paths once; deduplicates concurrent polls. */
   async pollArtifacts(): Promise<Artifact[]> {
-    if (this.#isDisposed() || this.#appDataDir === null || this.#sessionId === null) {
+    const brainDir = this.#brainDir();
+    if (brainDir === null) {
       return [];
     }
-    const brainDir = antigravityBrainDir(this.#appDataDir, this.#sessionId);
+    if (this.#pollingArtifacts !== null) {
+      this.#artifactsDirty = true;
+      return await this.#pollingArtifacts;
+    }
+    const run = this.#collectArtifacts(brainDir);
+    this.#pollingArtifacts = run;
+    try {
+      return await run;
+    } finally {
+      if (this.#pollingArtifacts === run) {
+        this.#pollingArtifacts = null;
+      }
+    }
+  }
+
+  async #collectArtifacts(brainDir: string): Promise<Artifact[]> {
+    this.#artifactsDirty = false;
     const artifacts = await this.#artifacts.collect(brainDir);
     if (!this.#isDisposed() && !Bun.deepEquals(artifacts, this.#lastArtifacts)) {
       this.#lastArtifacts = artifacts;
       this.#sink.event({ type: "artifacts", artifacts });
     }
-    return artifacts;
+    return this.#shouldRerunArtifacts() ? await this.#collectArtifacts(brainDir) : artifacts;
   }
 
-  #handleInvokeSubagent(call: ToolCallPayload, status: Item["status"]): void {
-    const key = call.toolCallId;
-    const agent = this.#agents.get(key) ?? this.#spawn(key, "subagent", subagentStartFrom(call));
-    const conversationId = extractConversationId(call);
-    if (conversationId !== null && agent.conversationId === null) {
-      this.#attachConversation(agent, conversationId, true);
-    }
-    if (status === "failed" || status === "declined" || status === "interrupted") {
-      this.#finish(agent, outcomeOf(status), outputText(call));
-    } else if (status === "completed" && agent.conversationId === null) {
-      this.#finish(agent, "completed", outputText(call));
-    }
+  #shouldRerunArtifacts(): boolean {
+    return this.#artifactsDirty && !this.#disposed;
   }
 
-  #handleManageSubagents(call: ToolCallPayload, status: Item["status"]): void {
-    if (status !== "completed") {
-      return;
-    }
-    const fields = fieldsOf(call.rawInput);
-    const action = text(fields, "Action");
-    if (action === "kill_all") {
-      for (const agent of this.#agents.values()) {
-        if (agent.kind === "subagent" && agent.running) {
-          this.#finish(agent, "interrupted", agent.tailer?.summary ?? null);
-        }
-      }
-      return;
-    }
-    if (action === "kill" && Array.isArray(fields["ConversationIds"])) {
-      for (const entry of fields["ConversationIds"]) {
-        if (typeof entry === "string") {
-          const target = this.#byConversation.get(entry);
-          if (target?.running === true) {
-            this.#finish(target, "interrupted", target.tailer?.summary ?? null);
-          }
-        }
-      }
+  /** Polls parent `transcript_full.jsonl` once; public for unit tests. */
+  async pollOrchestrator(): Promise<void> {
+    const brainDir = this.#brainDir();
+    if (brainDir !== null) {
+      await this.#orchestrator.poll(brainDir);
     }
   }
 
-  #handleSendMessage(call: ToolCallPayload): void {
-    const fields = fieldsOf(call.rawInput);
-    const recipient = text(fields, "Recipient");
-    const message = text(fields, "Message") ?? "";
-    if (recipient === undefined) {
-      return;
-    }
-    const target = this.#byConversation.get(recipient);
-    if (target === undefined || target.running) {
-      return;
-    }
-    target.revive();
-    this.#sink.event({
-      type: "subagent.started",
-      key: target.key,
-      parentKey: null,
-      subagent: {
-        description: target.key,
-        agentType: target.kind,
-        prompt: message,
-        model: target.lastModel,
-        effort: null,
-      },
-    });
-    if (target.conversationId !== null) {
-      this.#attachConversation(target, target.conversationId, target.kind === "subagent");
-    }
-  }
-
-  #handleWorkflow(call: ToolCallPayload, status: Item["status"]): void {
-    const key = call.toolCallId;
-    const fields = fieldsOf(call.rawInput);
-    let agent = this.#agents.get(key);
-    if (agent === undefined) {
-      const description = text(fields, "Description") ?? text(fields, "ScriptPath") ?? "Workflow";
-      agent = this.#spawn(key, "workflow", {
-        description: firstLine(description),
-        agentType: "workflow",
-        prompt: text(fields, "Description") ?? "",
-        model: null,
-        effort: null,
-      });
-      this.#workflows.add(key);
-      this.#emitBackground();
-    }
-    if (isTerminalStatus(status)) {
-      this.#workflows.delete(key);
-      this.#emitBackground();
-      this.#finish(agent, outcomeOf(status), outputText(call));
-    }
-  }
-
-  #handleSchedule(status: Item["status"]): void {
-    if (status === "completed") {
-      this.#scheduledTasks += 1;
-      this.#emitBackground();
-    }
-  }
-
-  #syncSwarm(swarm: LocalSwarm): void {
-    for (const member of swarm.members) {
-      if (member.name === "coordinator" || member.role === "coordinator") {
-        continue;
-      }
-      const key = `swarm:${member.name}`;
-      const existing = this.#agents.get(key);
-      if (existing === undefined) {
-        this.#spawnSwarmMember(key, member);
-      } else {
-        this.#updateSwarmMember(existing, member);
-      }
-    }
-  }
-
-  #spawnSwarmMember(key: string, member: LocalSwarmMember): void {
-    const agent = this.#spawn(key, "swarm", swarmSubagentStart(member));
-    if (member.state !== "working") {
-      if (member.conversationId !== null) {
-        this.#byConversation.set(member.conversationId, agent);
-        agent.attach(member.conversationId, null);
-      }
-      this.#finish(agent, "completed", null);
-      return;
-    }
-    if (member.conversationId !== null) {
-      this.#attachConversation(agent, member.conversationId, false);
-    }
-  }
-
-  #updateSwarmMember(agent: TrackedAgent, member: LocalSwarmMember): void {
-    if (member.state !== "working") {
-      if (agent.running) {
-        this.#finish(agent, "completed", agent.tailer?.summary ?? null);
-      }
-      return;
-    }
-    if (!agent.running) {
-      agent.revive();
-      this.#sink.event({
-        type: "subagent.started",
-        key: agent.key,
-        parentKey: null,
-        subagent: swarmSubagentStart(member),
-      });
-      if (member.conversationId !== null) {
-        this.#attachConversation(agent, member.conversationId, false);
-      }
-      return;
-    }
-    const taskLine = member.task === null ? null : firstLine(member.task);
-    const progress = taskLine === null ? "Working" : `Working · ${taskLine}`;
-    const nextModel = member.model === null || member.model === agent.lastModel
+  #brainDir(): string | null {
+    return this.#isDisposed() || this.#appDataDir === null || this.#sessionId === null
       ? null
-      : member.model;
-    const progressChanged = progress !== agent.lastProgress;
-    if (nextModel !== null || progressChanged) {
-      agent.note(nextModel, progress);
-      this.#sink.event({
-        type: "subagent.changed",
-        key: agent.key,
-        change: {
-          ...(nextModel === null ? {} : { model: nextModel }),
-          ...(progressChanged ? { progress } : {}),
-        },
-      });
-    }
-  }
-
-  #spawn(key: string, kind: AgentKind, subagent: SubagentStart): TrackedAgent {
-    const agent = new TrackedAgent(key, kind, subagent.model);
-    this.#agents.set(key, agent);
-    this.#sink.event({ type: "subagent.started", key, parentKey: null, subagent });
-    return agent;
+      : antigravityBrainDir(this.#appDataDir, this.#sessionId);
   }
 
   #attachConversation(agent: TrackedAgent, conversationId: string, finishOnIdle: boolean): void {
-    this.#byConversation.set(conversationId, agent);
+    this.#registry.trackConversation(conversationId, agent);
     if (this.#appDataDir === null || agent.tailer !== null) {
       agent.attach(conversationId, null);
       return;
@@ -347,7 +324,20 @@ export class AntigravityObserver implements AcpSessionObserver {
       onIdle: finishOnIdle
         ? (summary) => {
             if (!this.#disposed && agent.running) {
-              this.#finish(agent, "completed", summary);
+              this.#registry.idle(agent, summary);
+            }
+          }
+        : undefined,
+      onActive: finishOnIdle
+        ? () => {
+            if (!this.#disposed && !agent.running) {
+              this.#registry.revive(agent, {
+                description: agent.expectedRole ?? agent.key,
+                agentType: agent.expectedType ?? agent.kind,
+                prompt: "",
+                model: agent.lastModel,
+                effort: null,
+              });
             }
           }
         : undefined,
@@ -355,50 +345,45 @@ export class AntigravityObserver implements AcpSessionObserver {
     agent.attach(conversationId, tailer);
   }
 
-  #finish(agent: TrackedAgent, outcome: Outcome, rawSummary: string | null): void {
+  #startWatch(): void {
+    clearInterval(this.#watchTimer);
+    this.#pollAll();
+    this.#watchTimer = setInterval(() => {
+      this.#pollAll();
+    }, WATCH_POLL_MS);
+  }
+
+  async #killTracked(agent: TrackedAgent): Promise<void> {
     if (!agent.running) {
       return;
     }
-    const { summary: tailSummary, usage } = agent.stop();
-    const summary = rawSummary === null || rawSummary.trim() === ""
-      ? tailSummary
-      : head(rawSummary.trim(), SUMMARY_BOUND);
-    this.#sink.event({
-      type: "subagent.ended",
-      key: agent.key,
-      outcome,
-      summary,
-      usage: usage !== null && (usage.tokens > 0 || usage.tools > 0) ? usage : null,
-    });
+    const done = agent.tailer === null ? null : await agent.tailer.finish();
+    if (!this.#isDisposed() && this.#registry.get(agent.key)?.running === true) {
+      agent.stop();
+      const outcome: Outcome = done?.summary === undefined || done.summary === null
+        ? "interrupted"
+        : "completed";
+      this.#registry.emitEnded(agent, outcome, done?.summary ?? null, done?.usage ?? null);
+    }
   }
 
-  #startSwarmWatch(): void {
-    clearInterval(this.#swarmTimer);
+  #pollAll(): void {
     this.#pollSwarmNow();
+    this.#pollSubagentsNow();
     this.#pollArtifactsNow();
-    this.#swarmTimer = setInterval(() => {
-      this.#pollSwarmNow();
-      this.#pollArtifactsNow();
-    }, SWARM_POLL_MS);
-  }
-
-  #pollSwarmNow(): void {
-    this.pollSwarm().catch(() => {});
+    this.pollOrchestrator().catch(() => {});
   }
 
   #pollArtifactsNow(): void {
     this.pollArtifacts().catch(() => {});
   }
 
-  #emitSwarm(local: LocalSwarm): void {
-    const swarm: Swarm = {
-      ...local,
-      members: local.members.map(({ conversationId: _conversationId, ...member }) => member),
-    };
-    if (!Bun.deepEquals(swarm, this.#lastSwarm)) {
-      this.#lastSwarm = swarm;
-      this.#sink.event({ type: "swarm", swarm });
-    }
+  #pollSwarmNow(): void {
+    this.pollSwarm().catch(() => {});
+  }
+
+  #pollSubagentsNow(): void {
+    this.pollSubagents().catch(() => {});
   }
 
   #isDisposed(): boolean {
@@ -408,16 +393,4 @@ export class AntigravityObserver implements AcpSessionObserver {
   #emitBackground(): void {
     this.#sink.event({ type: "background", tasks: this.#workflows.size + this.#scheduledTasks });
   }
-}
-
-function swarmSubagentStart(member: LocalSwarmMember): SubagentStart {
-  return {
-    description: member.task === null ? member.name : `${member.name} · ${firstLine(member.task)}`,
-    agentType: member.workspace === null || member.workspace === "inherit"
-      ? "swarm"
-      : `swarm:${member.workspace}`,
-    prompt: member.task ?? "",
-    model: member.model,
-    effort: null,
-  };
 }

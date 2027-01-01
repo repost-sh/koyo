@@ -2,6 +2,7 @@ import type { AntigravityProfileConfig } from "../../protocol/methods";
 import { AcpProvider, type AcpProviderDeps } from "../acp/provider";
 import { type Capabilities, NO_CAPABILITIES } from "../provider";
 import type { Env } from "../shared/environment";
+import { antigravityCatalog } from "./catalog";
 import {
   antigravityAdds,
   antigravityAsk,
@@ -14,6 +15,7 @@ import {
   prepareAntigravity,
   setUpAntigravity,
 } from "./cli";
+import { parseAntigravityElicitation } from "./elicitation";
 import {
   antigravityArgs,
   antigravityAuthMethodId,
@@ -34,6 +36,7 @@ import {
   isAntigravityInteraction,
 } from "./meta";
 import { AntigravityObserver } from "./subagents";
+import { antigravityKoyoTool, mapAntigravityTool } from "./tools";
 
 export const ANTIGRAVITY_CAPABILITIES: Capabilities = {
   ...NO_CAPABILITIES,
@@ -141,7 +144,11 @@ export class AntigravityProvider extends AcpProvider {
         sessionMeta: antigravitySessionMeta,
         extractLimits: antigravityExtractLimits,
         isInteraction: isAntigravityInteraction,
+        koyoTool: antigravityKoyoTool,
+        parseElicitation: parseAntigravityElicitation,
         optionWarning: antigravityOptionWarning,
+        mapTool: mapAntigravityTool,
+        mapCatalog: antigravityCatalog,
         createObserver: (sink) => new AntigravityObserver(sink, () => state.profile),
       },
       instructions: (config) => antigravitySystemPrompt(config.koyoTools !== null),

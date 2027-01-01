@@ -27,6 +27,7 @@ use crate::model::{
 use crate::progress::StepStatus;
 use crate::providers::ProviderState;
 use crate::requests::{Decision, PlanDecision, RequestKind, RequestStatus};
+use crate::swarm::OrchestratorPhase;
 
 /// A value of the host's own that the wire says as a number of one of its enums, zero saying none.
 pub(crate) trait Enum: Sized {
@@ -103,6 +104,7 @@ enums! {
     CliChatState => CliChatState { Idle, Working, NeedsYou, Ended }
     Delivery => Delivery { Auto, Queue }
     DeliveredAs => DeliveredAs { Started, Queued, Steered }
+    OrchestratorPhase => OrchestratorPhase { Planning, Executing }
 }
 
 impl From<ClientKind> for pb::ClientKind {

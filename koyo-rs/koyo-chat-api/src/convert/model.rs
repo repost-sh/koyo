@@ -12,7 +12,7 @@ use crate::model::{
 };
 use crate::moves::{Arrival, Place};
 use crate::progress::{Plan, PlanPhase, PlanStep};
-use crate::swarm::{Artifact, Swarm};
+use crate::swarm::{Artifact, Orchestrator, Swarm};
 
 fn time(time: Option<Time>) -> Option<String> {
     time.map(|time| time.0)
@@ -52,6 +52,7 @@ impl From<Thread> for pb::Thread {
             artifacts: thread.artifacts.into_iter().map(Into::into).collect(),
             additional_directories: thread.additional_directories,
             agent: thread.agent,
+            orchestrator: thread.orchestrator.map(Into::into),
             created_at: thread.created_at.0,
             updated_at: thread.updated_at.0,
             read_at: time(thread.read_at),
@@ -94,6 +95,7 @@ impl TryFrom<pb::Thread> for Thread {
             artifacts: wire.artifacts.into_iter().map(Artifact::from).collect(),
             additional_directories: wire.additional_directories,
             agent: wire.agent,
+            orchestrator: wire.orchestrator.map(Orchestrator::try_from).transpose()?,
             created_at: Time(wire.created_at),
             updated_at: Time(wire.updated_at),
             read_at: of_time(wire.read_at),

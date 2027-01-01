@@ -112,12 +112,14 @@ impl ChatView {
 
     fn artifact_head(&self, artifact: &Artifact, p: Palette, cx: &Context<Self>) -> Div {
         let path = PathBuf::from(&artifact.path);
-        let open_tab = word_button("chat-artifact-open-tab", "Open in tab", p).on_click(
-            cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.close_artifact(&CloseArtifact, window, cx);
-                cx.emit(ChatViewEvent::OpenFile(path.clone()));
-            }),
-        );
+        let open_tab = path.is_absolute().then(|| {
+            word_button("chat-artifact-open-tab", "Open in tab", p).on_click(cx.listener(
+                move |this, _: &ClickEvent, window, cx| {
+                    this.close_artifact(&CloseArtifact, window, cx);
+                    cx.emit(ChatViewEvent::OpenFile(path.clone()));
+                },
+            ))
+        });
         let close = icon_button("chat-artifact-close", IconName::X, "Close", cx)
             .small()
             .on_click(cx.listener(|this, _, window, cx| {
@@ -134,7 +136,7 @@ impl ChatView {
             .border_b_1()
             .border_color(p.hairline)
             .child(cut_to_fit(artifact.title.clone()).flex_1().min_w_0().text_sm().text_color(p.text))
-            .child(open_tab)
+            .children(open_tab)
             .child(close)
     }
 
