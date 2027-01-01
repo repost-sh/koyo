@@ -1,5 +1,5 @@
 //! The colour themes, drawn: a terminal printing the sixteen colours a program names by number,
-//! the Appearance settings and the Acknowledgements of whose work they are, in Andromeda and Kanso Pearl, Koyo's own, and in Catppuccin Mocha and
+//! the Appearance settings and the Acknowledgements of whose work they are, in GitHub Dark and Kanso Pearl, Koyo's own, and in Catppuccin Mocha and
 //! Latte, saved as PNGs in `.artifacts/qa/themes/`, with the colours each theme gives the window.
 //! The terminal's ground is the theme's exactly, as a phone draws it.
 //!
@@ -29,7 +29,7 @@ use crate::visual::{Drawn, Result};
 const OUT: &str = ".artifacts/qa/themes";
 
 /// The themes drawn: Koyo's own, and another family's.
-const THEMES: [&str; 4] = ["andromeda-default", "kanso-pearl", "catppuccin-mocha", "catppuccin-latte"];
+const THEMES: [&str; 4] = ["github-dark", "kanso-pearl", "catppuccin-mocha", "catppuccin-latte"];
 
 /// A line of the eight colours as grounds, a line of their bright forms, and the six that aren't
 /// grey as text, then the word the check waits for.

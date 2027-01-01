@@ -114,14 +114,14 @@ fn settings_set_picks_the_colour_themes_by_their_ids(cx: &mut TestAppContext) {
     let read = call(&agent, "settings_get", json!({}), cx).unwrap();
     assert_eq!(
         (read["darkTheme"].clone(), read["lightTheme"].clone()),
-        (json!("andromeda-default"), json!("kanso-pearl"))
+        (json!("github-dark"), json!("kanso-pearl"))
     );
-    let set = json!({ "darkTheme": "github-dark", "lightTheme": "github-light" });
+    let set = json!({ "darkTheme": "dracula-default", "lightTheme": "github-light" });
     let after = call(&agent, "settings_set", set, cx).unwrap();
-    assert_eq!(after["darkTheme"], json!("github-dark"));
+    assert_eq!(after["darkTheme"], json!("dracula-default"));
     cx.read(|cx| {
         let themes = &settings::get(cx).themes;
-        assert_eq!((themes.theme(true).name, themes.theme(false).name), ("GitHub Dark", "GitHub Light"));
+        assert_eq!((themes.theme(true).name, themes.theme(false).name), ("Dracula", "GitHub Light"));
     });
     for refused in [
         json!({ "darkTheme": "github-light" }),
@@ -132,7 +132,7 @@ fn settings_set_picks_the_colour_themes_by_their_ids(cx: &mut TestAppContext) {
     }
     cx.read(|cx| {
         let settings = settings::get(cx);
-        assert_eq!(settings.themes.theme(true).id, "github-dark");
+        assert_eq!(settings.themes.theme(true).id, "dracula-default");
         assert_ne!(settings.appearance, ThemePreference::Light);
     });
 }

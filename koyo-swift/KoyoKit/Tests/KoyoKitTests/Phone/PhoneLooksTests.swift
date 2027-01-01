@@ -19,10 +19,10 @@ struct PhoneLooksTests {
         clock: ContinuousClock()
     )
 
-    @Test func koyosOwnThemesAreAndromedaAndKansoPearl() throws {
+    @Test func koyosOwnThemesAreGitHubDarkAndKansoPearl() throws {
         let own = try PhoneCore.ownTheme()
-        #expect(own.dark.colors.background == RGB(red: 0x23, green: 0x26, blue: 0x2E))
-        #expect(own.dark.ui.accent == RGB(red: 0x00, green: 0xE8, blue: 0xC6))
+        #expect(own.dark.colors.background == RGB(red: 0x0D, green: 0x11, blue: 0x17))
+        #expect(own.dark.ui.accent == RGB(red: 0xF7, green: 0x81, blue: 0x66))
         #expect(own.light.colors.background == RGB(red: 0xF2, green: 0xF1, blue: 0xEF))
         #expect(own.light.colors.palette.count == 16)
     }

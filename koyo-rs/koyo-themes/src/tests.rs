@@ -15,15 +15,15 @@ fn every_variant_the_site_tags_is_a_theme_with_a_name_of_its_own() {
 }
 
 #[test]
-fn koyo_starts_on_andromeda_and_kanso_pearl_as_their_authors_draw_them() {
+fn koyo_starts_on_github_dark_and_kanso_pearl_as_their_authors_draw_them() {
     let dark = Theme::default_for(true);
-    assert_eq!((dark.name, dark.dark), ("Andromeda", true));
-    assert_eq!(dark.colors.background, [0x23, 0x26, 0x2e]);
-    assert_eq!(dark.colors.foreground, [0xd5, 0xce, 0xd9]);
-    assert_eq!(dark.colors.selection_background, [0x3d, 0x43, 0x52]);
-    assert_eq!(dark.colors.accent, [0x00, 0xe8, 0xc6]);
-    assert_eq!(dark.colors.palette[1], [0xee, 0x5d, 0x43]);
-    assert_eq!(dark.colors.palette[15], [0xe5, 0xe5, 0xe5]);
+    assert_eq!((dark.name, dark.dark), ("GitHub Dark", true));
+    assert_eq!(dark.colors.background, [0x0d, 0x11, 0x17]);
+    assert_eq!(dark.colors.foreground, [0xe6, 0xed, 0xf3]);
+    assert_eq!(dark.colors.selection_background, [0x43, 0x48, 0x4e]);
+    assert_eq!(dark.colors.accent, [0xf7, 0x81, 0x66]);
+    assert_eq!(dark.colors.palette[1], [0xff, 0x7b, 0x72]);
+    assert_eq!(dark.colors.palette[15], [0xb1, 0xba, 0xc4]);
     let light = Theme::default_for(false);
     assert_eq!((light.name, light.dark), ("Kanso Pearl", false));
     assert_eq!(light.colors.background, [0xf2, 0xf1, 0xef]);
@@ -44,8 +44,8 @@ fn the_interface_stands_on_the_themes_ground_in_its_text_and_accent() {
         assert_eq!(ui.added, theme.colors.palette[2], "{}", theme.id);
         assert_eq!((ui.working, ui.waiting), (theme.colors.accent, theme.colors.accent), "{}", theme.id);
     }
-    let andromeda = Theme::default_for(true).ui();
-    assert_eq!(andromeda.on_accent, andromeda.canvas, "dark ground on Andromeda's teal");
+    let github = Theme::default_for(true).ui();
+    assert_eq!(github.on_accent, github.canvas, "dark ground on GitHub Dark's coral");
 }
 
 #[test]

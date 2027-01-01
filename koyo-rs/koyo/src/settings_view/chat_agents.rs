@@ -266,7 +266,7 @@ mod tests {
 
     use super::*;
     use crate::navigation::SettingsPage;
-    use crate::test_support::{in_front, in_window, init_settings};
+    use crate::test_support::{in_front, in_window};
 
     /// The Chat page in a window of its own, its agents as `agents` says they stand.
     struct Page {
@@ -291,7 +291,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn every_agent_has_its_row_and_what_the_host_says_under_its_name(cx: &mut TestAppContext) {
-        cx.update(init_settings);
+        cx.update(crate::test_support::init);
         let names = harness::Harness::ALL.map(harness::Harness::name);
         cx.update(|cx| assert_eq!(section(&[], cx).titles(), names));
         let cli = CliStatus {
