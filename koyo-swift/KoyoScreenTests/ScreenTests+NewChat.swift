@@ -61,19 +61,21 @@ extension ScreenTests {
             let width = scroll.bounds.width
             #expect(scroll.contentOffset.x < 1, "expected pager at initial pane 0")
 
+            let passage = Passage(of: scroll)
             harness.navigator.panes.show(.pane(newPane), of: harness.layoutKey)
             try await Task.sleep(for: .milliseconds(200))
             harness.phone.take(.update(splitUpdate))
 
-            var sawIntermediate = false
             let landed = try await Screen.waitUntil(poll: .milliseconds(8)) {
                 let x = scroll.contentOffset.x
-                if x > 10, x < width - 10 { sawIntermediate = true }
                 return abs(x - width) < 1 && !scroll.isDecelerating
                     && scroll.contentSize.width > width * 2 + 50
             }
             #expect(landed, "pager did not land on newly split pane: x=\(scroll.contentOffset.x)")
-            #expect(sawIntermediate, "pager snapped without sliding to newly split pane")
+            #expect(
+                passage.places.contains { $0 > 10 && $0 < width - 10 },
+                "pager snapped without sliding to newly split pane"
+            )
         }
     }
 
@@ -128,5 +130,26 @@ extension ScreenTests {
             #expect(ready, "no prompt to type in: the stack holds \(navigator.stack)")
             try await after(navigator, route.session)
         }
+    }
+}
+
+/// The places across its pages a pager passes through, each as it's there: what tells a slide from
+/// a jump however seldom a busy Mac lets the test look.
+@MainActor
+private final class Passage {
+    private(set) var places: [CGFloat] = []
+    private weak var pager: UIScrollView?
+    private var following: NSKeyValueObservation?
+
+    init(of pager: UIScrollView) {
+        self.pager = pager
+        following = pager.observe(\.contentOffset) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.passed() }
+        }
+    }
+
+    private func passed() {
+        guard let pager else { return }
+        places.append(pager.contentOffset.x)
     }
 }

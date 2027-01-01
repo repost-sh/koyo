@@ -25,17 +25,17 @@ import Testing
         #expect(!few.hasBefore && !few.hasAfter)
         #expect(few.apart == Metrics.SpaceMark.loose)
 
-        let manyStart = marks(12, shown: 0).window(in: 402, beside: Metrics.Home.barButton)
+        let manyStart = marks(20, shown: 0).window(in: 402, beside: Metrics.Home.barButton)
         #expect(manyStart.range.lowerBound == 0)
-        #expect(manyStart.range.count < 12)
+        #expect(manyStart.range.count < 20)
         #expect(!manyStart.hasBefore && manyStart.hasAfter)
 
-        let manyMid = marks(12, shown: 6).window(in: 402, beside: Metrics.Home.barButton)
-        #expect(manyMid.range.contains(6))
+        let manyMid = marks(20, shown: 10).window(in: 402, beside: Metrics.Home.barButton)
+        #expect(manyMid.range.contains(10))
         #expect(manyMid.hasBefore && manyMid.hasAfter)
 
-        let manyEnd = marks(12, shown: 11).window(in: 402, beside: Metrics.Home.barButton)
-        #expect(manyEnd.range.upperBound == 12)
+        let manyEnd = marks(20, shown: 19).window(in: 402, beside: Metrics.Home.barButton)
+        #expect(manyEnd.range.upperBound == 20)
         #expect(manyEnd.hasBefore && !manyEnd.hasAfter)
     }
 }

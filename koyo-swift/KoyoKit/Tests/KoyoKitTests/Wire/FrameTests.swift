@@ -38,7 +38,7 @@ struct FrameTests {
     func aTerminalTheCoreAttachedStandsOnKoyosOwnDarkGroundBeforeItsMacsThemeComes(
         _ name: String
     ) throws {
-        #expect(try Fixtures.screen(name).background == RGB(red: 0x23, green: 0x26, blue: 0x2E))
+        #expect(try Fixtures.screen(name).background == RGB(red: 0x0D, green: 0x11, blue: 0x17))
     }
 
     @Test func aStyledLineKeepsItsColorsUnderlineWideCharacterAndInverse() throws {
