@@ -26,6 +26,7 @@ import {
   type ConfigOption,
   type ContentBlock,
   flattenConfigValues,
+  modelHasFast,
   type PlanEntry,
   type SessionModels,
   type ToolCallContent,
@@ -40,17 +41,13 @@ export function findModelOption(options: readonly ConfigOption[]): ConfigOption 
 
 /** Finds the ACP `configOption` controlling thinking/reasoning level, if advertised. */
 export function findEffortOption(options: readonly ConfigOption[]): ConfigOption | undefined {
-  return options.find((opt) =>
-    opt.category === "thought_level"
-    || opt.id === "thought_level"
+  return options.find((opt) => opt.category === "thought_level" || opt.id === "thought_level"
     || opt.id === "reasoning_effort");
 }
 
 /** Returns a copy of `options` with `configId`'s `currentValue` updated to `value`. */
 export function withOptionValue(
-  options: readonly ConfigOption[],
-  configId: string,
-  value: string,
+  options: readonly ConfigOption[], configId: string, value: string,
 ): ConfigOption[] {
   return options.map((opt) => (opt.id === configId ? { ...opt, currentValue: value } : opt));
 }
@@ -98,7 +95,7 @@ export function catalogFromAcp(input: {
   const modelOpt = findModelOption(options);
   const effortOpt = findEffortOption(options);
   const efforts = effortsOf(effortOpt);
-  const models = modelsOf(modelOpt, input.legacyModels, efforts);
+  const models = modelsOf(modelOpt, input.legacyModels, efforts, options);
   const defaultModel = modelOpt?.currentValue ?? input.legacyModels?.currentModelId ?? null;
   return {
     models,
@@ -154,6 +151,7 @@ function modelsOf(
   option: ConfigOption | undefined,
   legacy: SessionModels | undefined,
   efforts: readonly Effort[],
+  options: readonly ConfigOption[],
 ): Model[] {
   const entries = option === undefined
     ? (legacy?.availableModels ?? []).map((entry) => ({ id: entry.modelId, name: entry.name }))
@@ -164,7 +162,7 @@ function modelsOf(
     label: name,
     runs: null,
     efforts: option === undefined ? [...efforts] : perModelEfforts(id, legacy, efforts),
-    fast: false,
+    fast: modelHasFast(id, options, legacy),
     auto: false,
   }));
 }
@@ -480,16 +478,11 @@ function todoStatus(status: string): Todo["status"] {
 /** Formats a `PreparedPrompt` into ACP `session/prompt` content blocks. */
 export function promptBlocks(prepared: PreparedPrompt): ContentBlock[] {
   const images: ContentBlock[] = prepared.images.map(({ mime, data }) => (
-    { type: "image", mimeType: mime, data }
-  ));
+    { type: "image", mimeType: mime, data }));
   const audio: ContentBlock[] = prepared.audio.map(({ mime, data }) => (
-    { type: "audio", mimeType: mime, data }
-  ));
+    { type: "audio", mimeType: mime, data }));
   const resources: ContentBlock[] = prepared.resources.map(({ uri, mime, blob }) => (
-    { type: "resource", resource: { uri, mimeType: mime, blob } }
-  ));
-  const words: ContentBlock[] = prepared.text === ""
-    ? []
-    : [{ type: "text", text: prepared.text }];
+    { type: "resource", resource: { uri, mimeType: mime, blob } }));
+  const words: ContentBlock[] = prepared.text === "" ? [] : [{ type: "text", text: prepared.text }];
   return [...images, ...audio, ...resources, ...words];
 }

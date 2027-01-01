@@ -183,7 +183,7 @@ export class AcpSession implements ProviderSession {
     }
     this.#spec = next;
     const changed = change.model !== undefined || change.effort !== undefined
-      || change.permission !== undefined || change.plan !== undefined;
+      || change.fast !== undefined || change.permission !== undefined || change.plan !== undefined;
     if (changed) {
       this.#then(async () => {
         await this.#applyChange(change);
@@ -299,6 +299,7 @@ export class AcpSession implements ProviderSession {
       await this.#applyChange({
         ...(this.#spec.model === null ? {} : { model: this.#spec.model }),
         ...(this.#spec.effort === null ? {} : { effort: this.#spec.effort }),
+        fast: this.#spec.fast,
         permission: this.#spec.permission,
         plan: this.#spec.plan,
       });

@@ -235,6 +235,17 @@ export async function applyAcpChange(
       optionsChanged = true;
     }
   }
+  if (change.fast !== undefined) {
+    const fastOpt = options.find((opt) => opt.id === "fast");
+    const value = change.fast ? "true" : "false";
+    if (fastOpt !== undefined && fastOpt.currentValue !== value) {
+      options = await setAcpConfigOption(rpc, state.sessionId, options, {
+        option: fastOpt,
+        value,
+      });
+      optionsChanged = true;
+    }
+  }
   let currentModeId = state.currentModeId;
   if (change.permission !== undefined || change.plan !== undefined) {
     currentModeId = await syncNativeMode(
