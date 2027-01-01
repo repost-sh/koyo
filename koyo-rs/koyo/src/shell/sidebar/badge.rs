@@ -22,7 +22,7 @@ use crate::shell::Face;
 use crate::symbol::symbol;
 use crate::theme::{gray, solid, thin};
 
-/// The badge's size.
+/// The badge's size. SpaceXSI's chat badge is wider, as wide as its mark needs (`width_of`).
 pub(super) const WIDTH: f32 = 28.;
 const HEIGHT: f32 = 22.;
 /// How round its corners are, as a share of its height.
@@ -99,29 +99,57 @@ enum Kind {
     Plain,
 }
 
+/// How wide `face`'s badge is. SpaceXSI's mark keeps the square mark's side room and grows the
+/// badge to the mark's width.
+pub(super) fn width_of(face: &Face) -> f32 {
+    if face.kind != PaneKind::Chat {
+        return WIDTH;
+    }
+    let mark = HEIGHT * MARK;
+    let mark_width = face
+        .favicon
+        .as_ref()
+        .map_or(mark, |image| crate::providers::favicon_width(image, mark));
+    WIDTH.max(mark_width + WIDTH - mark)
+}
+
 /// The badge of `face`, its tab's first pane's, with a card stacked behind it while the tab has
 /// several (`stacked`).
 pub(super) fn of(face: &Face, stacked: bool, look: Look) -> Div {
     match face.kind {
-        PaneKind::Terminal | PaneKind::TerminalGroup => badge(Kind::Terminal, None, stacked, look),
-        PaneKind::Chat => badge(Kind::Chat, Some(face.glyph(HEIGHT * MARK)), stacked, look),
+        PaneKind::Terminal | PaneKind::TerminalGroup => {
+            badge(Kind::Terminal, None, stacked, look, WIDTH)
+        }
+        PaneKind::Chat => badge(
+            Kind::Chat,
+            Some(face.glyph(HEIGHT * MARK)),
+            stacked,
+            look,
+            width_of(face),
+        ),
         PaneKind::Browser
         | PaneKind::Editor
         | PaneKind::Viewer
         | PaneKind::Desktop
         | PaneKind::Device
-        | PaneKind::Launcher => badge(Kind::Plain, Some(face.glyph(ICON)), stacked, look),
+        | PaneKind::Launcher => badge(Kind::Plain, Some(face.glyph(ICON)), stacked, look, WIDTH),
     }
 }
 
 /// The badge of a row that's no pane's, the Apple symbol `glyph` on a terminal's face: New Tab's,
 /// the Settings tab's.
 pub(super) fn plain(glyph: &'static str, look: Look) -> Div {
-    badge(Kind::Plain, Some(symbol(glyph, ICON).into_any_element()), false, look)
+    badge(
+        Kind::Plain,
+        Some(symbol(glyph, ICON).into_any_element()),
+        false,
+        look,
+        WIDTH,
+    )
 }
 
 /// A badge whose face is `kind`, `glyph` on it, a card behind it when `stacked`.
-fn badge(kind: Kind, glyph: Option<AnyElement>, stacked: bool, look: Look) -> Div {
+fn badge(kind: Kind, glyph: Option<AnyElement>, stacked: bool, look: Look, width: f32) -> Div {
     let shades = look.face;
     let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
         if stacked {
@@ -134,7 +162,7 @@ fn badge(kind: Kind, glyph: Option<AnyElement>, stacked: bool, look: Look) -> Di
     };
     div()
         .relative()
-        .w(px(WIDTH))
+        .w(px(width))
         .h(px(HEIGHT))
         .flex_shrink_0()
         .flex()

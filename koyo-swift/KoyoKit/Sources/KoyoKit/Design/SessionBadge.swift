@@ -24,6 +24,17 @@ struct SessionBadge: View {
 
     private var corners: CGFloat { size.height * (round ? 0.5 : 0.32) }
 
+    /// The face this badge draws. SpaceXSI's chat badge is as wide as its mark needs.
+    static func drawnSize(kind: Kind, size: CGSize) -> CGSize {
+        guard case .chat(let provider) = kind else { return size }
+        let markHeight = size.height * 0.62
+        let markWidth = ProviderMark.slot(provider: provider, height: markHeight).width
+        let extra = size.width - markHeight
+        return CGSize(width: max(size.width, markWidth + extra), height: size.height)
+    }
+
+    private var drawnSize: CGSize { Self.drawnSize(kind: kind, size: size) }
+
     var body: some View {
         face
             .background(alignment: round ? .trailing : .top) {
@@ -31,7 +42,7 @@ struct SessionBadge: View {
                     card
                         .scaleEffect(0.86)
                         .offset(
-                            x: round ? size.width * Self.beside : 0,
+                            x: round ? drawnSize.width * Self.beside : 0,
                             y: round ? 0 : -size.height * 0.2
                         )
                 }
@@ -52,7 +63,7 @@ struct SessionBadge: View {
         shape
             .fill(isChat ? Color.white.opacity(0.85) : palette.badge)
             .overlay { edged }
-            .frame(width: size.width, height: size.height)
+            .frame(width: drawnSize.width, height: drawnSize.height)
     }
 
     private var face: some View {
@@ -73,7 +84,7 @@ struct SessionBadge: View {
             )
             .overlay { edged }
             .overlay { glyph }
-            .frame(width: size.width, height: size.height)
+            .frame(width: drawnSize.width, height: drawnSize.height)
     }
 
     /// The dark edge, and the light just inside it.

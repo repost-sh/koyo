@@ -202,10 +202,12 @@ pub(super) fn avatar(provider: &str, status: ItemStatus, p: Palette, dark: bool)
     } else {
         providers::icon_on(provider, 15., dark).into_any_element()
     };
+    let width = AVATAR.max(providers::icon_width(provider, 15.) + 8.);
     div()
         .relative()
         .flex_shrink_0()
-        .size(px(AVATAR))
+        .h(px(AVATAR))
+        .w(px(width))
         .flex()
         .items_center()
         .justify_center()

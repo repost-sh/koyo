@@ -258,7 +258,14 @@ fn glyph(row: &Row, p: Palette, cx: &App) -> AnyElement {
         Glyph::Icon(name) => (None, *name),
     };
     match image {
-        Some(image) => img(image).size(px(GLYPH)).flex_shrink_0().into_any_element(),
+        Some(image) => {
+            let width = providers::favicon_width(&image, GLYPH);
+            img(image)
+                .h(px(GLYPH))
+                .w(px(width))
+                .flex_shrink_0()
+                .into_any_element()
+        }
         None => icon(name, GLYPH)
             .text_color(p.muted)
             .flex_shrink_0()

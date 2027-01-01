@@ -22,10 +22,15 @@ use crate::theme::Palette;
 /// sidebar, a tab along the top rail, a pinned page's tile.
 const FAVICON_CORNERS: f32 = 2.;
 
-/// A page's own icon, `size` points square, its corners a little rounded, wherever a tab shows
-/// it; in grey while the page isn't open (`asleep`).
+/// A page's own icon, `size` points tall, its corners a little rounded, wherever a tab shows
+/// it; in grey while the page isn't open (`asleep`). SpaceXSI's mark is as wide as it needs.
 pub fn favicon(image: Arc<Image>, size: f32, asleep: bool) -> Img {
-    img(image).grayscale(asleep).size(px(size)).rounded(px(FAVICON_CORNERS))
+    let width = crate::providers::favicon_width(&image, size);
+    img(image)
+        .grayscale(asleep)
+        .h(px(size))
+        .w(px(width))
+        .rounded(px(FAVICON_CORNERS))
 }
 
 /// What a pane shows as in a tab: its icon, or its page's own, its title, and how its worktree's
