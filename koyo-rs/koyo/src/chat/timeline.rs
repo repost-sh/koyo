@@ -485,6 +485,7 @@ impl Timeline {
                 && self.thread.read(cx).replica().is_some_and(can_go_back),
             inset: self.inset,
             p: theme::palette(cx),
+            dark: crate::providers::dark(cx),
         }
     }
 }

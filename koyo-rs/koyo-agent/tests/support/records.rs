@@ -24,6 +24,7 @@ pub fn thread(seq: u64) -> Thread {
         fast: false,
         permission: None,
         plan: false,
+        context_window: None,
         session_id: None,
         resume_at: None,
         files_settled_at: None,

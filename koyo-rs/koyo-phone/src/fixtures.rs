@@ -88,6 +88,7 @@ pub fn thread(id: &str, cwd: &str, open: bool, activity: Activity) -> Arc<Listed
         fast: false,
         permission: None,
         plan: false,
+        context_window: None,
         brief: None,
         status: ChatStatus::Idle,
         needs: None,

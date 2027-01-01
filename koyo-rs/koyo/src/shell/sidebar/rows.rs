@@ -266,7 +266,7 @@ fn away_row(
     let row = Shell::tab_press(look.lit(row, active).pr(px(ROW_END)), at, cx);
     let row = row.debug_selector(move || format!("sidebar-tab-away-{first}"));
     let row = noted(row, move || format!("sidebar-tab-away-{first}"));
-    let faces = Face::all(tab, link);
+    let faces = Face::all(tab, link, crate::providers::dark(cx));
     let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
     let title = div()
         .id(("sidebar-tab-title", first))

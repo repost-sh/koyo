@@ -65,7 +65,8 @@ fn line(
         .take(STACKED)
         .enumerate()
         .map(|(at, (item, _))| {
-            avatar(provider, item.status, p).when(at > 0, |avatar| avatar.ml(px(-OVERLAP)))
+            avatar(provider, item.status, p, drawing.dark)
+                .when(at > 0, |avatar| avatar.ml(px(-OVERLAP)))
         });
     let more = agents.len().saturating_sub(STACKED);
     div()
@@ -147,7 +148,7 @@ fn card(
         .border_1()
         .border_color(p.wash_line)
         .bg(p.faint_wash)
-        .child(avatar(provider, item.status, p))
+        .child(avatar(provider, item.status, p, drawing.dark))
         .child(
             div()
                 .flex_1()
@@ -195,11 +196,11 @@ fn detail(item: &Item, agent: &Subagent, moving: bool, p: Palette) -> Option<Div
 }
 
 /// The provider's mark on a round badge, with a dot that says how the subagent is doing.
-pub(super) fn avatar(provider: &str, status: ItemStatus, p: Palette) -> Div {
+pub(super) fn avatar(provider: &str, status: ItemStatus, p: Palette, dark: bool) -> Div {
     let mark = if provider == providers::CLAUDE {
         little_guy().into_any_element()
     } else {
-        providers::icon(provider, 15.).into_any_element()
+        providers::icon_on(provider, 15., dark).into_any_element()
     };
     div()
         .relative()

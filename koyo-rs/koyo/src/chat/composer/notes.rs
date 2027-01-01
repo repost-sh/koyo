@@ -4,11 +4,13 @@
 //! Koyo couldn't put its copy of a harness on a host, the host's record of bringing it there
 //! (`docs/hosts.md` 5.2).
 
+use std::path::PathBuf;
+
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, ClickEvent, ClipboardItem, Context, Div, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, ClickEvent, ClipboardItem, Context, Div, InteractiveElement as _, IntoElement as _,
+    ParentElement as _, SharedString, Styled as _, div, px,
 };
 use koyo_agent::methods::{ProviderState, ProviderStatus};
 use koyo_daemon::harnesses::record::Bringing;
@@ -25,6 +27,12 @@ pub(super) struct SetupNote {
     heading: SharedString,
     detail: Option<SharedString>,
     command: Option<SharedString>,
+    /// What the terminal runs: `command`, with the folders Koyo looks in for the program on
+    /// `PATH`, and the executable the host found when it named one.
+    ran: Option<SharedString>,
+    /// What the button that runs `command` in a terminal of the app says: "Sign in", or
+    /// "Install" while the provider isn't there. Copy stays beside it.
+    run: Option<SharedString>,
     /// Where the command runs: "Run this in a terminal on {host}" (`docs/remote.md` 7.7).
     host: SharedString,
 }
@@ -46,35 +54,47 @@ impl SetupNote {
             status.name.as_str()
         };
         let stopped = match bringing {
-            Some(Bringing::Needs { program, .. }) => {
-                Some(format!("Its installer needs {program}, which {host} doesn't have."))
-            }
+            Some(Bringing::Needs { program, .. }) => Some(format!(
+                "Its installer needs {program}, which {host} doesn't have."
+            )),
             Some(Bringing::Failed { to, error }) => Some(format!(
                 "{name} {to} didn't install on {host}: {error}. Koyo tries again."
             )),
             Some(Bringing::Installing { .. }) | None => None,
         };
-        let (heading, command) = match status.state {
+        let (heading, command, run) = match status.state {
             ProviderState::Ready => return None,
             ProviderState::Missing => (
                 format!("{name} isn't installed"),
                 status.install_command.clone(),
+                status.install_command.as_ref().map(|_| "Install"),
             ),
             ProviderState::SignedOut => (
                 format!("Sign in to {name}"),
                 status.sign_in_command.clone(),
+                status.sign_in_command.as_ref().map(|_| "Sign in"),
             ),
-            ProviderState::Error => (format!("{name} isn't ready"), None),
+            ProviderState::Error => (format!("{name} isn't ready"), None, None),
         };
         let said = (status.message.as_deref()).filter(|message| !message.is_empty());
         let detail = match (status.state, stopped) {
             (ProviderState::Missing, Some(why)) => Some(SharedString::from(why)),
             _ => said.map(|message| SharedString::from(message.to_owned())),
         };
+        let ran = command.as_ref().map(|command| {
+            ran_in_terminal(
+                provider,
+                command,
+                status.executable.as_deref(),
+                status.state,
+            )
+        });
         Some(Self {
             heading: heading.into(),
             detail,
             command: command.map(SharedString::from),
+            ran: ran.map(SharedString::from),
+            run: run.map(SharedString::from),
             host: format!("Run this in a terminal on {host}:").into(),
         })
     }
@@ -94,14 +114,37 @@ impl SetupNote {
     }
 }
 
-fn command_box(command: &SharedString, p: Palette, cx: &Context<ChatComposer>) -> Div {
+fn command_box(
+    command: &SharedString,
+    ran: Option<&SharedString>,
+    run: Option<&SharedString>,
+    name: SharedString,
+    folder: PathBuf,
+    p: Palette,
+    cx: &Context<ChatComposer>,
+) -> Div {
     let copied = command.to_string();
     let copy = glass("chat-provider-command-copy", p.text, cx)
         .small()
         .label("Copy")
+        .debug_selector(|| "chat-provider-command-copy".to_owned())
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
         }));
+    let run = run.zip(ran).map(|(label, ran)| {
+        let command = ran.to_string();
+        glass("chat-provider-command-run", p.text, cx)
+            .small()
+            .label(label.clone())
+            .debug_selector(|| "chat-provider-command-run".to_owned())
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.emit(super::ComposerEvent::RunCommand {
+                    name: name.to_string(),
+                    command: command.clone(),
+                    folder: folder.clone(),
+                });
+            }))
+    });
     div()
         .flex()
         .items_center()
@@ -119,6 +162,7 @@ fn command_box(command: &SharedString, p: Palette, cx: &Context<ChatComposer>) -
                 .font_family(p.mono)
                 .child(command.clone()),
         )
+        .children(run)
         .child(copy)
 }
 
@@ -153,8 +197,17 @@ impl ChatComposer {
                     col.child(div().text_xs().text_color(p.muted).child(detail))
                 })
                 .when_some(note.command.as_ref(), |col, command| {
-                    (col.child(div().text_xs().text_color(p.muted).child(note.host.clone())))
-                        .child(command_box(command, p, cx))
+                    (col.child(div().text_xs().text_color(p.muted).child(note.host.clone()))).child(
+                        command_box(
+                            command,
+                            note.ran.as_ref(),
+                            note.run.as_ref(),
+                            note.heading.clone(),
+                            self.cwd.clone(),
+                            p,
+                            cx,
+                        ),
+                    )
                 }),
         )
     }
@@ -202,6 +255,46 @@ impl ChatComposer {
     }
 }
 
+/// The line the setup terminal runs: `PATH` starts with the folders Koyo looks in for
+/// `provider`, then `command`, with the host's `executable` in place of the program's name
+/// when it signed out and found one.
+fn ran_in_terminal(
+    provider: &str,
+    command: &str,
+    executable: Option<&str>,
+    state: ProviderState,
+) -> String {
+    let program = match (state, executable.filter(|path| !path.is_empty())) {
+        (ProviderState::SignedOut, Some(executable)) => signed_in_with(command, executable),
+        _ => command.to_owned(),
+    };
+    format!("{} {program}", path_for(provider, executable))
+}
+
+/// `command` with its first word, the program's name, replaced by `executable`.
+fn signed_in_with(command: &str, executable: &str) -> String {
+    let quoted = crate::settings::line(&[executable.to_owned()]);
+    match command.split_once(char::is_whitespace) {
+        Some((_, rest)) if !rest.trim().is_empty() => format!("{quoted} {}", rest.trim()),
+        _ => quoted,
+    }
+}
+
+/// `PATH=` with the folders Koyo looks in for `provider` first, then the terminal's own.
+fn path_for(provider: &str, executable: Option<&str>) -> String {
+    let mut dirs = Vec::new();
+    if let Some(dir) = executable.and_then(|path| PathBuf::from(path).parent().map(PathBuf::from))
+        && !dir.as_os_str().is_empty()
+    {
+        dirs.push(crate::settings::line(&[dir.to_string_lossy().into_owned()]));
+    }
+    dirs.push("\"$HOME/.local/bin\"".to_owned());
+    if provider == "grok" {
+        dirs.push("\"${GROK_HOME:-$HOME/.grok}/bin\"".to_owned());
+    }
+    format!("PATH={}:\"$PATH\"", dirs.join(":"))
+}
+
 #[cfg(test)]
 mod tests {
     use koyo_agent::methods::{ProviderState, ProviderStatus};
@@ -209,7 +302,11 @@ mod tests {
 
     use super::SetupNote;
 
-    fn status(state: ProviderState, install: Option<&str>, sign_in: Option<&str>) -> ProviderStatus {
+    fn status(
+        state: ProviderState,
+        install: Option<&str>,
+        sign_in: Option<&str>,
+    ) -> ProviderStatus {
         ProviderStatus {
             provider: "claude".into(),
             name: "Claude Code".into(),
@@ -240,21 +337,59 @@ mod tests {
     }
 
     #[test]
+    fn a_setup_command_can_be_run_in_the_app_and_copied() {
+        let missing = status(ProviderState::Missing, Some("curl install grok"), None);
+        let note = SetupNote::of("grok", Some(&missing), "This Mac", None).unwrap();
+        assert_eq!(note.command.as_deref(), Some("curl install grok"));
+        assert_eq!(note.run.as_deref(), Some("Install"));
+        let signed_out = status(ProviderState::SignedOut, None, Some("grok login"));
+        let note = SetupNote::of("grok", Some(&signed_out), "This Mac", None).unwrap();
+        assert_eq!(note.command.as_deref(), Some("grok login"));
+        assert_eq!(note.run.as_deref(), Some("Sign in"));
+        let without_command = status(ProviderState::SignedOut, None, None);
+        let note = SetupNote::of("grok", Some(&without_command), "This Mac", None).unwrap();
+        assert_eq!(note.run, None);
+    }
+
+    #[test]
+    fn the_setup_terminal_finds_grok_where_koyo_found_it() {
+        let mut signed_out = status(ProviderState::SignedOut, None, Some("grok login"));
+        signed_out.executable = Some("/Users/ana/.local/bin/grok".into());
+        let note = SetupNote::of("grok", Some(&signed_out), "This Mac", None).unwrap();
+        assert_eq!(note.command.as_deref(), Some("grok login"));
+        let ran = note.ran.as_deref().unwrap();
+        assert!(ran.contains("/Users/ana/.local/bin/grok login"), "{ran}");
+        assert!(ran.contains("$HOME/.local/bin"), "{ran}");
+        assert!(ran.contains("${GROK_HOME:-$HOME/.grok}/bin"), "{ran}");
+        let missing = status(ProviderState::Missing, Some("curl install grok"), None);
+        let note = SetupNote::of("grok", Some(&missing), "This Mac", None).unwrap();
+        let ran = note.ran.as_deref().unwrap();
+        assert!(ran.ends_with("curl install grok"), "{ran}");
+        assert!(ran.contains("$HOME/.local/bin"), "{ran}");
+        assert!(ran.contains("${GROK_HOME:-$HOME/.grok}/bin"), "{ran}");
+    }
+
+    #[test]
     fn where_the_host_names_no_command_none_is_made_up() {
         assert_eq!(command(&status(ProviderState::Missing, None, None)), None);
         assert_eq!(command(&status(ProviderState::SignedOut, None, None)), None);
         let signed_out = status(ProviderState::SignedOut, None, None);
         let note = SetupNote::of("claude", Some(&signed_out), "This Mac", None);
-        assert_eq!(note.map(|note| note.heading.to_string()).as_deref(), Some("Sign in to Claude Code"));
+        assert_eq!(
+            note.map(|note| note.heading.to_string()).as_deref(),
+            Some("Sign in to Claude Code")
+        );
     }
 
     #[test]
     fn a_copy_a_host_couldnt_install_is_said_with_why_from_its_record_while_its_missing() {
         let mut missing = status(ProviderState::Missing, None, None);
         missing.name = "OpenCode".into();
-        missing.message = Some("Koyo puts OpenCode here itself, at the version on the Mac this \
+        missing.message = Some(
+            "Koyo puts OpenCode here itself, at the version on the Mac this \
                                 host was added from."
-            .into());
+                .into(),
+        );
         let detail = |status: &ProviderStatus, bringing: Option<&Bringing>| {
             let note = SetupNote::of("opencode", Some(status), "buildbox", bringing)?;
             Some((note.heading.to_string(), note.detail?.to_string()))

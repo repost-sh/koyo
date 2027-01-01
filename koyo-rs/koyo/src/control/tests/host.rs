@@ -87,6 +87,7 @@ fn model(id: &str, runs: &str, label: &str, efforts: &[Effort], auto: bool) -> M
         efforts: efforts.to_vec(),
         fast: id == "opus",
         auto,
+        context_windows: Vec::new(),
     }
 }
 
@@ -265,6 +266,7 @@ fn thread_of(params: CreateParams) -> Thread {
         fast: params.fast,
         permission: params.permission,
         plan: params.plan,
+        context_window: params.context_window,
         session_id: None,
         resume_at: None,
         files_settled_at: None,

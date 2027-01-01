@@ -50,3 +50,13 @@ export function orNull<T>(field: T | undefined): T | null {
 export function orNone<T>(value: T | null): T | undefined {
   return value ?? undefined;
 }
+
+/** A count the wire carries, as the host keeps it; none is `null`. */
+export function countOrNull(count: bigint | undefined): number | null {
+  return count === undefined ? null : Number(count);
+}
+
+/** A count the host keeps or `null`, as an optional `bigint` on the wire: left out for `null`. */
+export function countOrNone(value: number | null): bigint | undefined {
+  return value === null ? undefined : BigInt(value);
+}

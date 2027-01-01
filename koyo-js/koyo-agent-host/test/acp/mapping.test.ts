@@ -125,6 +125,15 @@ describe("ACP catalog and version helpers", () => {
     })).toBe("minimal");
   });
 
+  test("word-boundary family matching does not classify 'review' titles as file reads", () => {
+    const mapped = mapToolCall({
+      toolCallId: "tc-review",
+      kind: "other",
+      title: "Reuse review of last 3 commits",
+      status: "in_progress",
+    });
+    expect(mapped.body.payload.family).toBe("other");
+  });
   test("falls back to legacy SessionModels and compares semver versions", () => {
     const catalog = catalogFromAcp({
       legacyModels: {

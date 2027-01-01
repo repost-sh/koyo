@@ -9,6 +9,7 @@
 pub(super) mod artifact;
 mod context_menu;
 pub(super) mod details;
+mod from_composer;
 pub(super) mod floating;
 pub(super) mod library;
 pub(super) mod picture;
@@ -31,7 +32,7 @@ use koyo_agent::ids::ThreadId;
 use koyo_agent::replica::Replica;
 
 use super::{Chats, ChatsEvent};
-use super::composer::{ChatComposer, ComposerEvent};
+use super::composer::ChatComposer;
 use super::rewind;
 use super::subagent_bar::{KEYS, OpenParent, SubagentBar, WentToParent};
 use super::thread::ChatThread;
@@ -197,36 +198,6 @@ impl ChatView {
             view.show(thread, None, window, cx);
         }
         view
-    }
-
-    fn composer_said(
-        &mut self,
-        event: &ComposerEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match event {
-            ComposerEvent::Sent => {
-                if let Some(shown) = self.showing() {
-                    shown
-                        .scroller
-                        .update(cx, MessageScrollerState::scroll_to_end);
-                }
-            }
-            ComposerEvent::Created(thread, id) => {
-                self.show(thread.clone(), None, window, cx);
-                cx.emit(ChatViewEvent::Created(id.clone()));
-            }
-            ComposerEvent::PictureClicked(file) => {
-                self.open_picture(picture::Album::Draft, file.clone(), window, cx);
-                return;
-            }
-            ComposerEvent::ProviderChanged(provider) => {
-                cx.emit(ChatViewEvent::ProviderChanged(provider.clone()));
-                return;
-            }
-        }
-        cx.notify();
     }
 
     /// Puts `thread` over what's on show, its timeline following it and `bar` in the composer's

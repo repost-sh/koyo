@@ -231,6 +231,7 @@ export class Threads {
       brief: source.brief,
       additionalDirectories: source.additionalDirectories,
       agent: source.agent,
+      contextWindow: source.contextWindow,
     }, source.provider, at);
     const title = source.title === "" ? "Forked chat" : `${source.title} (fork)`;
     const thread: Thread = { ...base, title, titleSource: "user", sessionId: forkedSessionId };

@@ -50,6 +50,8 @@ export interface ProbeOptions {
   /** The place of the folder it runs in. */
   readonly place: Place;
   readonly onMeta?: ((meta: Meta) => void) | undefined;
+  readonly fetchCommands?: ((rpc: AcpRpc, sessionId: string) => Promise<Command[]>) | undefined;
+  readonly withCommands?: boolean | undefined;
   readonly commandsGraceMs?: number | undefined;
 }
 
@@ -80,15 +82,19 @@ export async function probeAcp(
     const init = await initializeAcp(rpc);
     forwardMeta(options.onMeta, init._meta, init.agentCapabilities?._meta);
     try {
-      await authenticateAcp(rpc, launch.authMethodId, init);
+      const authMeta = await authenticateAcp(rpc, launch, init);
+      forwardMeta(options.onMeta, authMeta);
       const session = await createAcpSession(rpc, { cwd, mcpServers: [] });
       forwardMeta(options.onMeta, session._meta);
-      if (commands.length === 0) {
-        const graceMs = options.commandsGraceMs
-          ?? (launch.transport === undefined ? COMMANDS_GRACE_MS : MOCK_COMMANDS_GRACE_MS);
-        if (graceMs > 0) {
-          await within(gotCommands, graceMs);
-        }
+      if (commands.length === 0 && options.withCommands !== false) {
+        commands = await resolveProbeCommands(
+          { rpc, sessionId: session.sessionId, gotCommands, current: () => commands },
+          {
+            fetchCommands: options.fetchCommands,
+            graceMs: options.commandsGraceMs
+              ?? (launch.transport === undefined ? COMMANDS_GRACE_MS : MOCK_COMMANDS_GRACE_MS),
+          },
+        );
       }
       if (init.agentCapabilities?.sessionCapabilities?.close !== undefined) {
         await closeAcpSession(rpc, session.sessionId, options.label);
@@ -117,6 +123,28 @@ function forwardMeta(
       onMeta(meta);
     }
   }
+}
+
+async function resolveProbeCommands(
+  probe: {
+    readonly rpc: AcpRpc;
+    readonly sessionId: string;
+    readonly gotCommands: Promise<void>;
+    readonly current: () => Command[];
+  },
+  how: {
+    readonly fetchCommands: ((rpc: AcpRpc, sessionId: string) => Promise<Command[]>) | undefined;
+    readonly graceMs: number;
+  },
+): Promise<Command[]> {
+  if (how.fetchCommands !== undefined) {
+    return await how.fetchCommands(probe.rpc, probe.sessionId).catch(() => []);
+  }
+  if (how.graceMs <= 0) {
+    return [];
+  }
+  await within(probe.gotCommands, how.graceMs);
+  return probe.current();
 }
 
 /** Deduplicates and caches ACP probes by executable/profile key and working directory. */

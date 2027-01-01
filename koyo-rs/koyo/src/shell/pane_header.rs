@@ -63,7 +63,7 @@ impl Shell {
         let (workspace, by) = (&self.shared.read(cx).workspace, self.win);
         let checkout = (workspace.branch(by)).filter(|_| workspace.checkout_shown(by));
         let link = checkout.and_then(|unit| Hosts::global(cx).on_row(&unit.host).link);
-        let (id, face) = (pane.id, Face::of(pane, link.as_ref()));
+        let (id, face) = (pane.id, Face::of(pane, link.as_ref(), crate::providers::dark(cx)));
         let moves = in_split && !self.shared.read(cx).workspace.apart_shown(self.win);
         let current = self.shared.read(cx).is_current(self.win, id);
         let title = header::title(

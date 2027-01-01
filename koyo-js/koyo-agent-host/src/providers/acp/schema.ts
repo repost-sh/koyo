@@ -142,6 +142,7 @@ export const SessionModels = z.object({
     modelId: z.string(),
     name: z.string(),
     description: z.string().nullish(),
+    _meta: Meta.optional(),
   })).optional(),
 });
 export type SessionModels = z.infer<typeof SessionModels>;
@@ -369,3 +370,9 @@ export function isReplayTimelineUpdate(params: unknown): boolean {
   const parsed = UpdateTag.safeParse(params);
   return parsed.success && REPLAY_IGNORED.has(parsed.data.update.sessionUpdate);
 }
+
+/** Optional metadata returned by an ACP `authenticate` response. */
+export const AuthenticateResult = z.object({
+  _meta: Meta.optional(),
+}).loose().nullish();
+export type AuthenticateResult = z.infer<typeof AuthenticateResult>;

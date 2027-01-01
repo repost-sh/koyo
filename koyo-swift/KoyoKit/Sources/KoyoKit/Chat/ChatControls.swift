@@ -54,6 +54,19 @@ struct ChatControls: View {
             )
             .accessibilityIdentifier("chat-fast")
         }
+        let windows = settings.contextWindows(in: catalog)
+        if !windows.isEmpty, let shown = settings.contextWindowShown(in: catalog) {
+            Picker(selection: chosen(\.contextWindow, showing: Optional(shown))) {
+                ForEach(windows, id: \.self) { tokens in
+                    Text(Words.contextWindow(tokens)).tag(Optional(tokens))
+                }
+            } label: {
+                Label(Words.contextWindow, systemImage: "square.stack.3d.up")
+            } currentValueLabel: {
+                value(Words.contextWindow(shown))
+            }
+            .chatMenu("chat-context-window", tint: palette.muted)
+        }
         if let mode = settings.mode(in: catalog) {
             Picker(selection: chosen(\.permission, showing: mode)) {
                 ForEach(settings.modes(in: catalog), id: \.self) { mode in

@@ -67,7 +67,7 @@ fn agent(provider: harness::Harness, status: Option<&ProviderStatus>, cx: &App) 
     let id = |part: &str| part_id(provider, part);
     let off = provider == harness::Harness::Gemini && !current.gemini_enabled;
     let mut row = SettingRow::new(provider.name())
-        .mark(providers::icon(provider.word(), 20.))
+        .mark(providers::icon(provider.word(), 20., cx))
         .disabled(off);
     if current.default_chat_provider == provider.word() {
         row = row.badge("Default");

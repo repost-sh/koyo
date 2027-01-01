@@ -80,6 +80,7 @@ fn a_harness_is_the_first_of_its_places_that_is_a_program_koyos_setting_first() 
     let installed = [
         (Harness::Claude, ".local/bin/claude"),
         (Harness::Antigravity, ".local/bin/agy"),
+        (Harness::Grok, ".local/bin/grok"),
         (Harness::Opencode, ".opencode/bin/opencode"),
     ];
     for (harness, place) in installed {
@@ -118,6 +119,7 @@ fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
         program(&home.join(".opencode/bin/opencode"), "echo 1.0.0"),
         program(&on_path.join("gemini"), "echo 0.20.0"),
         program(&on_path.join("agy"), "echo 'agy 1.2.0'"),
+        program(&on_path.join("grok"), "echo 'grok 2.0.31'"),
     ];
     let mine = program(&root.join("mine/claude"), "echo '2.0.2 (Claude Code)'");
     std::fs::create_dir_all(data.join("agents")).unwrap();
@@ -158,7 +160,7 @@ fn on_a_host_a_harness_is_koyos_copy_and_nothing_of_the_persons() {
         .unwrap();
     let said = String::from_utf8(said.stdout).unwrap();
     assert_eq!(said, format!("2.1.3 (Claude Code) {} 1\n", config.display()));
-    for harness in [Harness::Antigravity, Harness::Gemini] {
+    for harness in [Harness::Antigravity, Harness::Gemini, Harness::Grok] {
         let sought = find(harness, &data, host, &login, &mut versions).sought;
         assert_eq!(sought, Vec::<PathBuf>::new());
     }

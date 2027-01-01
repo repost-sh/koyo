@@ -3,8 +3,12 @@ import SwiftUI
 /// How near its end a window is, which colours its bar and the accounts' ring, as the Mac's are
 /// (`accounts/panel.rs`): calm well under its line, amber nearing it, red at it, muted while
 /// unknown.
-enum UsageLevel {
+enum UsageLevel: Int, Comparable {
     case unknown, calm, near, over
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
 
     /// How far under its line a window turns amber, in percent.
     private static let nearing: Double = 15

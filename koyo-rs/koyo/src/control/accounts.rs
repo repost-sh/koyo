@@ -35,6 +35,7 @@ pub(super) fn pickable(cx: &App) -> PickableAccounts {
     PickableAccounts {
         accounts: of(AccountProvider::Claude)
             .chain(of(AccountProvider::Antigravity))
+            .chain(of(AccountProvider::Grok))
             .collect(),
     }
 }
@@ -44,6 +45,7 @@ fn shown(provider: AccountProvider) -> Provider {
     match provider {
         AccountProvider::Claude => Provider::Anthropic,
         AccountProvider::Antigravity => Provider::Google,
+        AccountProvider::Grok => Provider::Grok,
     }
 }
 

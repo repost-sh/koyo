@@ -5,9 +5,21 @@ extension Words {
     /// The `+`, which opens what's attached and what the chat is set to.
     static let panel = "Attachments and model"
     static let fast = "Fast"
+    static let contextWindow = "Context"
     static let permissions = "Permissions"
     /// What a chat's effort is while it's left to its agent.
     static let agentsChoice = "Default"
+
+    /// A context window size as a person reads it: "256K", "500K", "1M".
+    static func contextWindow(_ tokens: Int) -> String {
+        if tokens >= 1_000_000, tokens.isMultiple(of: 1_000_000) {
+            return "\(tokens / 1_000_000)M"
+        }
+        if tokens >= 1_000 {
+            return "\(tokens / 1_000)K"
+        }
+        return "\(tokens)"
+    }
 
     static let dictate = "Dictate"
     static let dictateHint = "Hold to record, or tap to record without holding"

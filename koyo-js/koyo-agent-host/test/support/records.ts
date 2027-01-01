@@ -24,6 +24,7 @@ export function thread(): Thread {
     fast: false,
     permission: null,
     plan: false,
+    contextWindow: null,
     sessionId: null,
     resumeAt: null,
     filesSettledAt: null,

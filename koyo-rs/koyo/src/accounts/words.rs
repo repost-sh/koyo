@@ -16,7 +16,7 @@ pub fn percent(bar: &Bar) -> String {
 pub fn status(row: &Row, now: f64) -> String {
     let Some(measured) = row.measured_at else {
         return match row.provider {
-            Provider::Anthropic => "Not read yet".to_owned(),
+            Provider::Anthropic | Provider::Grok => "Not read yet".to_owned(),
             Provider::Google if row.in_use => "Not read yet".to_owned(),
             Provider::Google => "Click to switch".to_owned(),
         };

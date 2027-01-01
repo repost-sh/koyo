@@ -41,6 +41,7 @@ fn model(id: &str, efforts: &[Effort], fast: bool, auto: bool) -> Model {
         efforts: efforts.to_vec(),
         fast,
         auto,
+        context_windows: Vec::new(),
     }
 }
 

@@ -68,6 +68,17 @@ pub fn effort_label(effort: Effort) -> &'static str {
     }
 }
 
+/// A context window size as a person reads it: "256K", "500K", "1M".
+pub fn context_window_label(tokens: u64) -> String {
+    if tokens >= 1_000_000 && tokens.is_multiple_of(1_000_000) {
+        format!("{}M", tokens / 1_000_000)
+    } else if tokens >= 1_000 {
+        format!("{}K", tokens / 1_000)
+    } else {
+        tokens.to_string()
+    }
+}
+
 fn parsed(time: &Time) -> Option<chrono::DateTime<chrono::FixedOffset>> {
     chrono::DateTime::parse_from_rfc3339(&time.0).ok()
 }

@@ -382,6 +382,61 @@ describe("AcpSession", () => {
       });
       await session.close();
     });
+
+  test("routes foreign-session session/update notifications to observer, not parent timeline",
+    async () => {
+      const forwarded: { readonly sessionId: string; readonly kind: string }[] = [];
+      const peer = agyPeer((packet, server) => {
+        if (packet.method === "session/prompt") {
+          server.send({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId: "child-session-1",
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Subagent secret text" },
+              },
+            },
+          });
+          server.send({
+            jsonrpc: "2.0",
+            method: "session/update",
+            params: {
+              sessionId: "s-1",
+              update: {
+                sessionUpdate: "agent_message_chunk",
+                content: { type: "text", text: "Parent reply." },
+              },
+            },
+          });
+          server.reply(packet.id, { stopReason: "end_turn" });
+        }
+      }, { opened: { sessionId: "s-1" } });
+
+      const sink = new Sink();
+      const session = agySession(peer, sink, {
+        deps: {
+          createObserver: () => ({
+            onSession: () => {},
+            onTool: () => false,
+            onChildUpdate: (sessionId, update) => {
+              forwarded.push({ sessionId, kind: update.sessionUpdate });
+            },
+            stopSubagent: () => {},
+            dispose: () => {},
+          }),
+        },
+      });
+
+      session.start(turnOf("Run review"));
+      await sink.finished;
+
+      const textEvents = sink.of("item.appended").map((event) => event.text);
+      expect(textEvents).toEqual(["Parent reply."]);
+      expect(forwarded).toEqual([{ sessionId: "child-session-1", kind: "agent_message_chunk" }]);
+      await session.close();
+    });
 });
 
 describe("AcpRpc over real stdio pipes", () => {

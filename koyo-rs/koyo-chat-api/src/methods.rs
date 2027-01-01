@@ -185,6 +185,7 @@ pub struct CatalogParams {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Model {
     pub id: String,
     /// What its row in a list says.
@@ -197,6 +198,8 @@ pub struct Model {
     pub efforts: Vec<Effort>,
     pub fast: bool,
     pub auto: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_windows: Vec<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -244,11 +247,10 @@ impl Catalog {
 /// that of what it runs with more context, as `claude-opus-5-5[1m]` is the CLI's word for one.
 pub fn listed<'a>(models: &'a [Model], id: &str) -> Option<&'a Model> {
     let goes_by = |id: &str| {
-        (models.iter().find(|model| model.id == id)).or_else(|| {
-            models
-                .iter()
-                .find(|model| model.runs.as_deref() == Some(id))
-        })
+        models
+            .iter()
+            .find(|m| m.id == id)
+            .or_else(|| models.iter().find(|m| m.runs.as_deref() == Some(id)))
     };
     goes_by(id).or_else(|| {
         let (shorter, _) = id.split_once('[')?;
@@ -264,6 +266,16 @@ impl Model {
         let below = efforts.clone().filter(|effort| *effort <= wanted).max();
         below.or_else(|| efforts.min())
     }
+
+    /// Context windows offered when this model supports choosing between multiple sizes.
+    pub fn selectable_context_windows(&self) -> &[u64] {
+        if self.context_windows.len() > 1 { &self.context_windows } else { &[] }
+    }
+
+    /// The default context window when this model advertises multiple sizes.
+    pub fn default_context_window(&self) -> Option<u64> {
+        self.selectable_context_windows().first().copied()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,6 +288,8 @@ pub struct CreateParams {
     pub fast: bool,
     pub permission: Option<Mode>,
     pub plan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     /// What the thread is for, which its agent is briefed on: none for a chat.
     pub brief: Option<Brief>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -358,36 +372,23 @@ pub struct HistoryParams {
 /// A change to a thread: a field left `None` stays as it is; `Some(None)` clears it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::option_option,
-    reason = "left out keeps a setting, null resets it to Koyo's, a value sets it"
-)]
+#[expect(clippy::option_option, reason = "absent keeps, null resets, value sets")]
 pub struct UpdateParams {
     pub thread_id: ThreadId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "given"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "given")]
     pub model: Option<Option<String>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "given"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "given")]
     pub effort: Option<Option<Effort>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fast: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "given"
-    )]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "given")]
     pub permission: Option<Option<Mode>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "given")]
+    pub context_window: Option<Option<u64>>,
 }
 
 impl UpdateParams {
@@ -401,6 +402,7 @@ impl UpdateParams {
             fast: None,
             permission: None,
             plan: None,
+            context_window: None,
         }
     }
 }

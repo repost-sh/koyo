@@ -9,14 +9,13 @@ use koyo_agent::limits::AccountLimits;
 use koyo_agent::methods::{AntigravityProfileConfig, ProviderState, ProviderStatus};
 use serde::Serialize;
 
-use super::google::{GoogleAccount, GooglePaths, GoogleQuotaWindow, GoogleStore, GoogleUsageCache};
-use super::google_cli::{
-    self, GOOGLE_REFRESH_TTL_S, GOOGLE_RETRY_BACKOFF_S,
-};
+use super::google::{GoogleAccount, GooglePaths, GoogleStore, GoogleUsageCache};
+use super::google_cli;
 use super::google_statusline::{
     is_statusline_current, is_statusline_enabled, set_statusline_enabled,
 };
 use super::model::Provider;
+use super::quota::{QuotaWindow, REFRESH_TTL_S};
 use super::{Accounts, AntigravityProfileChanged, now};
 use crate::blocking::{self, Blocking};
 use crate::kept_file;
@@ -101,7 +100,7 @@ impl Accounts {
                     }
                     cx.notify();
                 }
-                accounts.refresh_google_if_due(GOOGLE_REFRESH_TTL_S, cx);
+                accounts.refresh_google_if_due(REFRESH_TTL_S, cx);
             });
         })
         .detach();
@@ -113,7 +112,7 @@ impl Accounts {
             self.set_statusline_enabled(enabled, cx);
         }
         if enabled {
-            self.refresh_google_if_due(GOOGLE_REFRESH_TTL_S, cx);
+            self.refresh_google_if_due(REFRESH_TTL_S, cx);
         }
     }
 
@@ -225,7 +224,7 @@ impl Accounts {
 
     pub(super) fn record_google_cli_usage(
         &mut self,
-        windows: Vec<GoogleQuotaWindow>,
+        windows: Vec<QuotaWindow>,
         cx: &mut Context<Self>,
     ) {
         let prev_accounts = self.google.store.accounts.clone();
@@ -250,40 +249,22 @@ impl Accounts {
     /// Runs `agy --print /usage --output-format json` off-thread when quota tracking is on and
     /// the active Google account's reading is missing or older than `max_age_s`.
     pub(super) fn refresh_google_if_due(&mut self, max_age_s: f64, cx: &mut Context<Self>) {
-        if cfg!(test)
-            || cfg!(feature = "visual-check")
-            || !settings::get(cx).accounts.track_google_quota
-            || self.google.refreshing
-        {
+        if !settings::get(cx).accounts.track_google_quota {
             return;
         }
         let Some(executable) = self.google.executable.clone() else {
             return;
         };
-        let now_s = now();
-        let backoff = GOOGLE_RETRY_BACKOFF_S.min(max_age_s);
-        if self
-            .google
-            .last_attempt_at
-            .is_some_and(|at| now_s - at < backoff)
-        {
+        let measured_at = self.google.active_measured_at();
+        if self.google.gate.try_begin(measured_at, max_age_s).is_none() {
             return;
         }
-        if self
-            .google
-            .active_measured_at()
-            .is_some_and(|at| now_s - at < max_age_s)
-        {
-            return;
-        }
-        self.google.refreshing = true;
-        self.google.last_attempt_at = Some(now_s);
         let bg = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
             let windows = blocking::spawn(&bg, move |may| google_cli::fetch_usage(&executable, may))
                 .await;
             let _ = this.update(cx, |accounts, cx| {
-                accounts.google.refreshing = false;
+                accounts.google.gate.finish();
                 if let Some(windows) = windows {
                     accounts.record_google_cli_usage(windows, cx);
                 }
@@ -324,7 +305,7 @@ impl Accounts {
         if self.google.note_status(email, plan) {
             self.commit_google_store(prev.as_ref(), cx);
         }
-        self.refresh_google_if_due(GOOGLE_REFRESH_TTL_S, cx);
+        self.refresh_google_if_due(REFRESH_TTL_S, cx);
     }
 
     fn commit_google_store(

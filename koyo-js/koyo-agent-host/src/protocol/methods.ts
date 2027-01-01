@@ -120,6 +120,7 @@ export interface Model {
   readonly efforts: Effort[];
   readonly fast: boolean;
   readonly auto: boolean;
+  readonly contextWindows?: readonly number[];
 }
 
 export interface Command {
@@ -175,6 +176,7 @@ export interface CreateParams {
   readonly brief: Brief | null;
   readonly additionalDirectories?: readonly string[];
   readonly agent?: string | null;
+  readonly contextWindow?: number | null;
 }
 
 /** A change to a chat (`UpdateThread`): what's left out stays as it is; `null` clears it. */
@@ -185,4 +187,5 @@ export interface ThreadChange {
   readonly fast?: boolean | undefined;
   readonly permission?: Mode | null | undefined;
   readonly plan?: boolean | undefined;
+  readonly contextWindow?: number | null | undefined;
 }

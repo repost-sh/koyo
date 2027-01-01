@@ -39,6 +39,9 @@ pub struct Face {
     pub kind: PaneKind,
     pub icon: IconName,
     pub favicon: Option<Arc<Image>>,
+    /// The same icon for a light surface, as a chat's white badge in the sidebar is even on a
+    /// dark theme (`sidebar/badge.rs`).
+    pub light_favicon: Option<Arc<Image>>,
     pub title: SharedString,
     /// Whether it's a page that isn't open: closed, or not opened since the window came back.
     /// Its icon shows in grey.
@@ -52,7 +55,7 @@ pub struct Face {
 impl Face {
     /// `pane` as it shows in a tab, saying `link` after its title: how its worktree's host's
     /// link stands (`Hosts::on_row`), none for a page, which is no worktree's.
-    pub fn of(pane: &Pane, link: Option<&Line>) -> Self {
+    pub fn of(pane: &Pane, link: Option<&Line>, dark: bool) -> Self {
         Face {
             id: pane.id,
             kind: pane.kind(),
@@ -68,7 +71,8 @@ impl Face {
                 | Content::Device(_)
                 | Content::Launcher => pane.kind().icon(),
             },
-            favicon: pane.favicon(),
+            favicon: pane.favicon_on(dark),
+            light_favicon: pane.favicon(),
             title: pane.title.clone(),
             asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
             link: link.cloned(),
@@ -91,9 +95,9 @@ impl Face {
     }
 
     /// Each pane of `tab`, left to right, saying `link` (`of`).
-    pub fn all(tab: &Tab, link: Option<&Line>) -> Vec<Self> {
+    pub fn all(tab: &Tab, link: Option<&Line>, dark: bool) -> Vec<Self> {
         (tab.panes().into_iter())
-            .map(|pane| Face::of(pane, link))
+            .map(|pane| Face::of(pane, link, dark))
             .collect()
     }
 
@@ -109,7 +113,17 @@ impl Face {
     /// Its glyph down the sidebar, `size` points: the page's own icon when it has one, as `icon`
     /// shows it, or the Apple symbol of what it shows (`PaneKind::symbol`).
     pub fn glyph(&self, size: f32) -> AnyElement {
-        match &self.favicon {
+        self.glyph_from(self.favicon.as_ref(), size)
+    }
+
+    /// Its glyph on a light surface, `size` points: a chat's white badge down the sidebar, which
+    /// stays white even on a dark theme (`sidebar/badge.rs`).
+    pub fn light_glyph(&self, size: f32) -> AnyElement {
+        self.glyph_from(self.light_favicon.as_ref(), size)
+    }
+
+    fn glyph_from(&self, image: Option<&Arc<Image>>, size: f32) -> AnyElement {
+        match image {
             Some(image) => favicon(image.clone(), size, self.asleep).flex_shrink_0().into_any_element(),
             None => crate::symbol::symbol(self.kind.symbol(), size).into_any_element(),
         }
@@ -141,7 +155,7 @@ mod tests {
     /// whether the file is open yet or waits for the tab to be shown.
     #[test]
     fn a_tab_shows_the_icon_of_what_its_pane_shows() {
-        let icon = |pane: Pane| Face::of(&pane, None).icon;
+        let icon = |pane: Pane| Face::of(&pane, None, false).icon;
         let picture = Pane::of_unopened_viewer("/src/app/shot.png".into());
         assert_eq!(icon(picture), IconName::FileImage);
         let editor = Pane::of(Content::Editor(None));
@@ -159,5 +173,19 @@ mod tests {
             IconName::Plus,
         ];
         assert_eq!(kinds, icons, "chat, terminal, page, desktop, device, launcher");
+    }
+
+    /// A chat's sidebar badge stays white on a dark theme, so its face carries the light-surface
+    /// mark beside the theme's own.
+    #[test]
+    fn a_dark_chat_face_keeps_the_light_surface_mark_for_white_badges() {
+        let pane = Pane::of(Content::Chat(crate::model::ChatPane {
+            thread: None,
+            provider: crate::providers::GROK.to_owned(),
+        }));
+        let dark = Face::of(&pane, None, true);
+        let light = Face::of(&pane, None, false);
+        assert_eq!(dark.light_favicon, light.favicon);
+        assert_ne!(dark.favicon, dark.light_favicon);
     }
 }

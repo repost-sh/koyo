@@ -6,7 +6,7 @@ import { stampOf } from "./files";
 import { type AsHost, type Given, givenOver } from "./given";
 
 /** A harness Koyo's program finds, by the word it goes by there and here (`Harness::word`). */
-export type HarnessId = "claude" | "antigravity" | "gemini" | "opencode";
+export type HarnessId = "claude" | "antigravity" | "gemini" | "grok" | "opencode";
 
 /** A harness where Koyo's program found it, and its version, `null` when it printed none. */
 interface Found {

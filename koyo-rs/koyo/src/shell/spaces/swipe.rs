@@ -44,6 +44,11 @@ pub struct Swipe {
 }
 
 impl Swipe {
+    /// Whether a spring transition between spaces is currently in flight.
+    pub(in crate::shell) fn is_settling(&self) -> bool {
+        self.settling.is_some()
+    }
+
     /// How strongly the space shows, as far as it's pulled from where it rests out of `width`.
     fn opacity(&self, width: f32) -> f32 {
         1. - (self.glide.offset.abs() / (width / 2.)).min(1.) * FADE
@@ -104,7 +109,7 @@ impl Shell {
     /// from the space a switch is already on its way to, so pressed again it goes one further.
     /// Past the first or last space there's none, and as with a swipe the space gives a little
     /// and settles back; it doesn't wrap round.
-    pub(super) fn step_space(&mut self, step: isize, cx: &mut Context<Self>) {
+    pub(in crate::shell) fn step_space(&mut self, step: isize, cx: &mut Context<Self>) {
         let settings = settings::get(cx);
         let heading = self.heading(cx);
         let to = (heading.unwrap_or(settings.space).checked_add_signed(step))

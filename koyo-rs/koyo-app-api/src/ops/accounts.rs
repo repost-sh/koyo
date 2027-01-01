@@ -30,6 +30,8 @@ pub enum AccountProvider {
     Claude,
     /// Google Antigravity, which Gemini models run on.
     Antigravity,
+    /// Grok (`SpaceXSI`).
+    Grok,
 }
 
 /// One account Koyo shows.
@@ -72,7 +74,7 @@ impl Operation for AccountsList {
     const NAME: &'static str = "accounts_list";
     const TITLE: &'static str = "List accounts";
     const SCOPE: Scope = Scope::Read;
-    const DESCRIPTION: &'static str = "The Claude and Google Antigravity (Gemini) accounts Koyo runs chats as: which is in use, and how much of each one's usage windows is used, in percent, with when each resets. Switching accounts is the person's.";
+    const DESCRIPTION: &'static str = "The Claude, Google Antigravity (Gemini), and SpaceXSI (Grok) accounts Koyo runs chats as: which is in use, and how much of each one's usage windows is used, in percent, with when each resets. Switching accounts is the person's.";
     const HINTS: Hints = Hints::READ;
     type Input = NoInput;
     type Output = AccountsListOutput;

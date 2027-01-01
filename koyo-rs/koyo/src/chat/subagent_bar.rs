@@ -143,7 +143,7 @@ impl Render for SubagentBar {
             let item_status = run.map_or(ItemStatus::Running, how_it_is);
             let stoppable =
                 run.is_some_and(|run| run.status.is_live() && run.status != RunStatus::Stopping);
-            (avatar(provider, item_status, p), running, stoppable)
+            (avatar(provider, item_status, p, crate::providers::dark(cx)), running, stoppable)
         };
         self.ticking = tick_later(running, window, cx);
         let surface = div()

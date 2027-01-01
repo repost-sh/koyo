@@ -4,13 +4,15 @@
 
 use std::sync::{Arc, LazyLock};
 
-use gpui_kit::{Image, ImageFormat, Img, Styled as _, img, px};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::{App, Image, ImageFormat, Img, Styled as _, img, px};
 use koyo_agent::harness::Harness;
 use koyo_agent::methods::{ProviderState, ProviderStatus};
 
 pub const CLAUDE: &str = Harness::Claude.word();
 pub const ANTIGRAVITY: &str = Harness::Antigravity.word();
 pub const GEMINI: &str = Harness::Gemini.word();
+pub const GROK: &str = Harness::Grok.word();
 
 /// Corner radius for provider/page favicons across tabs, chips, and menus.
 pub const ICON_CORNERS: f32 = 2.;
@@ -18,7 +20,7 @@ pub const ICON_CORNERS: f32 = 2.;
 /// What the app shows of a harness, and how it runs its chats.
 pub trait Shown {
     /// Its brand icon.
-    fn favicon(self) -> Arc<Image>;
+    fn favicon(self, dark: bool) -> Arc<Image>;
 
     /// Whether its chats can run in Koyo's chat view; one that can't runs them in its own CLI
     /// only. What new chats go by before the host says (`ProviderStatus::chat_view`), as a
@@ -27,17 +29,19 @@ pub trait Shown {
 }
 
 impl Shown for Harness {
-    fn favicon(self) -> Arc<Image> {
+    fn favicon(self, dark: bool) -> Arc<Image> {
         match self {
             Harness::Claude => Arc::clone(&CLAUDE_ICON),
             Harness::Antigravity | Harness::Gemini => Arc::clone(&GEMINI_ICON),
+            Harness::Grok if dark => Arc::clone(&GROK_ICON_DARK),
+            Harness::Grok => Arc::clone(&GROK_ICON),
             Harness::Opencode => Arc::clone(&OPENCODE_ICON),
         }
     }
 
     fn has_chat_view(self) -> bool {
         match self {
-            Harness::Claude | Harness::Antigravity | Harness::Gemini => true,
+            Harness::Claude | Harness::Antigravity | Harness::Gemini | Harness::Grok => true,
             Harness::Opencode => false,
         }
     }
@@ -58,19 +62,39 @@ static OPENCODE_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
 });
 
+static GROK_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let svg = include_bytes!("chat/grok.svg").to_vec();
+    Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
+});
+
+static GROK_ICON_DARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let svg = include_bytes!("chat/grok-dark.svg").to_vec();
+    Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
+});
+
 /// The harness the host knows as `provider`, Claude for one that isn't Koyo's own, as a test's.
 fn shown(provider: &str) -> Harness {
     provider.parse().unwrap_or(Harness::Claude)
 }
 
+/// Whether the appearance on screen is dark, so a monochrome mark can switch fill.
+pub fn dark(cx: &App) -> bool {
+    cx.theme().mode.is_dark()
+}
+
 /// Brand SVG favicon for `provider`, falling back to Claude for unknown or test providers.
-pub fn favicon(provider: &str) -> Arc<Image> {
-    shown(provider).favicon()
+pub fn favicon(provider: &str, dark: bool) -> Arc<Image> {
+    shown(provider).favicon(dark)
 }
 
 /// Brand icon image sized to `size` px with standard favicon corner rounding.
-pub fn icon(provider: &str, size: f32) -> Img {
-    img(favicon(provider))
+pub fn icon(provider: &str, size: f32, cx: &App) -> Img {
+    icon_on(provider, size, dark(cx))
+}
+
+/// The same icon as [`icon`], in the fill `dark` asks for.
+pub fn icon_on(provider: &str, size: f32, dark: bool) -> Img {
+    img(favicon(provider, dark))
         .size(px(size))
         .rounded(px(ICON_CORNERS))
         .flex_shrink_0()

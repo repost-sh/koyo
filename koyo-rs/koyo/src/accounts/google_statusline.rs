@@ -9,15 +9,12 @@ use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use koyo_accounts::oauth::parse_reset_ts;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::google::{
-    GOOGLE_USAGE_FILE, GoogleQuotaWindow, GoogleUsageCache, GoogleUsageReading,
-    SAME_READING_FRESH_S, cache_key,
-};
+use super::google::{GOOGLE_USAGE_FILE, GoogleUsageCache, GoogleUsageReading, cache_key};
 use super::model::{FIVE_HOURS, FIVE_HOURS_S, WEEKLY, WEEKLY_PERIOD_S};
+use super::quota::{QuotaWindow, SAME_READING_FRESH_S, positive_reset_ts};
 use crate::blocking::Blocking;
 use crate::kept_file;
 use crate::settings;
@@ -103,7 +100,7 @@ pub fn parse_statusline_payload(raw: &[u8], now: f64) -> Option<(String, GoogleU
     ))
 }
 
-fn windows_from_quota(quota: &StatusLineQuota) -> Vec<GoogleQuotaWindow> {
+fn windows_from_quota(quota: &StatusLineQuota) -> Vec<QuotaWindow> {
     let entries = [
         (WEEKLY, WEEKLY_PERIOD_S, false, quota.gemini_weekly.as_ref()),
         (FIVE_HOURS, FIVE_HOURS_S, false, quota.gemini_5h.as_ref()),
@@ -135,21 +132,21 @@ fn windows_from_quota(quota: &StatusLineQuota) -> Vec<GoogleQuotaWindow> {
         .collect()
 }
 
-/// Converts a `remaining_fraction` + optional RFC 3339 `reset_time` into a [`GoogleQuotaWindow`],
+/// Converts a `remaining_fraction` + optional RFC 3339 `reset_time` into a [`QuotaWindow`],
 /// ignoring Go's zero epoch (`1970-01-01T00:00:00Z` / `<= 0`).
 pub(super) fn bucket_window(
     label: &str,
     period_s: f64,
     remaining_fraction: Option<f64>,
     reset_time: Option<&str>,
-) -> Option<GoogleQuotaWindow> {
+) -> Option<QuotaWindow> {
     let remaining = remaining_fraction?;
     if !remaining.is_finite() {
         return None;
     }
     let used_percent = (1.0 - remaining.clamp(0.0, 1.0)) * 100.0;
-    let resets_at = parse_reset_ts(reset_time).filter(|ts| *ts > 0.0);
-    Some(GoogleQuotaWindow {
+    let resets_at = positive_reset_ts(reset_time);
+    Some(QuotaWindow {
         label: label.to_owned(),
         used_percent,
         resets_at,
@@ -158,7 +155,7 @@ pub(super) fn bucket_window(
 }
 
 /// Whether a third-party bucket has recorded usage or an active reset window worth displaying.
-pub(super) fn is_active_third_party(window: &GoogleQuotaWindow) -> bool {
+pub(super) fn is_active_third_party(window: &QuotaWindow) -> bool {
     window.used_percent > 0.0 || window.resets_at.is_some_and(|ts| ts > 0.0)
 }
 

@@ -31,7 +31,7 @@ struct AccountsPanel: View {
         let accounts = phone.accounts[mac] ?? []
         return TimelineView(.everyMinute) { clock in
             VStack(alignment: .leading, spacing: 0) {
-                ForEach([Provider.claude, .antigravity], id: \.id) { provider in
+                ForEach([Provider.claude, .antigravity, .grok], id: \.id) { provider in
                     let theirs = accounts.filter { $0.provider == provider }
                     if !theirs.isEmpty {
                         ProviderMark(

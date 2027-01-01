@@ -118,7 +118,7 @@ impl Shell {
                 Card::Space(space.name.clone().into())
             }
             Hovered::Pin(key) => {
-                let Some(card) = self.shared.read(cx).page_card(key) else {
+                let Some(card) = self.shared.read(cx).page_card(key, crate::providers::dark(cx)) else {
                     return;
                 };
                 Card::Page(card)
@@ -130,13 +130,13 @@ impl Shell {
 
 impl Shared {
     /// What the card of the pinned page known by `key` says of it: its title and its host.
-    fn page_card(&self, key: u64) -> Option<PageCard> {
+    fn page_card(&self, key: u64, dark: bool) -> Option<PageCard> {
         let page = self.workspace.pinned_of(key)?.tab.first();
         let address = page.address().unwrap_or_default();
         Some(PageCard {
             title: page.title.clone(),
             host: super::address::host_of(address).into(),
-            icon: page.favicon(),
+            icon: page.favicon_on(dark),
         })
     }
 }

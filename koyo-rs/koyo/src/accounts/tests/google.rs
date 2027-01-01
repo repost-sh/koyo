@@ -211,8 +211,8 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
 fn google_models_use_gemini_icon_and_quota_tracking_defaults_on() {
     assert!(AccountSettings::default().track_google_quota);
     assert!(std::sync::Arc::ptr_eq(
-        &providers::favicon(providers::ANTIGRAVITY),
-        &providers::favicon(providers::GEMINI),
+        &providers::favicon(providers::ANTIGRAVITY, false),
+        &providers::favicon(providers::GEMINI, false),
     ));
 }
 
@@ -246,8 +246,10 @@ fn track_google_quota_auto_enables_statusline_and_multi_provider_button_shows_bo
     let window = cx.add_window(|_, _| AccountsButton::new(accounts.clone()));
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
-    assert!(visual.debug_bounds("accounts-gauge-Anthropic").is_some());
-    assert!(visual.debug_bounds("accounts-gauge-Google").is_some());
+    assert!(visual.debug_bounds("accounts-usage-button").is_some());
+    let tip = cx.read(crate::accounts::button_tip);
+    assert!(tip.contains("Claude"), "tooltip names Claude: {tip}");
+    assert!(tip.contains("Google"), "tooltip names Google: {tip}");
 
     visual.update(|_, cx| {
         settings::update(cx, |s| s.accounts.track_google_quota = false);

@@ -79,6 +79,7 @@ pub fn thread(title: &str, status: Status) -> ThreadSummary {
         fast: false,
         permission: None,
         plan: false,
+        context_window: None,
         brief: None,
         status,
         needs: None,

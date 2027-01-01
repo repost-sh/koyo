@@ -89,7 +89,7 @@ fn subagent(
     Line::new(line, WORDS)
 }
 
-/// The icon of `provider` on a white tile.
+/// The icon of `provider` on a white tile, in the fill it has on a light ground.
 fn tile(provider: &str) -> Div {
     div()
         .size(px(MARK))
@@ -98,5 +98,5 @@ fn tile(provider: &str) -> Div {
         .justify_center()
         .rounded(px(MARK * ROUND))
         .bg(white())
-        .child(providers::icon(provider, MARK * (1. - 2. * INSET)))
+        .child(providers::icon_on(provider, MARK * (1. - 2. * INSET), false))
 }

@@ -66,6 +66,7 @@ fn chat(status: Status, needs: Option<RequestKind>, tasks: u64) -> ThreadSummary
         fast: false,
         permission: None,
         plan: false,
+        context_window: None,
         brief: None,
         status,
         needs,

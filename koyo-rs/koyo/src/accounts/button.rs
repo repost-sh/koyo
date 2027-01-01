@@ -1,27 +1,20 @@
 //! What the accounts' button shows (`docs/claude-accounts.md` 6), the left half of the glass
 //! capsule at the right of the sidebar's foot, the + its right half (`shell/sidebar/foot.rs`):
-//! when one provider is active, a single usage ring; when several are (Claude and Google, say),
-//! one compact `[provider icon + ring]` gauge for each, side by side. The button is the foot's,
-//! on glass `AppKit` draws, which hears its press (`shell/glass.rs`): it opens the unified
-//! Accounts panel over it (`toggle_panel`), what's shown here measured for that.
+//! a single fixed-width usage gauge icon reflecting the highest utilization across all active
+//! providers, so adding providers never crowds the foot bar. Hovering lists every active provider
+//! and pressing opens the unified Accounts panel (`toggle_panel`).
 
-use super::model::{LINE, Provider, Row, View};
+use super::model::{Provider, Row, UsageLevel, View};
 use super::{Accounts, panel};
-use crate::providers;
-use crate::ring::ring;
-use crate::theme::{self, Palette};
+use crate::ring::usage_gauge;
+use crate::theme;
 use gpui_kit::{
-    AnyElement, App, Context, Div, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
+    AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Window, div, px,
 };
 
-/// The usage ring of one provider's account, and the room before and after the gauges of
-/// several.
-const RING: f32 = 17.;
-const GAUGES_SIDE: f32 = 12.;
-
-/// Usage above which a Google quota ring turns amber/red.
-const GOOGLE_LINE: f64 = 95.;
+/// The usage gauge icon's size inside the 32px half-capsule button.
+const GAUGE: f32 = 17.;
 
 pub struct AccountsButton {
     accounts: Entity<Accounts>,
@@ -33,41 +26,19 @@ impl AccountsButton {
     }
 }
 
-fn provider_icon_id(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Anthropic => providers::CLAUDE,
-        Provider::Google => providers::GEMINI,
+/// Picks the most urgent reading across active providers (highest severity, then highest percent).
+fn peak_reading(active: &[(Provider, &Row)], now: f64) -> (Provider, Option<f64>) {
+    let mut best = (Provider::Anthropic, None);
+    let mut best_rank = (UsageLevel::Unknown, -1.0_f64);
+    for &(provider, row) in active {
+        let used = row.primary_bar().and_then(|bar| bar.used(now));
+        let rank = (UsageLevel::of(used, provider.warning_line()), used.unwrap_or(-1.0));
+        if rank > best_rank {
+            best = (provider, used);
+            best_rank = rank;
+        }
     }
-}
-
-fn provider_label(provider: Provider) -> &'static str {
-    match provider {
-        Provider::Anthropic => "Claude",
-        Provider::Google => "Google",
-    }
-}
-
-fn provider_line(provider: Provider) -> f64 {
-    match provider {
-        Provider::Anthropic => LINE,
-        Provider::Google => GOOGLE_LINE,
-    }
-}
-
-fn provider_gauge(provider: Provider, row: &Row, now: f64, p: Palette) -> Div {
-    let used = row.primary_bar().and_then(|bar| bar.used(now));
-    let colour = panel::level(used, provider_line(provider), p.text, p);
-    div()
-        .debug_selector(move || format!("accounts-gauge-{provider:?}"))
-        .flex()
-        .items_center()
-        .gap(px(3.))
-        .child(providers::icon(provider_icon_id(provider), 11.))
-        .child(
-            ring(used.map_or(0, |used| used.round() as u8))
-                .size(px(13.))
-                .text_color(colour),
-        )
+    best
 }
 
 fn tooltip_text(active: &[(Provider, &Row)], now: f64) -> SharedString {
@@ -80,7 +51,7 @@ fn tooltip_text(active: &[(Provider, &Row)], now: f64) -> SharedString {
         many => many
             .iter()
             .map(|(provider, row)| {
-                let name = provider_label(*provider);
+                let name = provider.label();
                 match row.primary_bar().and_then(|bar| bar.used(now)) {
                     Some(used) => format!("{name} ({}): {used:.0}% used", row.email),
                     None => format!("{name} ({})", row.email),
@@ -95,7 +66,7 @@ fn tooltip_text(active: &[(Provider, &Row)], now: f64) -> SharedString {
 /// The account the button gauges for each provider that has one: the account in use, as the
 /// panel's dot marks it.
 pub(super) fn gauged(view: &View) -> Vec<(Provider, &Row)> {
-    [Provider::Anthropic, Provider::Google]
+    Provider::ALL
         .into_iter()
         .filter_map(|provider| view.in_use_for(provider).map(|row| (provider, row)))
         .collect()
@@ -106,29 +77,21 @@ pub(super) fn tip(view: &View) -> SharedString {
     tooltip_text(&gauged(view), super::now())
 }
 
-/// What the button shows of `view`: one provider's usage ring, or each provider's gauge side by
-/// side, the room of the capsule's end round them.
+/// What the button shows of `view`: one crisp usage gauge icon reflecting the peak usage across
+/// active providers.
 pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
     let p = theme::palette(cx);
     let now = super::now();
     let active = gauged(view);
-    if active.len() >= 2 {
-        return (div().flex().items_center().px(px(GAUGES_SIDE)).gap(px(6.)))
-            .children(
-                active
-                    .into_iter()
-                    .map(|(provider, row)| provider_gauge(provider, row, now, p)),
-            )
-            .into_any_element();
-    }
-    let (provider, used) = match active.first() {
-        Some((provider, row)) => (*provider, row.primary_bar().and_then(|bar| bar.used(now))),
-        None => (Provider::Anthropic, None),
-    };
-    let colour = panel::level(used, provider_line(provider), p.text, p);
-    ring(used.map_or(0, |used| used.round() as u8))
-        .size(px(RING))
-        .text_color(colour)
+    let (provider, used) = peak_reading(&active, now);
+    let colour = panel::level(used, provider.warning_line(), p.text, p);
+    let percent = used.map_or(0, |value| value.clamp(0., 100.).round() as u8);
+    div()
+        .debug_selector(|| "accounts-usage-button".to_owned())
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(usage_gauge(percent).size(px(GAUGE)).text_color(colour))
         .into_any_element()
 }
 

@@ -2,8 +2,9 @@ import KoyoWire
 import SwiftUI
 
 /// The brand icon of the agent a chat runs, matching the Mac composer's model chip and tabs
-/// (`providers.rs`, `chat/claude.svg`, `chat/gemini.svg`, `chat/opencode.svg`). Branded marks
-/// sit on a white background even in dark theme so every AI lab logo stays crisp and legible.
+/// (`providers.rs`, `chat/claude.svg`, `chat/gemini.svg`, `chat/grok.svg`, `chat/opencode.svg`).
+/// Branded marks sit on a white background even in dark theme so every AI lab logo stays crisp
+/// and legible.
 struct ProviderMark: View {
     let provider: Provider?
     var size: CGFloat = 13
@@ -59,6 +60,8 @@ struct ProviderMark: View {
             }
         case .opencode:
             OpencodeMark(monochrome: monochrome)
+        case .grok:
+            GrokBuildMark(monochrome: monochrome)
         case .claude, .other, nil:
             ClaudeMark()
                 .fill(
@@ -67,6 +70,96 @@ struct ProviderMark: View {
                         : AnyShapeStyle(Color(uiColor: UIColor(rgb: 0xD97757)))
                 )
         }
+    }
+}
+
+/// Grok Build's cube mark, traced from `koyo-rs/koyo/src/chat/grok.svg` (248 × 248).
+private struct GrokBuildMark: View {
+    let monochrome: Bool
+
+    var body: some View {
+        GrokBuildGlyph()
+            .fill(
+                monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.black),
+                style: FillStyle(eoFill: true)
+            )
+    }
+}
+
+/// Grok Build's hexagonal cube mark with its cursor cutout.
+private struct GrokBuildGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 248
+        let sy = rect.height / 248
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        path.move(to: pt(221.33, 63.14))
+        path.addLine(to: pt(128.8, 9.72))
+        path.addCurve(
+            to: pt(119.19, 9.72),
+            control1: pt(125.83, 8),
+            control2: pt(122.16, 8)
+        )
+        path.addLine(to: pt(26.66, 63.14))
+        path.addCurve(
+            to: pt(22.62, 70.14),
+            control1: pt(24.17, 64.58),
+            control2: pt(22.62, 67.25)
+        )
+        path.addLine(to: pt(22.62, 177.86))
+        path.addCurve(
+            to: pt(26.66, 184.86),
+            control1: pt(22.62, 180.75),
+            control2: pt(24.17, 183.42)
+        )
+        path.addLine(to: pt(119.2, 238.28))
+        path.addCurve(
+            to: pt(128.8, 238.28),
+            control1: pt(122.17, 240),
+            control2: pt(125.83, 240)
+        )
+        path.addLine(to: pt(221.34, 184.86))
+        path.addCurve(
+            to: pt(225.38, 177.86),
+            control1: pt(223.83, 183.42),
+            control2: pt(225.38, 180.75)
+        )
+        path.addLine(to: pt(225.38, 70.14))
+        path.addCurve(
+            to: pt(221.34, 63.14),
+            control1: pt(225.38, 67.25),
+            control2: pt(223.83, 64.58)
+        )
+        path.closeSubpath()
+        path.move(to: pt(215.52, 74.45))
+        path.addLine(to: pt(126.19, 229.17))
+        path.addCurve(
+            to: pt(124, 228.58),
+            control1: pt(125.59, 230.21),
+            control2: pt(124, 229.79)
+        )
+        path.addLine(to: pt(124, 127.27))
+        path.addCurve(
+            to: pt(121.16, 122.36),
+            control1: pt(124, 125.25),
+            control2: pt(122.91, 123.38)
+        )
+        path.addLine(to: pt(33.43, 71.71))
+        path.addCurve(
+            to: pt(34.02, 69.51),
+            control1: pt(32.39, 71.11),
+            control2: pt(32.81, 69.51)
+        )
+        path.addLine(to: pt(212.67, 69.51))
+        path.addCurve(
+            to: pt(215.52, 74.46),
+            control1: pt(215.21, 69.51),
+            control2: pt(216.79, 72.26)
+        )
+        path.closeSubpath()
+        return path
     }
 }
 

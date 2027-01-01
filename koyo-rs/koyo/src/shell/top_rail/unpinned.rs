@@ -99,7 +99,7 @@ fn away(
         this.restore_loose(key, window, cx);
     };
     let restore = restores.then_some((("rail-unpinned-restore", key), back));
-    let faces = [Face::of(page.tab.first(), None)];
+    let faces = [Face::of(page.tab.first(), None, crate::providers::dark(cx))];
     (key, away_tab(tab, &faces, restore, cx).into_any_element())
 }
 

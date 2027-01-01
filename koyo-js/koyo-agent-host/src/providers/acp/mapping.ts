@@ -41,17 +41,18 @@ export function findModelOption(options: readonly ConfigOption[]): ConfigOption 
 
 /** Finds the ACP `configOption` controlling thinking/reasoning level, if advertised. */
 export function findEffortOption(options: readonly ConfigOption[]): ConfigOption | undefined {
-  return options.find((opt) =>
-    opt.category === "thought_level"
-    || opt.id === "thought_level"
+  return options.find((opt) => opt.category === "thought_level" || opt.id === "thought_level"
     || opt.id === "reasoning_effort");
+}
+
+/** Finds the ACP `configOption` toggling fast mode, if advertised. */
+export function findFastOption(options: readonly ConfigOption[]): ConfigOption | undefined {
+  return options.find((opt) => opt.id === "fast");
 }
 
 /** Returns a copy of `options` with `configId`'s `currentValue` updated to `value`. */
 export function withOptionValue(
-  options: readonly ConfigOption[],
-  configId: string,
-  value: string,
+  options: readonly ConfigOption[], configId: string, value: string,
 ): ConfigOption[] {
   return options.map((opt) => (opt.id === configId ? { ...opt, currentValue: value } : opt));
 }
@@ -159,16 +160,11 @@ function todoStatus(status: string): Todo["status"] {
 /** Formats a `PreparedPrompt` into ACP `session/prompt` content blocks. */
 export function promptBlocks(prepared: PreparedPrompt): ContentBlock[] {
   const images: ContentBlock[] = prepared.images.map(({ mime, data }) => (
-    { type: "image", mimeType: mime, data }
-  ));
+    { type: "image", mimeType: mime, data }));
   const audio: ContentBlock[] = prepared.audio.map(({ mime, data }) => (
-    { type: "audio", mimeType: mime, data }
-  ));
+    { type: "audio", mimeType: mime, data }));
   const resources: ContentBlock[] = prepared.resources.map(({ uri, mime, blob }) => (
-    { type: "resource", resource: { uri, mimeType: mime, blob } }
-  ));
-  const words: ContentBlock[] = prepared.text === ""
-    ? []
-    : [{ type: "text", text: prepared.text }];
+    { type: "resource", resource: { uri, mimeType: mime, blob } }));
+  const words: ContentBlock[] = prepared.text === "" ? [] : [{ type: "text", text: prepared.text }];
   return [...images, ...audio, ...resources, ...words];
 }

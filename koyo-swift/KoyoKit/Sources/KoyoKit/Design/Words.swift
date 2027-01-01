@@ -197,6 +197,7 @@ enum Words {
         switch provider {
         case .antigravity: "Ask Antigravity"
         case .gemini: "Ask Gemini"
+        case .grok: "Ask SpaceXSI"
         case .opencode: "Ask OpenCode"
         case .claude, .other, nil: "Ask Claude"
         }

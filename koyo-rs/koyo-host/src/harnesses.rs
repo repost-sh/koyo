@@ -65,7 +65,9 @@ fn found(asked: &Asked, _may: Blocking<'_>) -> Result<String, String> {
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
-    let usage = || format!("usage: koyo {HARNESSES} <claude | antigravity | gemini | opencode> --data <folder>");
+    let usage = || {
+        format!("usage: koyo {HARNESSES} <claude | antigravity | gemini | grok | opencode> --data <folder>")
+    };
     let harness = args.next().ok_or_else(usage)?;
     let harness: Harness = (harness.parse())
         .map_err(|unknown: String| format!("{}\n{unknown}", usage()))?;

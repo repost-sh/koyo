@@ -67,6 +67,7 @@ fn model(id: &str, name: &str, fast: bool) -> Model {
         efforts: vec![Effort::Low, Effort::Medium, Effort::High],
         fast,
         auto: false,
+        context_windows: Vec::new(),
     }
 }
 
@@ -124,7 +125,7 @@ fn save_grouped_menu(drawn: &mut Drawn) -> Result<Vec<PathBuf>> {
     ];
     let mut active = Settings::for_provider(CLAUDE);
     active.model = Some("claude-sonnet-4-6".into());
-    let (items, chosen) = grouped_rows(&groups, &active);
+    let (items, chosen) = grouped_rows(&groups, &active, false);
     let menu_window = drawn
         .cx
         .open_offscreen_window(size(px(320.), px(300.)), |window, cx| {

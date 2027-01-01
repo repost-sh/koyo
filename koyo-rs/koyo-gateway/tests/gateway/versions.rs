@@ -396,7 +396,7 @@ fn antigravity_and_gemini_get_no_host_record_and_a_lacking_program_is_needed_unl
     });
     assert_eq!(beta.had(&beta, "opencode").unwrap().installed, None);
     assert!(beta.has("claude", "2.1.0"), "its copy at its version needs curl");
-    for harness in ["antigravity", "gemini"] {
+    for harness in ["antigravity", "gemini", "grok"] {
         assert_eq!(beta.had(&beta, harness), None, "beta recorded {harness}");
     }
     assert!(beta.asked("bash").is_empty(), "beta ran an installer");

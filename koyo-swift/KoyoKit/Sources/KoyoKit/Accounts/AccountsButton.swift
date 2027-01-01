@@ -2,10 +2,10 @@ import KoyoPhone
 import KoyoWire
 import SwiftUI
 
-/// The accounts' button at the right of the home's bar, as at the foot of the Mac's sidebar
-/// (`accounts/button.rs`): on a round glass button a ring of how much of its week the account in
-/// use has used; with an account of both Claude's and Google's in use, on a glass capsule a ring
-/// of each beside its provider's mark. It opens the accounts over it (`AccountsPanel`).
+/// The accounts' button at the right of the home's bar, matching the Mac sidebar foot
+/// (`accounts/button.rs`): always a round glass button carrying a single usage gauge icon whose
+/// fill and needle reflect the highest utilization across all active providers. Tapping opens the
+/// unified Accounts panel (`AccountsPanel`).
 struct AccountsButton: View {
     @Environment(\.palette) private var palette
     @Environment(Phone.self) private var phone
@@ -13,43 +13,30 @@ struct AccountsButton: View {
     let mac: DeviceKey
     @State private var open = false
 
-    /// The accounts in use among `accounts`, one of each provider's that has one, which the
-    /// button shows.
+    /// The accounts in use among `accounts`, one of each provider's that has one.
     static func gauged(_ accounts: [Account]) -> [Account] {
         accounts.filter(\.inUse)
-    }
-
-    /// How wide the button stands for `accounts`.
-    static func width(of accounts: [Account]) -> CGFloat {
-        gauged(accounts).count > 1 ? Metrics.Home.barPill.width : Metrics.Home.barButton
     }
 
     var body: some View {
         let accounts = phone.accounts[mac] ?? []
         let gauged = Self.gauged(accounts)
         TimelineView(.everyMinute) { clock in
+            let peak = Self.peak(gauged, at: clock.date)
+            let level = Self.level(peak.used, of: peak.provider)
             Button {
                 open = true
             } label: {
-                HStack(spacing: Metrics.Accounts.gaugeGap) {
-                    if gauged.count > 1 {
-                        ForEach(gauged, id: \.pick) { account in
-                            HStack(spacing: Metrics.Accounts.markGap) {
-                                ProviderMark(
-                                    provider: account.provider,
-                                    size: Metrics.Accounts.gaugeMark,
-                                    framed: false
-                                )
-                                ring(account, at: clock.date, side: Metrics.Accounts.gauge)
-                            }
-                        }
-                    } else {
-                        ring(gauged.first, at: clock.date, side: Metrics.Accounts.ring)
-                    }
-                }
-                .frame(width: Self.width(of: accounts), height: Metrics.Home.barButton)
-                .contentShape(.capsule)
-                .glassCapsule(interactive: true)
+                UsageGauge(
+                    share: (peak.used ?? 0) / 100,
+                    color: level.color(in: palette, calm: palette.text),
+                    line: Metrics.Accounts.gaugeLine
+                )
+                .frame(width: Metrics.Accounts.ring, height: Metrics.Accounts.ring)
+                .animation(.snappy, value: peak.used)
+                .frame(width: Metrics.Home.barButton, height: Metrics.Home.barButton)
+                .contentShape(.circle)
+                .glassCircle(side: Metrics.Home.barButton)
             }
             .accessibilityLabel(Words.accounts)
             .accessibilityValue(Words.usage(gauged, at: clock.date))
@@ -61,26 +48,30 @@ struct AccountsButton: View {
         }
     }
 
-    /// The percent the ring of Google's usage is read against, as the Mac's is.
+    /// The percent the gauge of Google's usage is read against, as the Mac's is.
     private static let googleLine: Double = 95
 
-    /// How near its end the week an account of `provider` has used `used` percent of is, as its
-    /// ring says it.
+    /// How near its end the week an account of `provider` has used `used` percent of is.
     static func level(_ used: Double?, of provider: Provider?) -> UsageLevel {
         UsageLevel(used, of: provider == .antigravity ? googleLine : UsageLevel.line)
     }
 
-    /// How much of its week `account` has used at `now`, round a ring `side` across.
-    private func ring(_ account: Account?, at now: Date, side: CGFloat) -> some View {
-        let used = account?.windows.first?.used(at: now)
-        let level = Self.level(used, of: account?.provider)
-        return RingGauge(
-            share: (used ?? 0) / 100,
-            color: level.color(in: palette, calm: palette.text),
-            line: Metrics.Accounts.ringLine
-        )
-        .padding(Metrics.Accounts.ringLine / 2)
-        .frame(width: side, height: side)
-        .animation(.snappy, value: used)
+    /// Picks the most urgent reading across active providers (highest severity, then highest
+    /// percentage).
+    private static func peak(
+        _ accounts: [Account],
+        at now: Date
+    ) -> (provider: Provider?, used: Double?) {
+        var best: (provider: Provider?, used: Double?) = (nil, nil)
+        var bestRank: (UsageLevel, Double) = (.unknown, -1.0)
+        for account in accounts {
+            let used = account.windows.first?.used(at: now)
+            let rank = (level(used, of: account.provider), used ?? -1.0)
+            if rank > bestRank {
+                best = (account.provider, used)
+                bestRank = rank
+            }
+        }
+        return best
     }
 }

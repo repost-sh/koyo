@@ -24,6 +24,7 @@ impl From<ThreadSummary> for pb::ThreadSummary {
             fast: summary.fast,
             permission: number(summary.permission),
             plan: summary.plan,
+            context_window: summary.context_window,
             status: summary.status.number(),
             needs: number(summary.needs),
             beside: Some(summary.beside.into()),
@@ -51,6 +52,7 @@ impl TryFrom<pb::ThreadSummary> for ThreadSummary {
             fast: wire.fast,
             permission: Enum::of(wire.permission)?,
             plan: wire.plan,
+            context_window: wire.context_window,
             brief: Enum::of(wire.brief)?,
             status: said(wire.status, "status")?,
             needs: Enum::of(wire.needs)?,
@@ -255,6 +257,7 @@ impl From<Catalog> for pb::Catalog {
                     efforts: model.efforts.into_iter().map(Enum::number).collect(),
                     fast: model.fast,
                     auto: model.auto,
+                    context_windows: model.context_windows,
                 })
                 .collect(),
             commands: (catalog.commands.into_iter())
@@ -285,6 +288,7 @@ impl TryFrom<pb::Catalog> for Catalog {
                     .collect::<Result<_, _>>()?,
                 fast: model.fast,
                 auto: model.auto,
+                context_windows: model.context_windows,
             })
         };
         Ok(Catalog {

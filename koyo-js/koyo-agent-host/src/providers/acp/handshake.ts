@@ -6,15 +6,18 @@ import { HOST_VERSION } from "../../protocol/build";
 import type { Mode } from "../../protocol/model";
 import type { SessionChange } from "../provider";
 import type { Env } from "../shared/environment";
+import type { AcpSessionHooks } from "./hooks";
 import {
   acpValueForEffort,
   findEffortOption,
+  findFastOption,
   findModelOption,
   withOptionValue,
 } from "./mapping";
 import { AcpRpc, type AcpTransport, RpcError, spawnTransport } from "./rpc";
 import {
   type AcpMcpServer,
+  AuthenticateResult,
   type ConfigOption,
   InitializeResult,
   type Meta,
@@ -29,6 +32,8 @@ export interface AcpLaunch {
   readonly args: readonly string[];
   readonly env: Env;
   readonly authMethodId?: string | null | undefined;
+  readonly pickAuthMethod?: ((init: InitializeResult) => string | null) | undefined;
+  readonly authenticateMeta?: Meta | undefined;
   readonly mcpServers?: readonly AcpMcpServer[] | undefined;
   /** Optional custom transport factory used by unit tests. */
   readonly transport?: (() => AcpTransport) | undefined;
@@ -72,21 +77,26 @@ export async function initializeAcp(
   }, InitializeResult, timeoutMs);
 }
 
-/** Authenticates the ACP peer with `authMethodId` when requested and offered by `init`. */
+/** Authenticates the ACP peer using `launch`'s method and optional `_meta` when offered. */
 export async function authenticateAcp(
   rpc: AcpRpc,
-  authMethodId: string | null | undefined,
+  launch: AcpLaunch,
   init: InitializeResult,
   timeoutMs: number = HANDSHAKE_MS,
-): Promise<void> {
-  if (authMethodId === null || authMethodId === undefined) {
-    return;
+): Promise<Meta | undefined> {
+  const authMethodId = launch.pickAuthMethod?.(init) ?? launch.authMethodId ?? null;
+  if (authMethodId === null) {
+    return undefined;
   }
   const offered = init.authMethods ?? [];
   if (offered.length > 0 && !offered.some((method) => method.id === authMethodId)) {
-    return;
+    return undefined;
   }
-  await rpc.request("authenticate", { methodId: authMethodId }, EmptyResult, timeoutMs);
+  const result = await rpc.request("authenticate", {
+    methodId: authMethodId,
+    ...(launch.authenticateMeta === undefined ? {} : { _meta: launch.authenticateMeta }),
+  }, AuthenticateResult, timeoutMs);
+  return result?._meta;
 }
 
 /** Calls ACP `session/new` with optional `additionalDirectories` and vendor `_meta`. */
@@ -194,54 +204,86 @@ export async function applyAcpChange(
     readonly configOptions: readonly ConfigOption[];
     readonly availableModes: readonly string[];
     readonly currentModeId: string | null;
+    readonly nativeAuto: boolean;
+    readonly model: string | null;
+    readonly contextWindow: number | null;
     readonly permission: Mode | null;
     readonly plan: boolean;
+    readonly setModel?: AcpSessionHooks["setModel"];
+    readonly syncMode?: AcpSessionHooks["syncMode"];
   },
   change: SessionChange,
 ): Promise<{
   readonly configOptions: ConfigOption[];
   readonly optionsChanged: boolean;
   readonly currentModeId: string | null;
+  readonly nativeAuto: boolean;
 }> {
   let options = [...state.configOptions];
   let optionsChanged = false;
-  if (change.model !== undefined && change.model !== null) {
+  const applyOption = async (
+    option: ConfigOption | undefined,
+    value: string | undefined,
+  ): Promise<void> => {
+    if (option === undefined || value === undefined || option.currentValue === value) {
+      return;
+    }
+    options = await setAcpConfigOption(rpc, state.sessionId, options, { option, value });
+    optionsChanged = true;
+  };
+  const modelChanged = change.model !== undefined || change.contextWindow !== undefined;
+  if (modelChanged) {
     const modelOpt = findModelOption(options);
-    if (modelOpt !== undefined && modelOpt.currentValue !== change.model) {
-      options = await setAcpConfigOption(rpc, state.sessionId, options, {
-        option: modelOpt,
-        value: change.model,
-      });
-      optionsChanged = true;
+    const modelId = change.model ?? state.model ?? modelOpt?.currentValue ?? null;
+    const contextWindow = change.contextWindow === undefined
+      ? state.contextWindow
+      : change.contextWindow;
+    if (state.setModel !== undefined && modelId !== null) {
+      await state.setModel(rpc, state.sessionId, { modelId, contextWindow });
+      if (modelOpt !== undefined && modelOpt.currentValue !== modelId) {
+        options = withOptionValue(options, modelOpt.id, modelId);
+        optionsChanged = true;
+      }
+    } else if (change.model !== undefined && change.model !== null) {
+      await applyOption(modelOpt, change.model);
     }
   }
   if (change.effort !== undefined && change.effort !== null) {
     const effortOpt = findEffortOption(options);
-    const value = effortOpt === undefined ? undefined : acpValueForEffort(change.effort, effortOpt);
-    if (effortOpt !== undefined && value !== undefined && effortOpt.currentValue !== value) {
-      options = await setAcpConfigOption(rpc, state.sessionId, options, {
-        option: effortOpt,
-        value,
-      });
-      optionsChanged = true;
-    }
-  }
-  let currentModeId = state.currentModeId;
-  if (change.permission !== undefined || change.plan !== undefined) {
-    currentModeId = await syncNativeMode(
-      rpc,
-      state.sessionId,
-      { availableModes: state.availableModes, currentModeId },
-      { permission: change.permission ?? state.permission, plan: change.plan ?? state.plan },
+    await applyOption(
+      effortOpt,
+      effortOpt === undefined ? undefined : acpValueForEffort(change.effort, effortOpt),
     );
   }
-  return { configOptions: options, optionsChanged, currentModeId };
+  if (change.fast !== undefined) {
+    await applyOption(findFastOption(options), change.fast ? "true" : "false");
+  }
+  let currentModeId = state.currentModeId;
+  let nativeAuto = state.nativeAuto;
+  if (change.permission !== undefined || change.plan !== undefined) {
+    const desired = {
+      permission: change.permission ?? state.permission,
+      plan: change.plan ?? state.plan,
+    };
+    if (state.syncMode === undefined) {
+      currentModeId = await syncNativeMode(
+        rpc,
+        state.sessionId,
+        { availableModes: state.availableModes, currentModeId },
+        desired,
+      );
+      nativeAuto = currentModeId === "auto";
+    } else {
+      ({ currentModeId, nativeAuto } = await state.syncMode(rpc, state.sessionId, desired));
+    }
+  }
+  return { configOptions: options, optionsChanged, currentModeId, nativeAuto };
 }
 
 const NATIVE_MODES: Readonly<Record<Mode, readonly string[]>> = {
-  full_access: ["yolo"],
+  full_access: ["yolo", "bypassPermissions"],
   auto: ["auto"],
-  accept_edits: ["accept-edits", "auto_edit"],
+  accept_edits: ["accept-edits", "auto_edit", "acceptEdits"],
   ask: [],
 };
 
@@ -339,6 +381,10 @@ export async function runAcpFork(
     readonly cwd: string;
     readonly place: Place;
     readonly label: string;
+    readonly forkSession?: ((
+      rpc: AcpRpc,
+      target: { readonly sessionId: string; readonly cwd: string },
+    ) => Promise<string>) | undefined;
   },
 ): Promise<string> {
   const transport = openTransport(launch, options.place, options.cwd, options.label);
@@ -349,15 +395,21 @@ export async function runAcpFork(
   });
   try {
     const init = await initializeAcp(rpc);
-    await authenticateAcp(rpc, launch.authMethodId, init);
-    if (init.agentCapabilities?.sessionCapabilities?.fork === undefined) {
-      throw new Error(`${options.label} doesn't advertise session/fork.`);
+    await authenticateAcp(rpc, launch, init);
+    let forkedId: string;
+    if (options.forkSession === undefined) {
+      if (init.agentCapabilities?.sessionCapabilities?.fork === undefined) {
+        throw new Error(`${options.label} doesn't advertise session/fork.`);
+      }
+      const forked = await forkAcpSession(rpc, { sessionId: options.sessionId, cwd: options.cwd });
+      forkedId = forked.sessionId;
+    } else {
+      forkedId = await options.forkSession(rpc, { sessionId: options.sessionId, cwd: options.cwd });
     }
-    const forked = await forkAcpSession(rpc, { sessionId: options.sessionId, cwd: options.cwd });
-    if (init.agentCapabilities.sessionCapabilities.close !== undefined) {
-      await closeAcpSession(rpc, forked.sessionId, options.label);
+    if (init.agentCapabilities?.sessionCapabilities?.close !== undefined) {
+      await closeAcpSession(rpc, forkedId, options.label);
     }
-    return forked.sessionId;
+    return forkedId;
   } finally {
     await rpc.close();
   }

@@ -162,7 +162,7 @@ fn button(
         .when(shown, |button| button.bg(shades.lit))
         .when(!shown, |button| button.hover(|style| style.bg(shades.hover)))
         .when(lifted, |button| button.bg(shades.hover).shadow_sm())
-        .child(pinned_picture(page, PICTURE, shades.p))
+        .child(pinned_picture(page, PICTURE, shades.p, crate::providers::dark(cx)))
         .tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
         .on_click(cx.listener(move |this, _, _, cx| {
             this.show_tab_holding(key, cx);

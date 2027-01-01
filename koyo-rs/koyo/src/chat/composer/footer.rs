@@ -18,7 +18,7 @@ use gpui_kit::{
 use koyo_agent::client::ClientError;
 use koyo_agent::methods::{Catalog, ThreadParams, ThreadsUpdate, TurnsCompact, UpdateParams};
 use koyo_agent::model::Mode;
-use koyo_agent::words::{mode_label, model_name};
+use koyo_agent::words::{context_window_label, mode_label, model_name};
 
 use super::ChatComposer;
 use super::model_menu::OpenModelMenu;
@@ -158,7 +158,17 @@ impl ChatComposer {
     pub(super) fn model_label(&self, catalog: &Catalog) -> SharedString {
         let model = self.settings.model.as_deref();
         match (self.settings.model_in(catalog), catalog.model_id(model)) {
-            (Some(model), _) => model_name(model).to_owned().into(),
+            (Some(model), _) => {
+                let name = model_name(model);
+                let extra = self
+                    .settings
+                    .context_window_on(model)
+                    .filter(|window| Some(*window) != model.default_context_window());
+                match extra {
+                    Some(window) => format!("{name} · {}", context_window_label(window)).into(),
+                    None => name.to_owned().into(),
+                }
+            }
             (None, Some(id)) => id.to_owned().into(),
             (None, None) => "Model".into(),
         }
@@ -181,7 +191,7 @@ impl ChatComposer {
                     .flex()
                     .items_center()
                     .gap_1p5()
-                    .child(providers::icon(&self.settings.provider, 13.))
+                    .child(providers::icon(&self.settings.provider, 13., cx))
                     .when_some(label, gpui_kit::ParentElement::child),
             )
         }

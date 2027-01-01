@@ -121,17 +121,13 @@ impl TryFrom<pb::GetHostStatusResponse> for Answer<HostStatus> {
 
 impl From<Preferences> for pb::SetPreferencesRequest {
     fn from(preferences: Preferences) -> Self {
-        pb::SetPreferencesRequest {
-            preferences: Some(preferences.into()),
-        }
+        pb::SetPreferencesRequest { preferences: Some(preferences.into()) }
     }
 }
 
 impl From<StatusParams> for pb::ListProvidersRequest {
     fn from(params: StatusParams) -> Self {
-        pb::ListProvidersRequest {
-            refresh: params.refresh,
-        }
+        pb::ListProvidersRequest { refresh: params.refresh }
     }
 }
 
@@ -172,6 +168,7 @@ impl From<CreateParams> for pb::CreateThreadRequest {
             fast: params.fast,
             permission: number(params.permission),
             plan: params.plan,
+            context_window: params.context_window,
             brief: number(params.brief),
             additional_directories: params.additional_directories,
             agent: params.agent,
@@ -232,6 +229,9 @@ impl From<UpdateParams> for pb::UpdateThreadRequest {
                 .permission
                 .map(|mode| pb::ModeChoice { mode: number(mode) }),
             plan: params.plan,
+            context_window: params
+                .context_window
+                .map(|context_window| pb::ContextWindowChoice { context_window }),
         }
     }
 }

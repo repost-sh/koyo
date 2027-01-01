@@ -165,6 +165,7 @@ impl TryFrom<pb::CreateThreadRequest> for CreateParams {
             fast: wire.fast,
             permission: Enum::of(wire.permission)?,
             plan: wire.plan,
+            context_window: wire.context_window,
             brief: Enum::of(wire.brief)?,
             additional_directories: wire.additional_directories,
             agent: wire.agent,
@@ -235,6 +236,7 @@ impl TryFrom<pb::UpdateThreadRequest> for UpdateParams {
                 .map(|choice| Enum::of(choice.mode))
                 .transpose()?,
             plan: wire.plan,
+            context_window: wire.context_window.map(|choice| choice.context_window),
         })
     }
 }

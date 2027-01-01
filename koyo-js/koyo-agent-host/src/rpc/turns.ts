@@ -19,7 +19,7 @@ import {
   wirePrompt,
   wireThread,
 } from "./convert/thread";
-import { bytes, id, orNone, orNull } from "./convert/values";
+import { bytes, countOrNull, id, orNone, orNull } from "./convert/values";
 
 /** The calls of `ChatService` that change a chat, its turns and what it attaches. */
 type TurnCalls = Pick<
@@ -46,7 +46,7 @@ type TurnCalls = Pick<
 
 /** A change to a chat as `UpdateThread` asks it: what it leaves out stays as it is. */
 function change(request: pb.UpdateThreadRequest): ThreadChange {
-  const { model, effort, permission } = request;
+  const { model, effort, permission, contextWindow } = request;
   return {
     title: request.title,
     model: model === undefined ? undefined : orNull(model.model),
@@ -54,6 +54,9 @@ function change(request: pb.UpdateThreadRequest): ThreadChange {
     fast: request.fast,
     permission: permission === undefined ? undefined : MODE.readOrNone(permission.mode, "A mode"),
     plan: request.plan,
+    contextWindow: contextWindow === undefined
+      ? undefined
+      : countOrNull(contextWindow.contextWindow),
   };
 }
 

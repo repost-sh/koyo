@@ -171,12 +171,14 @@ enum Metrics {
     /// across and up.
     enum SpaceMark {
         static let dot: CGFloat = 9.3
+        static let peekDot: CGFloat = 6.2
         static let capsule: CGFloat = 26.7
         static let room: CGFloat = 29.3
         static let loose: CGFloat = room - dot
         static let tight: CGFloat = 5.3
         static let side: CGFloat = 6
         static let resting: Double = 0.4
+        static let peek: Double = 0.24
         static let stretch: TimeInterval = 0.3
         static let fade: TimeInterval = 0.22
         static let pill: CGFloat = 6.7
@@ -184,15 +186,11 @@ enum Metrics {
         static let signAt: CGFloat = 6.7
     }
 
-    /// The accounts' button on the home's bar, one ring or a gauge for each provider, and the panel
-    /// it opens, the Mac's (`accounts/panel.rs`).
+    /// The accounts' button on the home's bar, a single circular usage gauge, and the panel it
+    /// opens, the Mac's (`accounts/panel.rs`).
     enum Accounts {
         static let ring: CGFloat = 22
-        static let ringLine: CGFloat = 3
-        static let gauge: CGFloat = 17
-        static let gaugeMark: CGFloat = 14
-        static let markGap: CGFloat = 4
-        static let gaugeGap: CGFloat = 8
+        static let gaugeLine: CGFloat = 2.4
         static let width: CGFloat = 320
         static let inset: CGFloat = 14
         /// The room of the dot before the account in use, which everything under a name stands
@@ -282,10 +280,9 @@ enum Metrics {
         /// The worktree's `(+)` and chevron: their rooms, and from the chevron to the card's edge.
         static let worktreeButton: CGFloat = 30
         static let worktreeTrailing: CGFloat = 9
-        /// The bar at the bottom: its round buttons, the accounts' capsule while it shows two, its
-        /// margins. The filter's glyph, on the line of a space's name.
+        /// The bar at the bottom: its round buttons and margins. The filter's glyph, on the line
+        /// of a space's name.
         static let barButton: CGFloat = 49
-        static let barPill = CGSize(width: 97, height: 49)
         static let filter = Font.system(size: 19)
         static let barSide: CGFloat = 27.4
         static let barGap: CGFloat = 10.8

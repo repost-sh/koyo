@@ -135,6 +135,7 @@ fn times_and_tokens_are_said_as_a_person_would() {
         efforts: Vec::new(),
         fast: false,
         auto: false,
+        context_windows: Vec::new(),
     };
     let catalog = Catalog {
         models: vec![listed],
@@ -164,6 +165,7 @@ fn claude_rows() -> Vec<Model> {
         efforts: vec![Effort::High, Effort::Xhigh],
         fast: false,
         auto: true,
+        context_windows: Vec::new(),
     };
     vec![
         row("default", "claude-fable-5-1", "Fable 5.1"),
@@ -220,6 +222,7 @@ fn a_model_runs_at_the_effort_nearest_below_what_is_asked_for() {
         efforts: efforts.to_vec(),
         fast: false,
         auto: false,
+        context_windows: Vec::new(),
     };
     let some = model(&[Effort::Medium, Effort::High]);
     assert_eq!(

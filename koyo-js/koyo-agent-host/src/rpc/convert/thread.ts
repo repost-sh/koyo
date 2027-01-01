@@ -34,7 +34,7 @@ import {
   wireOrchestrator,
   wireSwarm,
 } from "./swarm";
-import { given, id, orNone, orNull } from "./values";
+import { countOrNone, countOrNull, given, id, orNone, orNull } from "./values";
 
 /** A chat as the wire has it. */
 export function wireThread(thread: Thread): pb.Thread {
@@ -64,6 +64,7 @@ export function wireThread(thread: Thread): pb.Thread {
     additionalDirectories: thread.additionalDirectories,
     agent: orNone(thread.agent),
     orchestrator: thread.orchestrator === null ? undefined : wireOrchestrator(thread.orchestrator),
+    contextWindow: countOrNone(thread.contextWindow),
     createdAt: thread.createdAt,
     updatedAt: thread.updatedAt,
     readAt: orNone(thread.readAt),
@@ -105,6 +106,7 @@ export function readThread(wire: pb.Thread): Thread {
     additionalDirectories: wire.additionalDirectories,
     agent: orNull(wire.agent),
     orchestrator: wire.orchestrator === undefined ? null : readOrchestrator(wire.orchestrator),
+    contextWindow: countOrNull(wire.contextWindow),
     createdAt: wire.createdAt,
     updatedAt: wire.updatedAt,
     readAt: orNull(wire.readAt),
@@ -260,17 +262,12 @@ export function wireRun(run: Run): pb.Run {
           cacheReadTokens: BigInt(usage.cacheReadTokens),
           cacheCreationTokens: BigInt(usage.cacheCreationTokens),
           costUsd: orNone(usage.costUsd),
-          contextTokens: usage.contextTokens === null ? undefined : BigInt(usage.contextTokens),
-          contextWindow: usage.contextWindow === null ? undefined : BigInt(usage.contextWindow),
+          contextTokens: countOrNone(usage.contextTokens),
+          contextWindow: countOrNone(usage.contextWindow),
         },
     files: run.files.map(wireFile),
     seq: BigInt(run.seq),
   });
-}
-
-/** A count the wire carries, as the host keeps it; none is `null`. */
-function countOrNull(count: bigint | undefined): number | null {
-  return count === undefined ? null : Number(count);
 }
 
 export function readRun(wire: pb.Run): Run {

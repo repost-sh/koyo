@@ -52,7 +52,7 @@ fn draw() -> Result<Vec<String>> {
         cx.notify();
     });
     let window = cx
-        .open_offscreen_window(size(px(380.), px(860.)), |window, cx| {
+        .open_offscreen_window(size(px(380.), px(960.)), |window, cx| {
             let over = window.window_handle();
             let stage = cx.new(|cx| Stage::new(&accounts, view, over, cx));
             cx.new(|cx| Root::new(stage, window, cx))
@@ -226,7 +226,20 @@ fn shown(now: f64) -> View {
         expires_at: None,
         ..account("dev@gmail.com", profile, 120., now)
     };
+    let grok = Row {
+        number: "default".to_owned(),
+        provider: Provider::Grok,
+        plan: Some("SuperGrok Heavy".into()),
+        in_use: true,
+        expires_at: None,
+        ..account(
+            "dev@example.com",
+            vec![window(WEEKLY, 9., 4. * DAY + 13. * 3600., now)],
+            45.,
+            now,
+        )
+    };
     View {
-        rows: vec![in_use, at_line, reset_since, week_alone, google],
+        rows: vec![in_use, at_line, reset_since, week_alone, google, grok],
     }
 }

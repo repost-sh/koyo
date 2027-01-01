@@ -208,7 +208,7 @@ fn away(
     cx: &Context<Shell>,
 ) -> (u64, AnyElement) {
     let key = page.key();
-    let face = Face::of(page.tab.first(), None);
+    let face = Face::of(page.tab.first(), None, crate::providers::dark(cx));
     let row = sidebar_row(("sidebar-unpinned-row", key))
         .debug_selector(move || format!("sidebar-unpinned-away-{at}"));
     let row = noted(look.lit(row, active), move || {
