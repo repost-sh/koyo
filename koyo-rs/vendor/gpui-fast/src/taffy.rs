@@ -23,8 +23,27 @@ pub(crate) type StackSafe<T> = stacksafe::StackSafe<T>;
 pub(crate) type StackSafe<T> = T;
 
 pub(crate) type MeasureFn =
-    dyn FnMut(Size<Option<Pixels>>, Size<AvailableSpace>, &mut Window, &mut App) -> Size<Pixels>;
+    dyn FnMut(Size<Option<Pixels>>, Size<AvailableSpace>, &mut Window, &mut App) -> Measured;
 type NodeMeasureFn = StackSafe<Box<MeasureFn>>;
+
+/// Koyo: what a node measures itself at: its size, and how far down it its first line of text
+/// stands, which what's aligned by baselines goes by. Upstream takes the size alone, and Taffy
+/// then aligns text by its box's bottom.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Measured {
+    pub(crate) size: Size<Pixels>,
+    /// `None` for what holds no text.
+    pub(crate) first_baseline: Option<Pixels>,
+}
+
+impl From<Size<Pixels>> for Measured {
+    fn from(size: Size<Pixels>) -> Self {
+        Measured {
+            size,
+            first_baseline: None,
+        }
+    }
+}
 
 pub(crate) struct NodeContext {
     pub(crate) measure: NodeMeasureFn,
@@ -222,7 +241,8 @@ impl TaffyLayoutEngine {
                 id.into(),
                 available_space.into(),
                 |input, _id, node_context, style| {
-                    taffy::compute_leaf_layout(
+                    let mut first_baseline = None;
+                    let mut output = taffy::compute_leaf_layout(
                         input,
                         style,
                         |_, _| 0.0,
@@ -250,7 +270,7 @@ impl TaffyLayoutEngine {
                                 untransform(available_space.height),
                             );
 
-                            let measured_size: Size<Pixels> = (node_context.measure)(
+                            let measured: Measured = (node_context.measure)(
                                 known_dimensions,
                                 available_space,
                                 window,
@@ -263,9 +283,16 @@ impl TaffyLayoutEngine {
                                 known_dimensions,
                                 available_space,
                             );
-                            snap_measured_size_to_device_pixels(measured_size, scale_factor).into()
+                            first_baseline = measured.first_baseline;
+                            snap_measured_size_to_device_pixels(measured.size, scale_factor).into()
                         },
-                    )
+                    );
+                    // Koyo: only text has a baseline, whose node has neither padding nor a
+                    // border to stand it lower (`fast::text::layout_text`).
+                    output.baselines = taffy::tree::Baselines::from_first(
+                        first_baseline.map(|baseline| baseline.0 * scale_factor),
+                    );
+                    output
                 },
             )
             .expect(EXPECT_MESSAGE);

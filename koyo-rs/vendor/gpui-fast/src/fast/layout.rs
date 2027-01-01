@@ -5,7 +5,7 @@ use crate::{
     AbsoluteLength, App, AvailableSpace, DefiniteLength, Edges, GridTemplate, LayoutId, Length,
     Pixels, Size, Style, Window,
     fast::stats::LayoutStats,
-    taffy::{MeasureFn, NodeContext, TaffyLayoutEngine, ToTaffy as _},
+    taffy::{MeasureFn, Measured, NodeContext, TaffyLayoutEngine, ToTaffy as _},
     util::round_to_device_pixel,
 };
 use collections::{FxHashMap, FxHashSet, FxHasher};
@@ -200,7 +200,7 @@ pub(crate) fn settle_measured_leaves(
 /// still attached to, on the way out.
 fn remove_node(taffy: &mut TaffyTree<NodeContext>, id: LayoutId) {
     if let Some(context) = taffy.get_node_context_mut(id.into()) {
-        let released: Box<MeasureFn> = Box::new(|_, _, _, _| Size::default());
+        let released: Box<MeasureFn> = Box::new(|_, _, _, _| Measured::default());
         #[cfg(feature = "stacker")]
         let released = crate::taffy::StackSafe::new(released);
         context.measure = released;
@@ -264,8 +264,9 @@ pub(crate) struct MeasureLog {
 }
 
 /// One measurement in a [`MeasureLog`]: the known dimensions and available
-/// space it was taken under, and the size it gave.
-type MeasureLogEntry = (Size<Option<Pixels>>, Size<AvailableSpace>, Size<Pixels>);
+/// space it was taken under, and what it gave: its size and, for Koyo, its
+/// baseline, which Taffy's layouts above the node hold as they do its size.
+type MeasureLogEntry = (Size<Option<Pixels>>, Size<AvailableSpace>, Measured);
 
 /// How many measurements a [`MeasureLog`] keeps before giving up. Taffy
 /// caches ten results per node.
@@ -278,7 +279,7 @@ impl MeasureLog {
         &self,
         known: Size<Option<Pixels>>,
         available: Size<AvailableSpace>,
-        size: Size<Pixels>,
+        measured: Measured,
     ) {
         if self.overflowed.get() {
             return;
@@ -294,7 +295,7 @@ impl MeasureLog {
             entries.clear();
             return;
         }
-        entries.push((known, available, size));
+        entries.push((known, available, measured));
     }
 
     /// Whether `measure` gives every recorded size under the constraints it
@@ -308,7 +309,7 @@ impl MeasureLog {
             Size<AvailableSpace>,
             &mut Window,
             &mut App,
-        ) -> Size<Pixels>,
+        ) -> Measured,
         stats: &mut LayoutStats,
         window: &mut Window,
         cx: &mut App,
@@ -318,9 +319,9 @@ impl MeasureLog {
         }
         let entries = self.entries.borrow();
         !entries.is_empty()
-            && entries.iter().all(|(known, available, size)| {
+            && entries.iter().all(|(known, available, measured)| {
                 stats.measure_calls += 1;
-                measure(*known, *available, window, cx) == *size
+                measure(*known, *available, window, cx) == *measured
             })
     }
 
@@ -338,14 +339,14 @@ impl MeasureLog {
             Size<AvailableSpace>,
             &mut Window,
             &mut App,
-        ) -> Size<Pixels>
+        ) -> Measured
         + 'static,
     ) -> Box<MeasureFn> {
         let log = log.clone();
         Box::new(move |known, available, window: &mut Window, cx: &mut App| {
-            let size = measure(known, available, window, cx);
-            log.record(known, available, size);
-            size
+            let measured = measure(known, available, window, cx);
+            log.record(known, available, measured);
+            measured
         })
     }
 }
@@ -752,7 +753,7 @@ impl TaffyLayoutEngine {
             Size<AvailableSpace>,
             &mut Window,
             &mut App,
-        ) -> Size<Pixels>
+        ) -> Measured
         + 'static,
         window: &mut Window,
         cx: &mut App,
@@ -1073,7 +1074,7 @@ pub(crate) fn request_retained_measured_layout(
     style: &Style,
     rem_size: Pixels,
     scale_factor: f32,
-    measure: impl FnMut(
+    mut measure: impl FnMut(
         Size<Option<Pixels>>,
         Size<AvailableSpace>,
         &mut Window,
@@ -1081,6 +1082,9 @@ pub(crate) fn request_retained_measured_layout(
     ) -> Size<Pixels>
     + 'static,
 ) -> LayoutId {
+    let measure = move |known, available, window: &mut Window, cx: &mut App| {
+        Measured::from(measure(known, available, window, cx))
+    };
     request_measured_node(engine, key, style, rem_size, scale_factor, measure, true)
 }
 
@@ -1097,7 +1101,7 @@ fn request_measured_node(
         Size<AvailableSpace>,
         &mut Window,
         &mut App,
-    ) -> Size<Pixels>
+    ) -> Measured
     + 'static,
     replay: bool,
 ) -> LayoutId {
@@ -1202,9 +1206,9 @@ pub(crate) fn replay_pending_measures(
         let Some(context) = engine.taffy.get_node_context_mut((*id).into()) else {
             continue;
         };
-        let stands = entries.iter().all(|(known, available, size)| {
+        let stands = entries.iter().all(|(known, available, measured)| {
             engine.retention.stats.measure_calls += 1;
-            (context.measure)(*known, *available, window, cx) == *size
+            (context.measure)(*known, *available, window, cx) == *measured
         });
         if stands {
             engine.retention.stats.measurements_replayed += 1;

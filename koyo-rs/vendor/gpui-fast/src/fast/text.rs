@@ -4,6 +4,7 @@
 
 use crate::fast::layout::Adopted;
 use crate::fast::truncation::{self, Room};
+use crate::taffy::Measured;
 use crate::{
     App, AvailableSpace, Bounds, DecorationRun, FontRun, FrameCache, Hsla, LayoutId, LineLayout,
     LineLayoutCache, LineLayoutIndex, Pixels, PlatformTextSystem, SharedString, Size,
@@ -205,7 +206,7 @@ pub(crate) fn layout_text(
         inputs,
         adopt_measurement,
         forget_measurement,
-        measure_text,
+        measure_text_and_baseline,
         cx,
     )
 }
@@ -355,6 +356,29 @@ fn adopt_measurement(inputs: &TextMeasureInputs, previous: &dyn Any) -> Adopted 
 /// another text's constraints would answer for those.
 fn forget_measurement(inputs: &TextMeasureInputs) {
     inputs.layout.borrow().0.borrow_mut().take();
+}
+
+/// Koyo: [`measure_text`], and where the first line of what it measured stands: as far down as
+/// it's painted (`text_system::line::paint_line`), by the height of its own glyphs.
+fn measure_text_and_baseline(
+    inputs: &TextMeasureInputs,
+    known_dimensions: Size<Option<Pixels>>,
+    available_space: Size<AvailableSpace>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Measured {
+    let size = measure_text(inputs, known_dimensions, available_space, window, cx);
+    let layout = inputs.layout.borrow();
+    let measured = layout.0.borrow();
+    let first_baseline = measured.as_ref().and_then(|measured| {
+        let line = measured.lines.first()?;
+        let (ascent, descent) = (line.ascent(), line.descent());
+        Some((measured.line_height - ascent - descent) / 2. + ascent)
+    });
+    Measured {
+        size,
+        first_baseline,
+    }
 }
 
 /// Measures text under the constraints Taffy offers, keeping the result in
@@ -645,7 +669,7 @@ impl Window {
             Size<AvailableSpace>,
             &mut Window,
             &mut App,
-        ) -> Size<Pixels>
+        ) -> Measured
         + 'static,
         cx: &mut App,
     ) -> LayoutId {
