@@ -99,6 +99,12 @@ pub(super) enum ComposerEvent {
     PictureClicked(String),
     /// The chat's provider changed before first send, or when opened from its thread.
     ProviderChanged(String),
+    /// A person asked to run the setup command in a terminal of the chat's checkout.
+    RunCommand {
+        name: String,
+        command: String,
+        folder: PathBuf,
+    },
 }
 
 pub(super) struct ChatComposer {

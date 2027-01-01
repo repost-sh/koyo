@@ -105,16 +105,21 @@ impl Shell {
         }
     }
 
-    /// Runs `script` through this machine's login shell in its checkout at `worktree`, in its
-    /// terminal group: it runs again each time a person asks.
+    /// Runs `script` through the login shell of the checkout's host, in its terminal group: it
+    /// runs again each time a person asks. The checkout is the window's selected one when that's
+    /// the folder named, so a chat on another host runs the command there.
     pub fn run_script(
         &mut self,
         worktree: impl AsRef<Path>,
         script: &ProjectScript,
         cx: &mut Context<Self>,
     ) {
+        let path = worktree.as_ref();
+        let seat = (self.shared.read(cx).workspace.branch(self.win))
+            .filter(|unit| unit.worktree.path.as_path() == path)
+            .map_or_else(|| Seat::here(path), BranchUnit::seat);
         let program = Program::Line(script.command.clone());
-        self.open_terminal(&Seat::here(worktree.as_ref()), program, Goes::ToGroup, cx);
+        self.open_terminal(&seat, program, Goes::ToGroup, cx);
     }
 
     /// Opens a terminal in the checkout at `seat`, by its host's daemon, running `program`, closed
