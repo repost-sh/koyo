@@ -2,8 +2,9 @@ import KoyoWire
 import SwiftUI
 
 /// The brand icon of the agent a chat runs, matching the Mac composer's model chip and tabs
-/// (`providers.rs`, `chat/claude.svg`, `chat/gemini.svg`, `chat/opencode.svg`). Branded marks
-/// sit on a white background even in dark theme so every AI lab logo stays crisp and legible.
+/// (`providers.rs`, `chat/claude.svg`, `chat/gemini.svg`, `chat/grok.svg`, `chat/opencode.svg`).
+/// Branded marks sit on a white background even in dark theme so every AI lab logo stays crisp
+/// and legible.
 struct ProviderMark: View {
     let provider: Provider?
     var size: CGFloat = 13
@@ -72,16 +73,70 @@ struct ProviderMark: View {
     }
 }
 
-/// A letter monogram for SpaceXSI until an official mark is supplied.
+/// SpaceXSI's official X, traced from `koyo-rs/koyo/src/chat/grok.svg` (248 × 248).
 private struct SpaceXSIMark: View {
     let monochrome: Bool
 
     var body: some View {
-        Text("S")
-            .font(.system(size: 9, weight: .bold, design: .rounded))
-            .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
+        SpaceXSIGlyph()
+            .fill(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(monochrome ? Color.clear : Color(white: 0.07))
+            .background(monochrome ? Color.clear : Color.black)
+    }
+}
+
+/// SpaceXSI's official X from the symbol pack at spacexsi.com/brand.
+private struct SpaceXSIGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 248
+        let sy = rect.height / 248
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        path.move(to: pt(226.000, 85.125))
+        path.addLine(to: pt(226.000, 85.197))
+        path.addCurve(
+            to: pt(45.806, 162.883),
+            control1: pt(202.461, 87.112),
+            control2: pt(109.958, 98.556)
+        )
+        path.addLine(to: pt(22.000, 162.883))
+        path.addLine(to: pt(24.661, 160.239))
+        path.addCurve(
+            to: pt(225.991, 85.116),
+            control1: pt(38.087, 147.301),
+            control2: pt(97.473, 92.463)
+        )
+        path.addLine(to: pt(226.000, 85.125))
+        path.closeSubpath()
+        path.move(to: pt(113.650, 162.875))
+        path.addLine(to: pt(90.080, 162.875))
+        path.addLine(to: pt(69.145, 147.655))
+        path.addLine(to: pt(69.153, 147.655))
+        path.addCurve(
+            to: pt(81.051, 138.918),
+            control1: pt(73.010, 144.645),
+            control2: pt(77.098, 141.625)
+        )
+        path.addLine(to: pt(113.650, 162.875))
+        path.closeSubpath()
+        path.move(to: pt(64.047, 125.760))
+        path.addCurve(
+            to: pt(51.169, 133.834),
+            control1: pt(59.793, 128.270),
+            control2: pt(55.157, 131.164)
+        )
+        path.addLine(to: pt(23.533, 113.656))
+        path.addLine(to: pt(47.072, 113.656))
+        path.addLine(to: pt(64.047, 125.760))
+        path.closeSubpath()
+        path.move(to: pt(64.060, 125.769))
+        path.addLine(to: pt(64.047, 125.760))
+        path.addLine(to: pt(64.060, 125.756))
+        path.addLine(to: pt(64.060, 125.769))
+        path.closeSubpath()
+        return path
     }
 }
 
