@@ -4,6 +4,8 @@
 //! Koyo couldn't put its copy of a harness on a host, the host's record of bringing it there
 //! (`docs/hosts.md` 5.2).
 
+use std::path::PathBuf;
+
 use gpui_kit::component::Sizable as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -25,6 +27,9 @@ pub(super) struct SetupNote {
     heading: SharedString,
     detail: Option<SharedString>,
     command: Option<SharedString>,
+    /// What the button that runs `command` in a terminal of the app says: "Sign in", or
+    /// "Install" while the provider isn't there. Copy stays beside it.
+    run: Option<SharedString>,
     /// Where the command runs: "Run this in a terminal on {host}" (`docs/remote.md` 7.7).
     host: SharedString,
 }
@@ -54,17 +59,19 @@ impl SetupNote {
             )),
             Some(Bringing::Installing { .. }) | None => None,
         };
-        let (heading, command) = match status.state {
+        let (heading, command, run) = match status.state {
             ProviderState::Ready => return None,
             ProviderState::Missing => (
                 format!("{name} isn't installed"),
                 status.install_command.clone(),
+                status.install_command.as_ref().map(|_| "Install"),
             ),
             ProviderState::SignedOut => (
                 format!("Sign in to {name}"),
                 status.sign_in_command.clone(),
+                status.sign_in_command.as_ref().map(|_| "Sign in"),
             ),
-            ProviderState::Error => (format!("{name} isn't ready"), None),
+            ProviderState::Error => (format!("{name} isn't ready"), None, None),
         };
         let said = (status.message.as_deref()).filter(|message| !message.is_empty());
         let detail = match (status.state, stopped) {
@@ -75,6 +82,7 @@ impl SetupNote {
             heading: heading.into(),
             detail,
             command: command.map(SharedString::from),
+            run: run.map(SharedString::from),
             host: format!("Run this in a terminal on {host}:").into(),
         })
     }
@@ -94,14 +102,36 @@ impl SetupNote {
     }
 }
 
-fn command_box(command: &SharedString, p: Palette, cx: &Context<ChatComposer>) -> Div {
+fn command_box(
+    command: &SharedString,
+    run: Option<&SharedString>,
+    name: SharedString,
+    folder: PathBuf,
+    p: Palette,
+    cx: &Context<ChatComposer>,
+) -> Div {
     let copied = command.to_string();
     let copy = glass("chat-provider-command-copy", p.text, cx)
         .small()
         .label("Copy")
+        .debug_selector(|| "chat-provider-command-copy".to_owned())
         .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
         }));
+    let run = run.map(|label| {
+        let command = command.to_string();
+        glass("chat-provider-command-run", p.text, cx)
+            .small()
+            .label(label.clone())
+            .debug_selector(|| "chat-provider-command-run".to_owned())
+            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                cx.emit(super::ComposerEvent::RunCommand {
+                    name: name.to_string(),
+                    command: command.clone(),
+                    folder: folder.clone(),
+                });
+            }))
+    });
     div()
         .flex()
         .items_center()
@@ -119,6 +149,7 @@ fn command_box(command: &SharedString, p: Palette, cx: &Context<ChatComposer>) -
                 .font_family(p.mono)
                 .child(command.clone()),
         )
+        .children(run)
         .child(copy)
 }
 
@@ -154,7 +185,14 @@ impl ChatComposer {
                 })
                 .when_some(note.command.as_ref(), |col, command| {
                     (col.child(div().text_xs().text_color(p.muted).child(note.host.clone())))
-                        .child(command_box(command, p, cx))
+                        .child(command_box(
+                            command,
+                            note.run.as_ref(),
+                            note.heading.clone(),
+                            self.cwd.clone(),
+                            p,
+                            cx,
+                        ))
                 }),
         )
     }
@@ -237,6 +275,21 @@ mod tests {
         assert_eq!(command(&missing).as_deref(), Some("brew install claude"));
         let signed_out = status(ProviderState::SignedOut, None, Some("claude /login"));
         assert_eq!(command(&signed_out).as_deref(), Some("claude /login"));
+    }
+
+    #[test]
+    fn a_setup_command_can_be_run_in_the_app_and_copied() {
+        let missing = status(ProviderState::Missing, Some("curl install grok"), None);
+        let note = SetupNote::of("grok", Some(&missing), "This Mac", None).unwrap();
+        assert_eq!(note.command.as_deref(), Some("curl install grok"));
+        assert_eq!(note.run.as_deref(), Some("Install"));
+        let signed_out = status(ProviderState::SignedOut, None, Some("grok login"));
+        let note = SetupNote::of("grok", Some(&signed_out), "This Mac", None).unwrap();
+        assert_eq!(note.command.as_deref(), Some("grok login"));
+        assert_eq!(note.run.as_deref(), Some("Sign in"));
+        let none = status(ProviderState::SignedOut, None, None);
+        let note = SetupNote::of("grok", Some(&none), "This Mac", None).unwrap();
+        assert_eq!(note.run, None);
     }
 
     #[test]
