@@ -260,7 +260,7 @@ impl Pane {
         self.favicon_on(false)
     }
 
-    /// The same icon as [`Self::favicon`], with SpaceXSI's mark in the fill `dark` asks for.
+    /// The same icon as [`Self::favicon`], with `SpaceXSI`'s mark in the fill `dark` asks for.
     pub fn favicon_on(&self, dark: bool) -> Option<Arc<Image>> {
         match &self.content {
             Content::Browser(browser) => browser.favicon(),

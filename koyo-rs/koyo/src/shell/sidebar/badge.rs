@@ -104,7 +104,7 @@ enum Kind {
 pub(super) fn of(face: &Face, stacked: bool, look: Look) -> Div {
     match face.kind {
         PaneKind::Terminal | PaneKind::TerminalGroup => badge(Kind::Terminal, None, stacked, look),
-        PaneKind::Chat => badge(Kind::Chat, Some(face.glyph(HEIGHT * MARK)), stacked, look),
+        PaneKind::Chat => badge(Kind::Chat, Some(face.light_glyph(HEIGHT * MARK)), stacked, look),
         PaneKind::Browser
         | PaneKind::Editor
         | PaneKind::Viewer

@@ -31,7 +31,7 @@ import { runAcpFork } from "./handshake";
 import { catalogFromAcp } from "./mapping";
 import { koyoMcpServers } from "./mcp";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
-import type { AcpTransport } from "./rpc";
+import type { AcpRpc, AcpTransport } from "./rpc";
 import type { AcpMcpServer, InitializeResult, Meta } from "./schema";
 import { type AcpLaunch, AcpSession, type AcpSessionHooks } from "./session";
 
@@ -126,6 +126,10 @@ export interface AcpProviderSpec {
   readonly onMeta?: (meta: Meta) => void;
   readonly account?: () => ProviderStatus["account"];
   readonly readyMessage?: (version: string | null) => string | null;
+  readonly forkSession?: ((
+    rpc: AcpRpc,
+    target: { readonly sessionId: string; readonly cwd: string },
+  ) => Promise<string>) | undefined;
   readonly sessionHooks?: AcpSessionHooks;
   /** What Koyo adds to the instructions of a session; a provider it adds none to has none. */
   readonly instructions?: (config: Config) => string;
@@ -285,7 +289,13 @@ export class AcpProvider implements Provider, ChatView {
     }
     const place = this.#places.of(cwd);
     const launch = await this.#buildLaunch(found, { cwd, place }, []);
-    return await runAcpFork(launch, { sessionId, cwd, place, label: this.#spec.name });
+    return await runAcpFork(launch, {
+      sessionId,
+      cwd,
+      place,
+      label: this.#spec.name,
+      forkSession: this.#spec.forkSession,
+    });
   }
 
   async entryBefore(): Promise<string | null> {
@@ -400,7 +410,8 @@ export class AcpProvider implements Provider, ChatView {
         label: this.#spec.name,
         place,
         onMeta: this.#spec.onMeta,
-        ...(withCommands ? {} : { commandsGraceMs: 0 }),
+        fetchCommands: this.#spec.sessionHooks?.fetchCommands,
+        withCommands,
       });
       if (outcome.kind === "ready") {
         if (withCommands) {

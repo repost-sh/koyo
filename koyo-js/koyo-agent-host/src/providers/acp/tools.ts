@@ -101,21 +101,19 @@ export function toolFamily(
 
 function familyByName(name: string): ToolFamily {
   const lower = name.toLowerCase();
-  if (lower.includes("shell") || lower.includes("bash") || lower.includes("terminal")
-    || lower.includes("command")) {
+  if (/(?:^|[\s_:-])(?:shell|bash|terminal|command)(?:$|[\s_:-])/u.test(lower)) {
     return "command";
   }
-  if (lower.includes("edit") || lower.includes("write") || lower.includes("replace")) {
+  if (/(?:^|[\s_:-])(?:edit|write|replace)(?:$|[\s_:-])/u.test(lower)) {
     return "edit";
   }
-  if (lower.includes("read") || lower.includes("view")) {
+  if (/(?:^|[\s_:-])(?:read|view)(?:$|[\s_:-])/u.test(lower)) {
     return "read";
   }
-  if (lower.includes("search") || lower.includes("grep") || lower.includes("glob")
-    || lower.includes("find")) {
+  if (/(?:^|[\s_:-])(?:search|grep|glob|find)(?:$|[\s_:-])/u.test(lower)) {
     return "search";
   }
-  if (lower.includes("web") || lower.includes("fetch") || lower.includes("url")) {
+  if (/(?:^|[\s_:-])(?:web|fetch|url)(?:$|[\s_:-])/u.test(lower)) {
     return "web";
   }
   return "other";

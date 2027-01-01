@@ -1,8 +1,4 @@
 import { errorMessage, log } from "../../log";
-import type { Place } from "../../place/place";
-import type { AccountLimits } from "../../protocol/limits";
-import type { Catalog, Command } from "../../protocol/methods";
-import type { Item, ProviderId } from "../../protocol/model";
 import {
   processFailure,
   type ProviderSession,
@@ -11,27 +7,18 @@ import {
   type SessionSpec,
   type TurnInput,
 } from "../provider";
-import type { ToolBody } from "../shared/bounds";
-import type { Env } from "../shared/environment";
 import { carryAttachments, preparePrompt } from "../shared/prompts";
-import type { ElicitationParser } from "./elicitation";
 import {
   type AcpLaunch,
   applyAcpChange,
   authenticateAcp,
-  authMethodOf,
   closeAcpSession,
   initializeAcp,
   openOrResumeAcpSession,
   openTransport,
 } from "./handshake";
-import {
-  type AcpCatalogInput,
-  catalogFromAcp,
-  findModelOption,
-  type MappedTool,
-  promptBlocks,
-} from "./mapping";
+import type { AcpSessionDeps, AcpSessionObserver } from "./hooks";
+import { catalogFromAcp, findModelOption, promptBlocks } from "./mapping";
 import { handleAcpRequest } from "./permissions";
 import { usageFromAcp } from "./results";
 import { AcpRpc } from "./rpc";
@@ -40,62 +27,22 @@ import {
   type ContentBlock,
   type InitializeResult,
   isReplayTimelineUpdate,
-  type Meta,
-  type PermissionOption,
   type SessionResumeResult,
   SessionUpdateParams,
-  type ToolCallPayload,
 } from "./schema";
 import { AcpStream } from "./stream";
 import { AcpTurn, type PromptWire, type TurnEnding } from "./turn";
 
 export type { AcpLaunch } from "./handshake";
+export type {
+  AcpSessionDeps,
+  AcpSessionHooks,
+  AcpSessionObserver,
+  CustomRequestContext,
+  ObserverWire,
+} from "./hooks";
 
 const FRESH_NOTICE = "The earlier conversation wasn't available, so a fresh session was started.";
-
-/** Provider-specific observer hooking into live ACP session tool calls and lifecycle. */
-export interface AcpSessionObserver {
-  readonly onSession: (sessionId: string, env: Env) => void;
-  readonly onModel?: (model: string | null) => void;
-  readonly onTool: (call: ToolCallPayload, status: Item["status"]) => boolean;
-  readonly stopSubagent: (key: string) => void;
-  readonly dispose: () => void;
-}
-
-/** Optional vendor-specific hooks plugged into `AcpSession`. */
-export interface AcpSessionHooks {
-  readonly supportsSteering?: ((init: InitializeResult) => boolean) | undefined;
-  readonly sessionMeta?: ((init: InitializeResult, spec: SessionSpec) => Meta | undefined)
-    | undefined;
-  readonly extractLimits?: ((meta: Meta) => AccountLimits | null) | undefined;
-  readonly isInteraction?: ((toolCall: ToolCallPayload) => boolean) | undefined;
-  readonly koyoTool?: ((toolCall: ToolCallPayload, name: string) => string | undefined) | undefined;
-  readonly parseElicitation?: ElicitationParser | undefined;
-  readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
-  readonly mapTool?:
-    | ((call: ToolCallPayload, mapped: MappedTool, previous?: ToolBody) => MappedTool)
-    | undefined;
-  readonly mapCatalog?: ((catalog: Catalog, input: AcpCatalogInput) => Catalog) | undefined;
-  readonly createObserver?: ((sink: SessionSink) => AcpSessionObserver) | undefined;
-}
-
-/** Provider-specific configuration and vendor hooks plugged into `AcpSession`. */
-export interface AcpSessionDeps extends AcpSessionHooks {
-  readonly providerId: ProviderId;
-  readonly providerName: string;
-  readonly suspendedUrl: string | null;
-  readonly stopMs: number;
-  /**
-   * Where the session's folder is, which its CLI runs in and the files its messages name by path
-   * are put in.
-   */
-  readonly place: Place;
-  readonly launch: (spec: SessionSpec) => Promise<AcpLaunch>;
-  readonly needsReopen?: ((before: SessionSpec, after: SessionSpec) => boolean) | undefined;
-  readonly onCatalog?: (cwd: string, catalog: Catalog) => void;
-  readonly onCommands?: (cwd: string, commands: Command[]) => void;
-  readonly onMeta?: (meta: Meta) => void;
-}
 
 /**
  * Live conversation over ACP v1 JSON-RPC 2.0 stdio transport (`agy acp`, `gemini --acp`).
@@ -115,6 +62,7 @@ export class AcpSession implements ProviderSession {
   #legacyModels: SessionResumeResult["models"] | undefined;
   #availableModes: string[] = [];
   #currentModeId: string | null = null;
+  #nativeAuto = false;
   #supportsImages = false;
   #supportsAudio = false;
   #supportsEmbeddedContext = false;
@@ -143,6 +91,7 @@ export class AcpSession implements ProviderSession {
       },
       onMode: (modeId) => {
         this.#currentModeId = modeId;
+        this.#nativeAuto = modeId === "auto";
       },
       onMeta: (meta) => {
         deps.onMeta?.(meta);
@@ -168,6 +117,7 @@ export class AcpSession implements ProviderSession {
         log.warn(`${this.#deps.providerName} didn't stop its turn in time; closing its process.`);
         this.kill();
       },
+      sendSteer: this.#deps.sendSteer,
       ended: (ending) => {
         this.#turnEnded(ending);
       },
@@ -266,8 +216,9 @@ export class AcpSession implements ProviderSession {
       this.#deps.onMeta?.(result._meta);
     }
     const lastUsage = this.#stream.lastUsage;
+    const observerUsage = this.#observer?.takeTurnUsage?.() ?? null;
     const usage = result === null || (result.usage === undefined && lastUsage === undefined)
-      ? null
+      ? observerUsage
       : usageFromAcp(result.usage, lastUsage);
     this.#stream.endTurn();
     this.#turn = undefined;
@@ -314,12 +265,10 @@ export class AcpSession implements ProviderSession {
     try {
       const init = await initializeAcp(rpc);
       this.#recordCapabilities(init);
-      await authenticateAcp(
-        rpc,
-        authMethodOf(launch, init),
-        init,
-        launch.authenticateMeta === undefined ? {} : { meta: launch.authenticateMeta },
-      );
+      const authMeta = await authenticateAcp(rpc, launch, init);
+      if (authMeta !== undefined) {
+        this.#deps.onMeta?.(authMeta);
+      }
       sessionId = await this.#openSession(rpc, init, launch);
       await this.#applyChange({
         ...(this.#spec.model === null ? {} : { model: this.#spec.model }),
@@ -384,7 +333,14 @@ export class AcpSession implements ProviderSession {
     });
     this.#sessionId = opened.sessionId;
     this.#ingestSessionState(opened.state);
-    this.#observer?.onSession(opened.sessionId, launch.env);
+    this.#observer?.onSession(opened.sessionId, launch.env, { rpc, cwd: this.#spec.cwd });
+    if (this.#deps.fetchCommands !== undefined) {
+      this.#deps.fetchCommands(rpc, opened.sessionId).then((commands) => {
+        if (!this.#closing && commands.length > 0) {
+          this.#deps.onCommands?.(this.#spec.cwd, commands);
+        }
+      }, () => {});
+    }
     return opened.sessionId;
   }
 
@@ -397,6 +353,7 @@ export class AcpSession implements ProviderSession {
     }
     if (state.modes?.currentModeId !== undefined) {
       this.#currentModeId = state.modes.currentModeId;
+      this.#nativeAuto = state.modes.currentModeId === "auto";
     }
     this.#updateOptions(state.configOptions, state.models !== undefined);
     if (state._meta !== undefined) {
@@ -413,10 +370,13 @@ export class AcpSession implements ProviderSession {
       configOptions: this.#configOptions,
       availableModes: this.#availableModes,
       currentModeId: this.#currentModeId,
+      nativeAuto: this.#nativeAuto,
       permission: this.#spec.permission,
       plan: this.#spec.plan,
+      syncMode: this.#deps.syncMode,
     }, change);
     this.#currentModeId = applied.currentModeId;
+    this.#nativeAuto = applied.nativeAuto;
     if (applied.optionsChanged) {
       this.#updateOptions(applied.configOptions);
     }
@@ -443,6 +403,9 @@ export class AcpSession implements ProviderSession {
 
   #onNotification(method: string, params: unknown): void {
     if (method !== "session/update") {
+      if (!this.#stream.replaying) {
+        this.#observer?.onNotification?.(method, params);
+      }
       return;
     }
     if (this.#stream.replaying && isReplayTimelineUpdate(params)) {
@@ -451,6 +414,12 @@ export class AcpSession implements ProviderSession {
     const parsed = SessionUpdateParams.safeParse(params);
     if (!parsed.success) {
       log.debug(`Ignoring unrecognized session/update: ${parsed.error.message}`);
+      return;
+    }
+    if (this.#sessionId !== null && parsed.data.sessionId !== this.#sessionId) {
+      if (!this.#stream.replaying) {
+        this.#observer?.onChildUpdate?.(parsed.data.sessionId, parsed.data.update);
+      }
       return;
     }
     this.#stream.handle(parsed.data.update);
@@ -462,12 +431,15 @@ export class AcpSession implements ProviderSession {
     try {
       return await handleAcpRequest(method, params, {
         mode: this.#spec.permission,
-        nativeAutoActive: this.#currentModeId === "auto",
+        cwd: this.#spec.cwd,
+        sessionId: this.#sessionId ?? undefined,
+        nativeAutoActive: this.#nativeAuto,
         sink: this.#sink,
         signal: turn === undefined ? signal : AbortSignal.any([signal, turn.signal]),
         isInteraction: this.#deps.isInteraction,
         koyoTool: this.#deps.koyoTool,
         parseElicitation: this.#deps.parseElicitation,
+        onCustomRequest: this.#deps.onCustomRequest,
         optionWarning: this.#deps.optionWarning,
         mapTool: this.#deps.mapTool,
         onDeclined: (toolCallId) => {

@@ -39,6 +39,9 @@ pub struct Face {
     pub kind: PaneKind,
     pub icon: IconName,
     pub favicon: Option<Arc<Image>>,
+    /// The same icon for a light surface, as a chat's white badge in the sidebar is even on a
+    /// dark theme (`sidebar/badge.rs`).
+    pub light_favicon: Option<Arc<Image>>,
     pub title: SharedString,
     /// Whether it's a page that isn't open: closed, or not opened since the window came back.
     /// Its icon shows in grey.
@@ -69,6 +72,7 @@ impl Face {
                 | Content::Launcher => pane.kind().icon(),
             },
             favicon: pane.favicon_on(dark),
+            light_favicon: pane.favicon(),
             title: pane.title.clone(),
             asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
             link: link.cloned(),
@@ -109,7 +113,17 @@ impl Face {
     /// Its glyph down the sidebar, `size` points: the page's own icon when it has one, as `icon`
     /// shows it, or the Apple symbol of what it shows (`PaneKind::symbol`).
     pub fn glyph(&self, size: f32) -> AnyElement {
-        match &self.favicon {
+        self.glyph_from(self.favicon.as_ref(), size)
+    }
+
+    /// Its glyph on a light surface, `size` points: a chat's white badge down the sidebar, which
+    /// stays white even on a dark theme (`sidebar/badge.rs`).
+    pub fn light_glyph(&self, size: f32) -> AnyElement {
+        self.glyph_from(self.light_favicon.as_ref(), size)
+    }
+
+    fn glyph_from(&self, image: Option<&Arc<Image>>, size: f32) -> AnyElement {
+        match image {
             Some(image) => favicon(image.clone(), size, self.asleep).flex_shrink_0().into_any_element(),
             None => crate::symbol::symbol(self.kind.symbol(), size).into_any_element(),
         }
@@ -159,5 +173,19 @@ mod tests {
             IconName::Plus,
         ];
         assert_eq!(kinds, icons, "chat, terminal, page, desktop, device, launcher");
+    }
+
+    /// A chat's sidebar badge stays white on a dark theme, so its face carries the light-surface
+    /// mark beside the theme's own.
+    #[test]
+    fn a_dark_chat_face_keeps_the_light_surface_mark_for_white_badges() {
+        let pane = Pane::of(Content::Chat(crate::model::ChatPane {
+            thread: None,
+            provider: crate::providers::GROK.to_owned(),
+        }));
+        let dark = Face::of(&pane, None, true);
+        let light = Face::of(&pane, None, false);
+        assert_eq!(dark.light_favicon, light.favicon);
+        assert_ne!(dark.favicon, dark.light_favicon);
     }
 }

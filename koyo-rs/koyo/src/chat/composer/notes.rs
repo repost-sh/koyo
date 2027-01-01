@@ -346,8 +346,8 @@ mod tests {
         let note = SetupNote::of("grok", Some(&signed_out), "This Mac", None).unwrap();
         assert_eq!(note.command.as_deref(), Some("grok login"));
         assert_eq!(note.run.as_deref(), Some("Sign in"));
-        let none = status(ProviderState::SignedOut, None, None);
-        let note = SetupNote::of("grok", Some(&none), "This Mac", None).unwrap();
+        let without_command = status(ProviderState::SignedOut, None, None);
+        let note = SetupNote::of("grok", Some(&without_command), "This Mac", None).unwrap();
         assert_eq!(note.run, None);
     }
 

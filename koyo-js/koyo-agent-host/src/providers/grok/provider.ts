@@ -1,5 +1,7 @@
 import { AcpProvider, type AcpProviderDeps } from "../acp/provider";
 import { type Capabilities, NO_CAPABILITIES } from "../provider";
+import { koyoSystemPrompt } from "../shared/prompts";
+import { fetchGrokCommands, grokCatalog } from "./catalog";
 import {
   grokAdds,
   grokAsk,
@@ -13,26 +15,40 @@ import {
   setUpGrok,
 } from "./cli";
 import {
+  extractGrokMeta,
+  GROK_ACP_ARGS,
   GROK_INSTALL,
   GROK_NAME,
   GROK_SIGN_IN,
-  grokAcpArgs,
   grokAuthMethod,
-  grokSystemPrompt,
+  grokSessionMeta,
 } from "./meta";
+import {
+  forkGrokSession,
+  handleGrokRequest,
+  steerGrokTurn,
+  syncGrokMode,
+} from "./protocol";
+import { GrokObserver } from "./subagents";
+import { grokKoyoTool, mapGrokTool } from "./tools";
 
 export const GROK_CAPABILITIES: Capabilities = {
   ...NO_CAPABILITIES,
+  steer: true,
   resume: true,
   images: true,
   compact: true,
   plan: true,
+  subagents: true,
+  fork: true,
 };
 
 export type GrokDeps = AcpProviderDeps;
 
+/** SpaceXSI provider driving `grok agent stdio` over ACP v1 JSON-RPC and `_x.ai/*` extensions. */
 export class GrokProvider extends AcpProvider {
   constructor(deps: GrokDeps) {
+    const account: { email: string | null; plan: string | null } = { email: null, plan: null };
     super({
       id: "grok",
       name: GROK_NAME,
@@ -52,29 +68,45 @@ export class GrokProvider extends AcpProvider {
           + "latest.",
       },
       suspendedUrl: null,
-      args: () => grokAcpArgs(),
+      args: () => GROK_ACP_ARGS,
       pickAuthMethod: grokAuthMethod,
       authenticateMeta: { headless: true },
-      sessionHooks: {
-        sessionMeta: (_init, spec) => ({
-          rules: grokSystemPrompt(spec.koyoTools !== null),
-        }),
+      onMeta: (meta) => {
+        const info = extractGrokMeta(meta);
+        if (info.email !== undefined) {
+          account.email = info.email;
+        }
+        if (info.plan !== undefined) {
+          account.plan = info.plan;
+        }
       },
-      instructions: (config) => grokSystemPrompt(config.koyoTools !== null),
+      account: () => (account.email === null && account.plan === null
+        ? null
+        : { email: account.email, plan: account.plan }),
+      forkSession: forkGrokSession,
+      sessionHooks: {
+        supportsSteering: () => true,
+        sendSteer: steerGrokTurn,
+        sessionMeta: grokSessionMeta,
+        syncMode: syncGrokMode,
+        fetchCommands: fetchGrokCommands,
+        koyoTool: grokKoyoTool,
+        onCustomRequest: handleGrokRequest,
+        mapTool: mapGrokTool,
+        mapCatalog: grokCatalog,
+        createObserver: (sink) => new GrokObserver(sink),
+      },
+      instructions: (config) => koyoSystemPrompt(config.koyoTools !== null),
       cli: {
         refusal: grokRefusal,
         resume: grokResume,
         ask: grokAsk,
         adds: grokAdds,
         own: grokOwn,
-        prepare: async () => {
-          await prepareGrok();
-        },
+        prepare: prepareGrok,
         report: grokReport,
-        isSetUp: async () => await grokIsSetUp(),
-        setUp: async () => {
-          await setUpGrok();
-        },
+        isSetUp: grokIsSetUp,
+        setUp: setUpGrok,
         instructions: grokCliInstructions,
       },
     }, deps);

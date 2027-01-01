@@ -10,6 +10,7 @@ import { approvalTitle, firstLine, head, type ToolBody } from "../shared/bounds"
 import { koyoToolRunsUnasked } from "../shared/prompts";
 import { previewChange } from "./diff";
 import { answerElicitation, type ElicitationParser } from "./elicitation";
+import type { CustomRequestContext } from "./hooks";
 import {
   diffEntries,
   isKoyoMcpServer,
@@ -37,6 +38,8 @@ const CANCELLED: PermissionOutcome = { outcome: { outcome: "cancelled" } };
 /** Live context used to evaluate an inbound ACP `session/request_permission` call. */
 export interface PermissionContext {
   readonly mode: Mode | null;
+  readonly cwd?: string | undefined;
+  readonly sessionId?: string | undefined;
   /** True when the ACP agent itself is running in its native `auto` permission mode. */
   readonly nativeAutoActive: boolean;
   readonly sink: SessionSink;
@@ -47,6 +50,12 @@ export interface PermissionContext {
   readonly koyoTool?: ((toolCall: ToolCallPayload, name: string) => string | undefined) | undefined;
   /** Vendor parser for non-standard ACP `elicitation/create` schemas. */
   readonly parseElicitation?: ElicitationParser | undefined;
+  /** Vendor handler for provider-specific inbound reverse-requests. */
+  readonly onCustomRequest?: ((
+    method: string,
+    params: unknown,
+    context: CustomRequestContext,
+  ) => Promise<unknown>) | undefined;
   /** Vendor extractor for security warning text attached to an option's `_meta`. */
   readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
   /** Vendor hook normalizing tool calls into Koyo `ToolBody` payloads for timeline and prompts. */
@@ -78,6 +87,14 @@ export async function handleAcpRequest(
         )
       : { action: "cancel" };
   }
+  if (context.onCustomRequest !== undefined) {
+    return await context.onCustomRequest(method, params, {
+      cwd: context.cwd ?? "",
+      sink: context.sink,
+      signal: context.signal,
+      parseElicitation: context.parseElicitation,
+    });
+  }
   throw new RpcError(METHOD_NOT_FOUND, `Unsupported ACP client method: ${method}`);
 }
 
@@ -93,6 +110,9 @@ export async function answerPermission(
   if (context.isInteraction?.(toolCall) === true) {
     return await answerInteraction(toolCall, options, context);
   }
+  if (context.mode === "full_access") {
+    return selectOption(pickOption(options, ["allow_once", "allow_always"]));
+  }
   const base = mapToolCall(toolCall);
   const mapped = context.mapTool === undefined ? base : context.mapTool(toolCall, base);
   const { payload: tool } = mapped.body;
@@ -107,7 +127,8 @@ export async function answerPermission(
     return selectOption(pickOption(options, ["allow_once", "allow_always"]));
   }
   const payload = approvalPayload(toolCall, mapped, options, context);
-  const response = await safeAsk(context.sink, payload, context.signal);
+  const bySubagent = context.sessionId !== undefined && params.sessionId !== context.sessionId;
+  const response = await safeAsk(context.sink, payload, context.signal, bySubagent);
   return translateDecision(response, options, toolCall.toolCallId, context);
 }
 
@@ -285,13 +306,15 @@ function selectOption(option: PermissionOption | undefined): PermissionOutcome {
     : { outcome: { outcome: "selected", optionId: option.optionId } };
 }
 
-async function safeAsk(
+/** Prompts the person on `sink`, returning `null` if the request aborts or fails. */
+export async function safeAsk(
   sink: SessionSink,
   payload: RequestPayload,
   signal: AbortSignal,
+  bySubagent = false,
 ): Promise<Response | null> {
   try {
-    return await sink.ask(payload, signal, false);
+    return await sink.ask(payload, signal, bySubagent);
   } catch {
     return null;
   }

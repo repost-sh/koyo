@@ -67,7 +67,7 @@ pub(crate) const fn places(harness: Harness) -> &'static [&'static str] {
         Harness::Claude => &[".local/bin/claude", ".claude/local/claude"],
         Harness::Antigravity => &[".local/bin/agy"],
         Harness::Gemini => &[],
-        Harness::Grok => &[".local/bin/grok"],
+        Harness::Grok => &[".local/bin/grok", ".grok/bin/grok"],
         Harness::Opencode => &[".opencode/bin/opencode"],
     }
 }

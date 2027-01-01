@@ -420,6 +420,11 @@ fn main() -> ExitCode {
         return code;
     }
     blocking::at_launch("the folders' moves", |may| {
+        #[cfg(target_os = "macos")]
+        // SAFETY: no other thread has run yet; this runs before logging, settings, or engine load.
+        unsafe {
+            native::bundle_env::apply_if_inherited_release(may);
+        }
         former_name::move_logs(may);
         koyo_host::logs::init(env!("CARGO_PKG_VERSION"));
         former_name::move_data(may);

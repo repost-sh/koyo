@@ -34,6 +34,9 @@ export interface TurnDeps {
   readonly started: () => void;
   /** The turn was asked to stop and hasn't ended `stopMs` later. */
   readonly overdue: () => void;
+  /** Optional provider-specific steer RPC replacing a second concurrent `session/prompt`. */
+  readonly sendSteer?: ((wire: PromptWire, blocks: readonly ContentBlock[]) => Promise<void>)
+    | undefined;
   /** The turn ended. Called once, before `ended` resolves. */
   readonly ended: (ending: TurnEnding) => void;
 }
@@ -124,8 +127,15 @@ export class AcpTurn {
     }
     this.#take(read, (blocks) => {
       const phase = this.#phase;
-      if (phase.kind === "running") {
+      if (phase.kind !== "running") {
+        return;
+      }
+      if (this.#deps.sendSteer === undefined) {
         this.#request(phase.wire, blocks);
+      } else {
+        this.#deps.sendSteer(phase.wire, blocks).catch((error: unknown) => {
+          log.warn(`${this.#deps.providerName} couldn't steer turn`, error);
+        });
       }
     }, (error) => {
       log.warn(`${this.#deps.providerName} couldn't read a steered message`, error);

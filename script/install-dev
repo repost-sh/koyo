@@ -107,5 +107,12 @@ echo "  logs:        $LOG_DIR"
 echo "  re-run:      script/install-dev"
 
 if [ "$open_app" = yes ]; then
-  open -a "$DEST"
+  # macOS `open` passes the caller's environment to the launched app, overriding Info.plist's
+  # LSEnvironment. Strip any inherited KOYO_* variables (for example KOYO_DATA_DIR from a parent
+  # Koyo.app terminal or chat) so Koyo Dev always starts with its own LSEnvironment.
+  set --
+  for var in $(env | sed -n 's/^\(KOYO_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    set -- "$@" -u "$var"
+  done
+  env "$@" open -a "$DEST"
 fi

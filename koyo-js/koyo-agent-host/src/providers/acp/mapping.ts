@@ -7,7 +7,6 @@ import {
   type ConfigOption,
   type ContentBlock,
   flattenConfigValues,
-  modelHasFast,
   type PlanEntry,
   type SessionModels,
 } from "./schema";
@@ -44,6 +43,11 @@ export function findModelOption(options: readonly ConfigOption[]): ConfigOption 
 export function findEffortOption(options: readonly ConfigOption[]): ConfigOption | undefined {
   return options.find((opt) => opt.category === "thought_level" || opt.id === "thought_level"
     || opt.id === "reasoning_effort");
+}
+
+/** Finds the ACP `configOption` toggling fast mode, if advertised. */
+export function findFastOption(options: readonly ConfigOption[]): ConfigOption | undefined {
+  return options.find((opt) => opt.id === "fast");
 }
 
 /** Returns a copy of `options` with `configId`'s `currentValue` updated to `value`. */
@@ -83,7 +87,7 @@ export function catalogFromAcp(
   const effortOpt = findEffortOption(options);
   const efforts = effortsOf(effortOpt);
   const auto = input.availableModes?.includes("auto") === true;
-  const models = modelsOf(modelOpt, input.legacyModels, efforts, { options, auto });
+  const models = modelsOf(modelOpt, input.legacyModels, efforts, auto);
   const defaultModel = modelOpt?.currentValue ?? input.legacyModels?.currentModelId ?? null;
   const catalog: Catalog = {
     models,
@@ -112,7 +116,7 @@ function modelsOf(
   option: ConfigOption | undefined,
   legacy: SessionModels | undefined,
   efforts: readonly Effort[],
-  flags: { readonly options: readonly ConfigOption[]; readonly auto: boolean },
+  auto: boolean,
 ): Model[] {
   const entries = option === undefined
     ? (legacy?.availableModels ?? []).map((entry) => ({ id: entry.modelId, name: entry.name }))
@@ -123,8 +127,8 @@ function modelsOf(
     label: name,
     runs: null,
     efforts: [...efforts],
-    fast: modelHasFast(id, flags.options, legacy),
-    auto: flags.auto,
+    fast: false,
+    auto,
   }));
 }
 
