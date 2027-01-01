@@ -89,6 +89,15 @@ enum Screen {
         return true
     }
 
+    /// Does `act`, which raises the keyboard, and waits until it's up, as a person does before they
+    /// go on: SwiftUI tells the app which field has the keyboard only after the field took it.
+    static func raisingKeyboard(_ act: @MainActor () -> Void) async throws -> Bool {
+        let keyboard = KeyboardState()
+        defer { keyboard.stop() }
+        act()
+        return try await waitUntil { keyboard.shown }
+    }
+
     /// `screen` drawn in `look` once it has settled, waiting for any keyboard that rises on mount
     /// to finish showing and dismissing it cleanly before the next window opens.
     private static func settled(

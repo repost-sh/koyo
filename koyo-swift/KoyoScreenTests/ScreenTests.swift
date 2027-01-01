@@ -186,7 +186,8 @@ struct ScreenTests {
                 )
             }
 
-            chatInput.becomeFirstResponder()
+            let raised = try await Screen.raisingKeyboard { chatInput.becomeFirstResponder() }
+            #expect(raised, "the keyboard didn't come up for the chat")
             try await expectSettled(pane: .pane(2), onTerminal: false, label: "initial chat focus")
 
             scroll.setContentOffset(.zero, animated: true)
