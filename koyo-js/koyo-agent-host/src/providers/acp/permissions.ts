@@ -6,12 +6,11 @@ import type {
   ToolFamily,
 } from "../../protocol/model";
 import type { SessionSink } from "../provider";
-import { approvalTitle, fieldsOf, firstLine, head, type ToolBody } from "../shared/bounds";
+import { approvalTitle, firstLine, head, type ToolBody } from "../shared/bounds";
 import { koyoToolRunsUnasked } from "../shared/prompts";
 import { previewChange } from "./diff";
 import { answerElicitation, type ElicitationParser } from "./elicitation";
 import {
-  commandOf,
   diffEntries,
   isKoyoMcpServer,
   type MappedTool,
@@ -95,9 +94,8 @@ export async function answerPermission(
     return await answerInteraction(toolCall, options, context);
   }
   const base = mapToolCall(toolCall);
-  const { payload: tool } = (context.mapTool === undefined
-    ? base
-    : context.mapTool(toolCall, base)).body;
+  const mapped = context.mapTool === undefined ? base : context.mapTool(toolCall, base);
+  const { payload: tool } = mapped.body;
   if (shouldAutoAllow({
     mode: context.mode,
     nativeAutoActive: context.nativeAutoActive,
@@ -108,10 +106,7 @@ export async function answerPermission(
   })) {
     return selectOption(pickOption(options, ["allow_once", "allow_always"]));
   }
-  const payload = approvalPayload(toolCall, tool, {
-    options,
-    optionWarning: context.optionWarning,
-  });
+  const payload = approvalPayload(toolCall, mapped, options, context);
   const response = await safeAsk(context.sink, payload, context.signal);
   return translateDecision(response, options, toolCall.toolCallId, context);
 }
@@ -192,24 +187,24 @@ async function answerInteraction(
 
 function approvalPayload(
   toolCall: ToolCallPayload,
-  tool: ToolBody["payload"],
-  extras: {
-    readonly options: readonly PermissionOption[];
-    readonly optionWarning?: ((option: PermissionOption) => string | null) | undefined;
-  },
+  mapped: MappedTool,
+  options: readonly PermissionOption[],
+  context: PermissionContext,
 ): RequestPayload {
+  const { payload: tool } = mapped.body;
   const kept = tool.input ?? {};
-  const fields = fieldsOf(toolCall.rawInput);
   const diff = diffEntries(toolCall.content)[0];
-  const allowAlways = pickOption(extras.options, ["allow_always"]);
-  const warning = allowAlways === undefined ? null : (extras.optionWarning?.(allowAlways) ?? null);
+  const allowAlways = pickOption(options, ["allow_always"]);
+  const warning = allowAlways === undefined
+    ? null
+    : (context.optionWarning?.(allowAlways) ?? null);
   return {
     kind: "approval",
     tool: tool.name,
     family: tool.family,
     title: approvalTitle(tool.family, tool.name),
     label: firstLine(toolCall.title ?? diff?.path ?? tool.label),
-    detail: approvalDetail(tool, fields, diff?.path, kept),
+    detail: approvalDetail(tool, mapped.command, diff?.path, kept),
     change: diff === undefined ? null : previewChange(diff.oldText, diff.newText),
     input: kept,
     reason: warning,
@@ -250,12 +245,11 @@ function translateDecision(
 
 function approvalDetail(
   tool: ToolBody["payload"],
-  fields: Readonly<Record<string, unknown>>,
+  command: string | undefined,
   diffPath: string | undefined,
   kept: unknown,
 ): string {
   if (tool.family === "command") {
-    const command = commandOf(fields);
     if (command !== undefined) {
       return head(command);
     }

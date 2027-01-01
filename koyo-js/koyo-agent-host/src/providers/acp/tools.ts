@@ -18,6 +18,7 @@ import type { ContentBlock, ToolCallContent, ToolCallDiff, ToolCallPayload } fro
 export interface MappedTool {
   readonly body: ToolBody;
   readonly status: Item["status"];
+  readonly command?: string | undefined;
 }
 
 /** Extracts the displayable tool name from an ACP `ToolCallPayload`. */
@@ -146,8 +147,10 @@ export function mapToolCall(
     ? toolFamily(call.kind, rawName, call)
     : prev.family;
   const input = call.rawInput === undefined ? (prev?.input ?? null) : bounded(call.rawInput);
-  const files = [...new Set([...(prev?.files ?? []), ...extractFiles(call)])];
-  const label = toolLabel(call, rawName, { files, previous: prev?.label });
+  const fields = fieldsOf(call.rawInput);
+  const command = commandOf(fields);
+  const files = [...new Set([...(prev?.files ?? []), ...extractFiles(call, fields)])];
+  const label = toolLabel(call, rawName, { command, files, previous: prev?.label });
   const patch = extractPatch(call.content) ?? prev?.patch ?? null;
   const output = extractOutput(call.content, call.rawOutput) ?? prev?.output ?? null;
   const exitCode = family === "command"
@@ -162,24 +165,28 @@ export function mapToolCall(
       },
     },
     status,
+    command,
   };
 }
 
 function toolLabel(
   call: ToolCallPayload,
   name: string,
-  ctx: { readonly files: readonly string[]; readonly previous: string | undefined },
+  ctx: {
+    readonly command: string | undefined;
+    readonly files: readonly string[];
+    readonly previous: string | undefined;
+  },
 ): string {
   if (call.title !== null && call.title !== undefined && call.title !== "") {
     return firstLine(call.title);
   }
-  const command = commandOf(fieldsOf(call.rawInput));
-  return command === undefined
+  return ctx.command === undefined
     ? (ctx.previous ?? ctx.files[0] ?? firstLine(name))
-    : firstLine(command);
+    : firstLine(ctx.command);
 }
 
-function extractFiles(call: ToolCallPayload): string[] {
+function extractFiles(call: ToolCallPayload, fields: Fields): string[] {
   const found: string[] = [];
   for (const location of call.locations ?? []) {
     found.push(location.path);
@@ -187,7 +194,7 @@ function extractFiles(call: ToolCallPayload): string[] {
   for (const diff of diffEntries(call.content)) {
     found.push(diff.path);
   }
-  const path = filePathOf(fieldsOf(call.rawInput));
+  const path = filePathOf(fields);
   if (path !== undefined) {
     found.push(path);
   }

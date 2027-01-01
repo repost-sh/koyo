@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 
 import { log } from "../../log";
 import type { AntigravityAuthMethod, AntigravityProfileConfig } from "../../protocol/methods";
+import type { Mode } from "../../protocol/model";
 import { type Fields, fieldsOf } from "../shared/bounds";
 import { type Env, homeOf } from "../shared/environment";
 import { readText, replaceFile, settingsJson } from "../shared/files";
@@ -45,8 +46,9 @@ export function antigravityBrainDir(appDataDir: string, conversationId: string):
   return join(appDataDir, "brain", conversationId);
 }
 
-/** Optional per-session workspace/agent CLI flags for `agy acp`. */
+/** Optional per-session workspace/agent/permission CLI flags for `agy acp`. */
 export interface AntigravitySessionArgs {
+  readonly permission?: Mode | null | undefined;
   readonly additionalDirectories?: readonly string[] | undefined;
   readonly agent?: string | null | undefined;
 }
@@ -62,6 +64,9 @@ export function antigravityArgs(
     : ["acp", "--gemini-dir", profile.dir, "--app-data-dir", APP_DATA_DIR];
   if (sandbox) {
     args.push("--sandbox");
+  }
+  if (session?.permission === "full_access") {
+    args.push("--dangerously-skip-permissions");
   }
   for (const dir of session?.additionalDirectories ?? []) {
     if (dir !== "") {

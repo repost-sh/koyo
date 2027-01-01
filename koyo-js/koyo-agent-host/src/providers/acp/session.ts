@@ -90,6 +90,7 @@ export interface AcpSessionDeps extends AcpSessionHooks {
    */
   readonly place: Place;
   readonly launch: (spec: SessionSpec) => Promise<AcpLaunch>;
+  readonly needsReopen?: ((before: SessionSpec, after: SessionSpec) => boolean) | undefined;
   readonly onCatalog?: (cwd: string, catalog: Catalog) => void;
   readonly onCommands?: (cwd: string, commands: Command[]) => void;
   readonly onMeta?: (meta: Meta) => void;
@@ -200,7 +201,11 @@ export class AcpSession implements ProviderSession {
       || (change.effort !== undefined && next.effort === null)) {
       return "reopen";
     }
+    const reopen = this.#deps.needsReopen?.(this.#spec, next) === true;
     this.#spec = next;
+    if (reopen) {
+      return "reopen";
+    }
     const changed = change.model !== undefined || change.effort !== undefined
       || change.permission !== undefined || change.plan !== undefined;
     if (changed) {
@@ -380,13 +385,13 @@ export class AcpSession implements ProviderSession {
     if (state.models !== undefined) {
       this.#legacyModels = state.models;
     }
-    this.#updateOptions(state.configOptions, state.models !== undefined);
     if (state.modes?.availableModes !== undefined) {
       this.#availableModes = state.modes.availableModes.map((mode) => mode.id);
     }
     if (state.modes?.currentModeId !== undefined) {
       this.#currentModeId = state.modes.currentModeId;
     }
+    this.#updateOptions(state.configOptions, state.models !== undefined);
     if (state._meta !== undefined) {
       this.#deps.onMeta?.(state._meta);
     }
@@ -420,10 +425,11 @@ export class AcpSession implements ProviderSession {
     if (options !== undefined || modelsChanged) {
       this.#deps.onCatalog?.(
         this.#spec.cwd,
-        catalogFromAcp(
-          { configOptions: options, legacyModels: this.#legacyModels },
-          this.#deps.mapCatalog,
-        ),
+        catalogFromAcp({
+          configOptions: options,
+          legacyModels: this.#legacyModels,
+          availableModes: this.#availableModes,
+        }, this.#deps.mapCatalog),
       );
     }
   }

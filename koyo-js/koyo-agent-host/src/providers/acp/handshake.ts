@@ -238,20 +238,23 @@ export async function applyAcpChange(
   return { configOptions: options, optionsChanged, currentModeId };
 }
 
+const NATIVE_MODES: Readonly<Record<Mode, readonly string[]>> = {
+  full_access: ["yolo"],
+  auto: ["auto"],
+  accept_edits: ["accept-edits", "auto_edit"],
+  ask: [],
+};
+
 function targetNativeMode(
   availableModes: readonly string[],
   desired: { readonly permission: Mode | null; readonly plan: boolean },
 ): string | null {
-  if (desired.plan && availableModes.includes("plan")) {
-    return "plan";
-  }
-  if (desired.permission === "auto" && availableModes.includes("auto")) {
-    return "auto";
-  }
-  if (desired.permission === "accept_edits" && availableModes.includes("accept-edits")) {
-    return "accept-edits";
-  }
-  return availableModes.includes("default") ? "default" : null;
+  const candidates = [
+    ...(desired.plan ? ["plan"] : []),
+    ...(desired.permission === null ? [] : NATIVE_MODES[desired.permission]),
+    "default",
+  ];
+  return candidates.find((id) => availableModes.includes(id)) ?? null;
 }
 
 async function syncNativeMode(

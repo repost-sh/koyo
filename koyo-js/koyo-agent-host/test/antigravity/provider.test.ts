@@ -405,6 +405,23 @@ describe("AntigravityProvider", () => {
     expect(provider.restoreFiles()).rejects.toThrow(HostError);
   });
 
+  test("launches with --dangerously-skip-permissions in full_access and reopens on mode boundary",
+    async () => {
+      const launches: AcpLaunch[] = [];
+      const provider = makeProvider((launch) => {
+        launches.push(launch);
+        return makePeer();
+      });
+      const sink = new Sink();
+      const session = provider.open(acpSpec({ permission: "full_access" }), sink);
+      session.start(turnOf("run"));
+      await sink.finished;
+      expect(launches[0]?.args).toEqual(["acp", "--dangerously-skip-permissions"]);
+      expect(session.configure({ permission: "full_access" })).toBe("applied");
+      expect(session.configure({ permission: "auto" })).toBe("reopen");
+      await session.close();
+    });
+
   test("extractAntigravityMeta parses agy 1.5.19 boolean init tier and object session tier", () => {
     expect(extractAntigravityMeta({
       antigravity: { tier: true, systemPrompt: { append: true } },

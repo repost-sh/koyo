@@ -29,6 +29,7 @@ export {
 export interface AcpCatalogInput {
   readonly configOptions?: readonly ConfigOption[] | undefined;
   readonly legacyModels?: SessionModels | undefined;
+  readonly availableModes?: readonly string[] | undefined;
   readonly commands?: readonly AvailableCommand[] | undefined;
   readonly defaultMode?: Mode | null | undefined;
 }
@@ -84,7 +85,8 @@ export function catalogFromAcp(
   const modelOpt = findModelOption(options);
   const effortOpt = findEffortOption(options);
   const efforts = effortsOf(effortOpt);
-  const models = modelsOf(modelOpt, input.legacyModels, efforts);
+  const auto = input.availableModes?.includes("auto") === true;
+  const models = modelsOf(modelOpt, input.legacyModels, efforts, auto);
   const defaultModel = modelOpt?.currentValue ?? input.legacyModels?.currentModelId ?? null;
   const catalog: Catalog = {
     models,
@@ -113,6 +115,7 @@ function modelsOf(
   option: ConfigOption | undefined,
   legacy: SessionModels | undefined,
   efforts: readonly Effort[],
+  auto: boolean,
 ): Model[] {
   const entries = option === undefined
     ? (legacy?.availableModels ?? []).map((entry) => ({ id: entry.modelId, name: entry.name }))
@@ -124,7 +127,7 @@ function modelsOf(
     runs: null,
     efforts: [...efforts],
     fast: false,
-    auto: false,
+    auto,
   }));
 }
 

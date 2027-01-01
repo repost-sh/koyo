@@ -255,6 +255,7 @@ export class AcpProvider implements Provider, ChatView {
     const { commands: _ignored, ...body } = catalogFromAcp({
       configOptions: outcome.session.configOptions,
       legacyModels: outcome.session.models,
+      availableModes: outcome.session.modes?.availableModes?.map((mode) => mode.id),
     }, this.#spec.sessionHooks?.mapCatalog);
     this.#catalogs.set(cwd, body);
     return { ...body, commands: this.#commands.get(cwd) ?? [] };
@@ -269,6 +270,8 @@ export class AcpProvider implements Provider, ChatView {
       stopMs: this.#stopMs,
       place,
       launch: async (opening) => await this.#launchForSession(opening, place),
+      needsReopen: (before, after) =>
+        !Bun.deepEquals(this.#spec.args(before), this.#spec.args(after)),
       ...this.#spec.sessionHooks,
       onCatalog: (cwd, catalog) => {
         const { commands: _ignored, ...body } = catalog;

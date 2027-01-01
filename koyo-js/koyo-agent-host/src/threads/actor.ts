@@ -5,7 +5,7 @@ import type { Subscriber } from "../protocol/events";
 import { PlainUUID, type RequestId, type RunId } from "../protocol/ids";
 import type { Delivered, Delivery, Rows, ThreadChange, ThreadSnapshot } from "../protocol/methods";
 import type {
-  Answer, Item, Prompt, Response, Run, Stop, Thread, ThreadSummary,
+  Answer, Item, Mode, Prompt, Response, Run, Stop, Thread, ThreadSummary,
 } from "../protocol/model";
 import { type DriverEvent, type Outcome, processFailure } from "../providers/provider";
 import { within } from "../time";
@@ -226,6 +226,13 @@ export class ThreadActor {
       this.#session.configure(settingsChanged(before, after, this.#cx.config().defaultMode));
     }
     return this.#state.thread;
+  }
+
+  /** Applies a changed global `defaultMode` onto a live session that inherits it. */
+  defaultModeChanged(mode: Mode | null): void {
+    if (this.#state.thread.permission === null) {
+      this.#session.configure({ permission: mode });
+    }
   }
 
   /** Notes whether a tab shows the thread; a chat none shows starts stopping as its person's. */

@@ -21,6 +21,9 @@ describe("antigravity environment", () => {
     expect(antigravityAuthMethodId(null)).toBeNull();
     expect(antigravityArgs(null)).toEqual(["acp"]);
     expect(antigravityArgs(null, true)).toEqual(["acp", "--sandbox"]);
+    expect(antigravityArgs(null, false, { permission: "full_access" }))
+      .toEqual(["acp", "--dangerously-skip-permissions"]);
+    expect(antigravityArgs(null, false, { permission: "auto" })).toEqual(["acp"]);
     expect(antigravityArgs({
       id: "work",
       dir: "/tmp/profiles/work",

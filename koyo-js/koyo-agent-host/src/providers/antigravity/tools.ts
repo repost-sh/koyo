@@ -23,6 +23,11 @@ export function canonicalToolName(raw: string | undefined): string {
   return stripped.trim().toLowerCase().replace(/^run\s+/u, "");
 }
 
+/** Extracts Antigravity's native `CommandLine` argument when present. */
+export function antigravityCommandOf(fields: Fields): string | undefined {
+  return text(fields, "CommandLine");
+}
+
 /** Extracts Antigravity's native `Path` or `TargetFile` argument when present. */
 export function antigravityPathOf(fields: Fields): string | undefined {
   return text(fields, "Path") ?? text(fields, "TargetFile");
@@ -84,6 +89,7 @@ export function mapAntigravityTool(
       payload: { ...payload, family, label, files, server },
     },
     status: mapped.status,
+    command: antigravityCommandOf(fields) ?? mapped.command,
   };
 }
 
@@ -132,7 +138,7 @@ function formatTranscriptLabel(
     }
   }
   const detail = text(fields, "toolSummary")
-    ?? text(fields, "CommandLine")
+    ?? antigravityCommandOf(fields)
     ?? antigravityPathOf(fields)
     ?? text(fields, "query")
     ?? text(fields, "Recipient");
@@ -175,7 +181,7 @@ function nativeLabel(
   ctx: { readonly canonical: string; readonly family: ToolFamily; readonly fallback: string },
 ): string {
   const summary = text(fields, "toolSummary")
-    ?? (ctx.canonical === "run_command" ? text(fields, "CommandLine") : undefined)
+    ?? (ctx.canonical === "run_command" ? antigravityCommandOf(fields) : undefined)
     ?? (ctx.canonical === "search_web" ? text(fields, "query") : undefined)
     ?? antigravityPathOf(fields);
   if (call.title !== null && call.title !== undefined && call.title !== "") {

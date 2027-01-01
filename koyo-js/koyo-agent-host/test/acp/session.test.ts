@@ -158,6 +158,7 @@ describe("AcpSession", () => {
         },
       });
       expect(catalogs[0]?.models.map((model) => model.id)).toEqual(["gemini-4-neon"]);
+      expect(catalogs[0]?.models[0]?.auto).toBe(true);
       expect(commands[0]).toEqual([{ name: "fix", description: "Fix errors", argumentHint: null }]);
 
       await session.close();
@@ -256,6 +257,46 @@ describe("AcpSession", () => {
         { sessionId: "s-live", modeId: "accept-edits" },
       ]);
       expect(session.configure({ model: null })).toBe("reopen");
+      await session.close();
+    });
+
+  test("returns reopen when needsReopen triggers while updating live permission immediately",
+    async () => {
+      let promptCount = 0;
+      const peer = agyPeer((packet, server) => {
+        if (packet.method === "session/prompt") {
+          promptCount += 1;
+          if (promptCount === 2) {
+            server.send({
+              jsonrpc: "2.0",
+              id: "perm-auto",
+              method: "session/request_permission",
+              params: {
+                sessionId: "s-reopen",
+                toolCall: { toolCallId: "tc-2", title: "Run cmd", kind: "execute" },
+                options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+              },
+            });
+          }
+          server.reply(packet.id, { stopReason: "end_turn" });
+        }
+      }, { opened: { sessionId: "s-reopen" } });
+
+      const sink = new Sink();
+      const session = agySession(peer, sink, {
+        deps: {
+          needsReopen: (before, after) =>
+            (before.permission === "full_access") !== (after.permission === "full_access"),
+        },
+      });
+      session.start(turnOf("First"));
+      await sink.finished;
+      expect(session.configure({ permission: "full_access" })).toBe("reopen");
+      session.start(turnOf("Second"));
+      await settle();
+      expect(sink.asked).toHaveLength(0);
+      expect(peer.received.find((entry) => entry.id === "perm-auto")?.result)
+        .toEqual({ outcome: { outcome: "selected", optionId: "allow" } });
       await session.close();
     });
 

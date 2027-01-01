@@ -110,6 +110,22 @@ describe("the host", () => {
       });
     });
 
+  test("pushes a changed defaultMode to live sessions that inherit it, never explicit ones",
+    async () => {
+      const chats = assemble();
+      const app = inProcess(chats.served);
+      const inherited = chats.host.threads.create(CREATE);
+      chats.host.threads.actor(inherited.id).send(prompt("First."), "auto");
+      const inheritedSession = chats.provider.session;
+      const explicit = chats.host.threads.create({ ...CREATE, permission: "ask" });
+      chats.host.threads.actor(explicit.id).send(prompt("Second."), "auto");
+      const explicitSession = chats.provider.session;
+
+      await app.chats.setPreferences({ preferences: { defaultMode: Mode.FULL_ACCESS } });
+      expect(inheritedSession.changes).toStrictEqual([{ permission: "full_access" }]);
+      expect(explicitSession.changes).toStrictEqual([]);
+    });
+
   test("keeps the brief a chat is created with, which its summary carries", async () => {
     const chats = assemble();
     const app = inProcess(chats.served);

@@ -184,6 +184,33 @@ describe("Antigravity tools and MCP detection", () => {
       expect(result).toEqual({ outcome: { outcome: "selected", optionId: "once" } });
       expect(sink.asked).toHaveLength(0);
     }
+
+    const askSink = new Sink();
+    const pending = answerPermission({
+      sessionId: "s1",
+      toolCall: {
+        toolCallId: "tc-run",
+        title: "run_command",
+        kind: "execute",
+        rawInput: { CommandLine: "git status", toolSummary: "Check git status" },
+      },
+      options: OPTIONS,
+    }, {
+      mode: "ask",
+      nativeAutoActive: false,
+      sink: askSink,
+      signal: new AbortController().signal,
+      mapTool: mapAntigravityTool,
+      onDeclined: () => {},
+      onCancel: () => {},
+    });
+    expect(askSink.asked[0]?.payload).toMatchObject({
+      kind: "approval",
+      family: "command",
+      detail: "git status",
+    });
+    askSink.asked[0]?.answer({ kind: "approval", decision: "allow", message: null });
+    expect(await pending).toEqual({ outcome: { outcome: "selected", optionId: "once" } });
   });
 });
 

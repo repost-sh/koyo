@@ -121,13 +121,20 @@ export class Threads {
   }
 
   /**
-   * Keeps the person's preferences, which the providers follow from now on, and the next session
-   * a thread opens.
+   * Keeps the person's preferences, which the providers follow from now on, updates open sessions
+   * that inherit `defaultMode`, and applies the rest to the next session a thread opens.
    */
   setPreferences(preferences: Preferences): void {
+    const prevMode = this.#config.defaultMode;
     this.#options.store.keepPreferences(preferences);
     this.#preferences = preferences;
     this.#config = this.#follow();
+    const nextMode = this.#config.defaultMode;
+    if (nextMode !== prevMode) {
+      for (const actor of this.#actors.values()) {
+        actor.defaultModeChanged(nextMode);
+      }
+    }
   }
 
   /** Reads the machine's settings again, which the providers follow from now on. */
