@@ -1,17 +1,11 @@
 import KoyoWire
 import SwiftUI
 
-/// The spaces the list swipes between, as the Mac's sidebar marks them at its foot
-/// (`shell/sidebar/foot.rs`), a third larger as the phone draws the Mac's signs, on a capsule of
-/// glass as tall as the bar's buttons, the marks closer together as there are more of them to fit
-/// the bar's line (`along`): a mark for each in the text's colour, the space shown a capsule at full strength, the
-/// others dots, dimmed. Switching springs the one capsule back to a dot as the next grows, a hair
-/// past and settling, the strength easing. A space that isn't shown says what goes on in it, as
-/// its projects would: a spinner up and right of its mark while something works, a dot while
-/// something waits for the person, in the spinner's place, or up and left of the mark while the
-/// spinner has that. Touched or dragged along, as the system's tab bar is, the list goes to the
-/// space under the finger, with a tick for each space it comes to. VoiceOver adjusts it as it
-/// does a page control.
+/// The spaces the list swipes between, matching the Mac sidebar foot's sliding carousel
+/// (`shell/sidebar/foot.rs`): always stays inline on the home bar between Settings and the usage
+/// button. When all spaces fit, every dot renders at full size; when more spaces exist than fit, a
+/// sliding window follows the active space with smaller, softer edge peek dots carrying aggregated
+/// off-screen activity. Dragging across the capsule scrubs smoothly across spaces with haptics.
 struct SpaceMarks: View {
     /// A space as its mark says it: which it is, its name, and what goes on in it.
     struct Mark: Equatable {
@@ -20,25 +14,41 @@ struct SpaceMarks: View {
         let activity: Activity
     }
 
+    /// Visible slice and spacing computed for a bar of a given width.
+    struct Window: Equatable {
+        let range: Range<Int>
+        let hasBefore: Bool
+        let hasAfter: Bool
+        let apart: CGFloat
+    }
+
     let marks: [Mark]
     let shown: Directory.Page.Key?
     /// Shows the space of the key given, as a swipe to it would.
     let show: (Directory.Page.Key) -> Void
-    /// How far apart the marks stand.
-    var apart = Metrics.SpaceMark.loose
+    /// Available horizontal room for the carousel; nil renders all marks at loose spacing.
+    var availableWidth: CGFloat?
 
-    /// The marks as they fit the middle of a bar's line on a screen `wide` wide, clear of what's
-    /// at its sides, the wider of them `beside` wide: none when they'd stand closer together than
-    /// they may.
-    func along(_ wide: CGFloat, beside: CGFloat) -> SpaceMarks? {
+    /// Returns a copy configured as an inline carousel sized for `wide` between `beside` buttons.
+    func carousel(in wide: CGFloat, beside: CGFloat = Metrics.Home.barButton) -> SpaceMarks {
+        var configured = self
+        configured.availableWidth = Self.room(in: wide, beside: beside)
+        return configured
+    }
+
+    /// Computes the visible carousel window for a bar `wide` wide beside `beside`-wide buttons.
+    func window(in wide: CGFloat, beside: CGFloat = Metrics.Home.barButton) -> Window {
+        computeWindow(in: Self.room(in: wide, beside: beside))
+    }
+
+    private static func room(in wide: CGFloat, beside: CGFloat) -> CGFloat {
         let side = Metrics.Home.barSide + beside + Metrics.Home.barGap
-        let dots = CGFloat(marks.count - 1) * Metrics.SpaceMark.dot
-        let drawn = 2 * Metrics.SpaceMark.side + Metrics.SpaceMark.capsule + dots
-        let fitting = (wide - 2 * side - drawn) / CGFloat(marks.count)
-        guard fitting >= Metrics.SpaceMark.tight else { return nil }
-        var along = self
-        along.apart = min(fitting, Metrics.SpaceMark.loose)
-        return along
+        return max(0, wide - 2 * side)
+    }
+
+    private static func baseWidth(slots: Int) -> CGFloat {
+        2 * Metrics.SpaceMark.side + Metrics.SpaceMark.capsule
+            + CGFloat(slots - 1) * Metrics.SpaceMark.dot
     }
 
     /// The place of the space shown among them.
@@ -46,19 +56,82 @@ struct SpaceMarks: View {
         marks.firstIndex { $0.id == shown } ?? 0
     }
 
+    private func computeWindow(in room: CGFloat?) -> Window {
+        let count = marks.count
+        guard count > 0 else {
+            return Window(
+                range: 0..<0,
+                hasBefore: false,
+                hasAfter: false,
+                apart: Metrics.SpaceMark.loose
+            )
+        }
+        guard let room else {
+            return Window(
+                range: 0..<count,
+                hasBefore: false,
+                hasAfter: false,
+                apart: Metrics.SpaceMark.loose
+            )
+        }
+        let overhead =
+            2 * Metrics.SpaceMark.side + Metrics.SpaceMark.capsule - Metrics.SpaceMark.dot
+        let step = Metrics.SpaceMark.dot + Metrics.SpaceMark.tight
+        let maxFit = room > overhead ? Int(floor((room - overhead) / step)) : 1
+        let slots = min(count, max(1, maxFit))
+        let drawn = Self.baseWidth(slots: slots)
+        let apart = ((room - drawn) / CGFloat(slots))
+            .clamped(to: Metrics.SpaceMark.tight...Metrics.SpaceMark.loose)
+        if count <= slots {
+            return Window(range: 0..<count, hasBefore: false, hasAfter: false, apart: apart)
+        }
+        let start = min(max(0, at - slots / 2), count - slots)
+        let end = start + slots
+        return Window(
+            range: start..<end,
+            hasBefore: start > 0,
+            hasAfter: end < count,
+            apart: apart
+        )
+    }
+
     var body: some View {
+        let window = computeWindow(in: availableWidth)
+        let totalWidth = capsuleWidth(for: window)
         HStack(spacing: 0) {
-            ForEach(marks.indices, id: \.self) { index in
-                SpaceMark(shown: index == at, apart: apart, activity: marks[index].activity)
+            ForEach(window.range, id: \.self) { index in
+                let isShown = index == at
+                let peekLeft = window.hasBefore && index == window.range.lowerBound
+                let peekRight = window.hasAfter && index + 1 == window.range.upperBound
+                let peek = !isShown && (peekLeft || peekRight)
+                let activity = activityFor(
+                    index: index,
+                    isShown: isShown,
+                    peekLeft: peekLeft,
+                    peekRight: peekRight
+                )
+                SpaceMark(
+                    shown: isShown,
+                    peek: peek,
+                    apart: window.apart,
+                    activity: activity
+                )
             }
         }
         .padding(.horizontal, Metrics.SpaceMark.side)
         .frame(height: Metrics.Home.barButton)
         .contentShape(.capsule)
         .glassCapsule(interactive: true)
+        .animation(.spring(duration: Metrics.SpaceMark.stretch, bounce: 0.35), value: at)
         .gesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { drag in go(to: index(at: drag.location.x)) }
+                .onChanged { drag in
+                    if (window.hasBefore || window.hasAfter) && abs(drag.translation.width) > 6 {
+                        go(to: scrubbedIndex(at: drag.location.x, width: totalWidth))
+                    } else {
+                        go(to: visibleIndex(at: drag.location.x, window: window))
+                    }
+                }
         )
         .sensoryFeedback(.selection, trigger: at)
         .accessibilityElement()
@@ -73,6 +146,24 @@ struct SpaceMarks: View {
         }
     }
 
+    private func activityFor(
+        index: Int,
+        isShown: Bool,
+        peekLeft: Bool,
+        peekRight: Bool
+    ) -> Activity {
+        if isShown { return Activity() }
+        if peekLeft { return marks[0...index].map(\.activity).together }
+        if peekRight { return marks[index..<marks.count].map(\.activity).together }
+        return marks[index].activity
+    }
+
+    private func capsuleWidth(for window: Window) -> CGFloat {
+        let slots = window.range.count
+        guard slots > 0 else { return 2 * Metrics.SpaceMark.side }
+        return Self.baseWidth(slots: slots) + CGFloat(slots) * window.apart
+    }
+
     /// The space shown and its place among them, as VoiceOver says it.
     private var spoken: String {
         let place = Words.page(at + 1, of: marks.count)
@@ -80,14 +171,21 @@ struct SpaceMarks: View {
         return "\(name), \(place)"
     }
 
-    /// The place of the mark whose room holds `x`, the nearest end's past either end.
-    private func index(at x: CGFloat) -> Int {
+    /// The space index whose visible mark holds `x`.
+    private func visibleIndex(at x: CGFloat, window: Window) -> Int {
         var end = Metrics.SpaceMark.side
-        for index in marks.indices {
-            end += SpaceMark.room(shown: index == at, apart: apart)
+        for index in window.range {
+            end += SpaceMark.room(shown: index == at, apart: window.apart)
             if x < end { return index }
         }
-        return marks.count - 1
+        return max(window.range.lowerBound, window.range.upperBound - 1)
+    }
+
+    /// Maps a horizontal scrub across the carousel pill to `0..<marks.count`.
+    private func scrubbedIndex(at x: CGFloat, width: CGFloat) -> Int {
+        guard width > 0, marks.count > 1 else { return 0 }
+        let fraction = (x / width).clamped(to: 0...1)
+        return min(marks.count - 1, Int((fraction * CGFloat(marks.count)).rounded(.down)))
     }
 
     /// Shows the space at `index`, if there's one there and it isn't shown already.
@@ -97,32 +195,36 @@ struct SpaceMarks: View {
     }
 }
 
-/// One space's mark: a capsule while its space is shown, else a dot, dimmed, with what goes on in
-/// its space laid over it, taking no room, so nothing moves as it comes and goes.
+/// One space's mark: a capsule while its space is shown, a smaller peek dot at carousel edges,
+/// else a regular dot, dimmed, with activity signs laid over it without shifting layout.
 private struct SpaceMark: View {
     @Environment(\.palette) private var palette
     let shown: Bool
+    let peek: Bool
     let apart: CGFloat
     let activity: Activity
 
-    /// How wide the room of a mark is that takes a touch: the mark, and as much again as it
-    /// stands `apart` from the next.
+    /// Horizontal touch room for a mark, kept constant across regular and peek dots so the
+    /// carousel pill width stays rock-steady as the window slides.
     static func room(shown: Bool, apart: CGFloat) -> CGFloat {
         (shown ? Metrics.SpaceMark.capsule : Metrics.SpaceMark.dot) + apart
     }
 
     var body: some View {
+        let dotSize = peek ? Metrics.SpaceMark.peekDot : Metrics.SpaceMark.dot
         Capsule()
             .fill(.primary)
-            .opacity(shown ? 1 : Metrics.SpaceMark.resting)
+            .opacity(shown ? 1 : (peek ? Metrics.SpaceMark.peek : Metrics.SpaceMark.resting))
             .animation(.easeInOut(duration: Metrics.SpaceMark.fade), value: shown)
+            .animation(.easeInOut(duration: Metrics.SpaceMark.fade), value: peek)
             .frame(
-                width: shown ? Metrics.SpaceMark.capsule : Metrics.SpaceMark.dot,
-                height: Metrics.SpaceMark.dot
+                width: shown ? Metrics.SpaceMark.capsule : dotSize,
+                height: dotSize
             )
             .frame(width: Self.room(shown: shown, apart: apart), height: Metrics.SpaceMark.room)
             .overlay { signs }
             .animation(.spring(duration: Metrics.SpaceMark.stretch, bounce: 0.35), value: shown)
+            .animation(.spring(duration: Metrics.SpaceMark.stretch, bounce: 0.35), value: peek)
     }
 
     /// The spinner up and right of the mark's middle while something works, and the dot there

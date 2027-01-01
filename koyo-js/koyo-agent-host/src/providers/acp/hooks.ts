@@ -2,7 +2,8 @@ import type { Place } from "../../place/place";
 import type { AccountLimits } from "../../protocol/limits";
 import type { Catalog, Command } from "../../protocol/methods";
 import type { Item, Mode, ProviderId, Usage } from "../../protocol/model";
-import type { SessionSink, SessionSpec } from "../provider";
+import type { CliChat, CliReport, Koyo } from "../cli";
+import type { Config, SessionSink, SessionSpec } from "../provider";
 import type { ToolBody } from "../shared/bounds";
 import type { Env } from "../shared/environment";
 import type { ElicitationParser } from "./elicitation";
@@ -18,6 +19,35 @@ import type {
   ToolCallPayload,
 } from "./schema";
 import type { PromptWire } from "./turn";
+
+/** A provider's own CLI where it was found: `run` runs it with `args` and gives what it prints. */
+export interface CliBin {
+  readonly executable: string;
+  readonly env: Env;
+  readonly run: (args: readonly string[]) => Promise<string>;
+}
+
+/**
+ * How a provider that also has a CLI of its own runs a chat in it. The CLI takes Koyo's tools
+ * and instructions from what's installed in it, which is its setup.
+ */
+export interface AcpCli {
+  readonly refusal: (config: Config) => string | null;
+  readonly resume: (conversation: string) => string[];
+  readonly ask: (text: string) => string[];
+  readonly adds: (files: string) => string[];
+  readonly own: (config: Config) => string[];
+  readonly prepare: (chat: CliChat, bin: CliBin) => Promise<void>;
+  readonly report: (
+    event: string,
+    payload: unknown,
+    config: Config,
+    mode: Mode | null,
+  ) => CliReport;
+  readonly isSetUp: (bin: CliBin) => Promise<boolean>;
+  readonly setUp: (on: boolean, koyo: Koyo, files: string, bin: CliBin) => Promise<void>;
+  readonly instructions: (config: Config) => string | null;
+}
 
 /** Result of synchronizing Koyo's permission & plan mode onto an ACP session. */
 export interface SyncedMode {
@@ -42,7 +72,7 @@ export interface CustomRequestContext {
 /** Provider-specific observer hooking into live ACP session tool calls and lifecycle. */
 export interface AcpSessionObserver {
   readonly onSession: (sessionId: string, env: Env, wire?: ObserverWire) => void;
-  readonly onModel?: (model: string | null) => void;
+  readonly onModel?: (model: string | null, contextWindow?: number | null) => void;
   readonly onTool: (call: ToolCallPayload, status: Item["status"]) => boolean;
   readonly onChildUpdate?: (sessionId: string, update: SessionUpdate) => void;
   readonly onNotification?: (method: string, params: unknown) => void;
@@ -63,6 +93,11 @@ export interface AcpSessionHooks {
     sessionId: string,
     desired: { readonly permission: Mode | null; readonly plan: boolean },
   ) => Promise<SyncedMode>) | undefined;
+  readonly setModel?: ((
+    rpc: AcpRpc,
+    sessionId: string,
+    model: { readonly modelId: string; readonly contextWindow: number | null },
+  ) => Promise<void>) | undefined;
   readonly fetchCommands?: ((rpc: AcpRpc, sessionId: string) => Promise<Command[]>) | undefined;
   readonly extractLimits?: ((meta: Meta) => AccountLimits | null) | undefined;
   readonly isInteraction?: ((toolCall: ToolCallPayload) => boolean) | undefined;

@@ -89,6 +89,8 @@ package struct ChatThread: Decodable, Hashable, Sendable {
     package let fast: Bool
     /// What it may do without asking; nil for what its agent's settings say.
     package let permission: PermissionMode?
+    /// Chosen context window in tokens; nil for the model's default.
+    package let contextWindow: Int?
     /// Whether a tab shows it: false once it's closed, on any device (D13).
     package let tabOpen: Bool
     /// The parent thread that started this subagent chat; nil for top-level chats.
@@ -101,8 +103,8 @@ package struct ChatThread: Decodable, Hashable, Sendable {
     package let agent: String?
 
     private enum CodingKeys: String, CodingKey {
-        case id, cwd, title, provider, model, effort, fast, permission, tabOpen, parent
-        case sessionId, additionalDirectories, agent
+        case id, cwd, title, provider, model, effort, fast, permission, contextWindow, tabOpen
+        case parent, sessionId, additionalDirectories, agent
     }
 
     package init(from decoder: any Decoder) throws {
@@ -115,6 +117,7 @@ package struct ChatThread: Decodable, Hashable, Sendable {
         effort = try container.decodeIfPresent(Effort.self, forKey: .effort)
         fast = try container.decode(Bool.self, forKey: .fast)
         permission = try container.decodeIfPresent(PermissionMode.self, forKey: .permission)
+        contextWindow = try container.decodeIfPresent(Int.self, forKey: .contextWindow)
         tabOpen = try container.decode(Bool.self, forKey: .tabOpen)
         parent = try container.decodeIfPresent(ThreadParent.self, forKey: .parent)
         sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)

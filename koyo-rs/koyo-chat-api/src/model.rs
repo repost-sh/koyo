@@ -72,10 +72,7 @@ pub enum TitleSource {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the host's record as it's sent, and each of these is its own setting"
-)]
+#[expect(clippy::struct_excessive_bools, reason = "host record, each bool is its own setting")]
 pub struct Thread {
     pub id: ThreadId,
     pub cwd: String,
@@ -88,6 +85,8 @@ pub struct Thread {
     /// The mode chosen for this chat; `None` leaves it to the provider's own settings.
     pub permission: Option<Mode>,
     pub plan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     pub session_id: Option<String>,
     /// The entry of the conversation its next session goes on from, after a person went back.
     pub resume_at: Option<String>,

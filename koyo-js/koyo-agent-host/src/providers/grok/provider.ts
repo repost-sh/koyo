@@ -16,16 +16,18 @@ import {
 } from "./cli";
 import {
   extractGrokMeta,
-  GROK_ACP_ARGS,
   GROK_INSTALL,
   GROK_NAME,
   GROK_SIGN_IN,
+  grokAcpArgs,
   grokAuthMethod,
+  grokDefaultMode,
   grokSessionMeta,
 } from "./meta";
 import {
   forkGrokSession,
   handleGrokRequest,
+  setGrokModel,
   steerGrokTurn,
   syncGrokMode,
 } from "./protocol";
@@ -68,7 +70,7 @@ export class GrokProvider extends AcpProvider {
           + "latest.",
       },
       suspendedUrl: null,
-      args: () => GROK_ACP_ARGS,
+      args: (spec) => grokAcpArgs(spec),
       pickAuthMethod: grokAuthMethod,
       authenticateMeta: { headless: true },
       onMeta: (meta) => {
@@ -83,11 +85,13 @@ export class GrokProvider extends AcpProvider {
       account: () => (account.email === null && account.plan === null
         ? null
         : { email: account.email, plan: account.plan }),
+      defaultMode: grokDefaultMode,
       forkSession: forkGrokSession,
       sessionHooks: {
         supportsSteering: () => true,
         sendSteer: steerGrokTurn,
         sessionMeta: grokSessionMeta,
+        setModel: setGrokModel,
         syncMode: syncGrokMode,
         fetchCommands: fetchGrokCommands,
         koyoTool: grokKoyoTool,

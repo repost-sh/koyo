@@ -30,6 +30,7 @@ impl From<pb::UsageWindow> for AccountWindow {
 enumeration!(AccountProvider {
     Claude,
     Antigravity,
+    Grok,
 });
 
 impl From<Account> for pb::Account {

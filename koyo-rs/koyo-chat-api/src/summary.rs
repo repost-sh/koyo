@@ -47,6 +47,8 @@ pub struct ThreadSummary {
     pub permission: Option<Mode>,
     #[serde(default)]
     pub plan: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
     /// What it was made for, which its agent is briefed on, as the thread has it: none for a
     /// chat, and from a host from before briefs.
     #[serde(default)]

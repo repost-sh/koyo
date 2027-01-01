@@ -10,12 +10,17 @@ use gpui_kit::{AnyElement, Axis, Context, px};
 use crate::settings;
 use crate::shell::{List, Reorder, Shell, on_move};
 
-/// The spaces' `marks` in a row along the foot, in the spaces' order, each by its space's id and
-/// taken up by the row as it's dragged sideways (`foot::mark`): it moves among the others, and
-/// let go its space goes to the slot it's over.
-pub(super) fn row(shell: &Shell, marks: Vec<(u64, AnyElement)>, cx: &Context<Shell>) -> Reorder {
-    let on_drop = on_move(cx, |_, from, to, cx| {
-        settings::update(cx, |settings| settings.move_space(from, to));
+/// The spaces' `marks` in a row along the foot, in the spaces' order starting at `offset`, each
+/// by its space's id and taken up by the row as it's dragged sideways (`foot::mark`): it moves
+/// among the others, and let go its space goes to the slot it's over.
+pub(super) fn row(
+    shell: &Shell,
+    offset: usize,
+    marks: Vec<(u64, AnyElement)>,
+    cx: &Context<Shell>,
+) -> Reorder {
+    let on_drop = on_move(cx, move |_, from, to, cx| {
+        settings::update(cx, |settings| settings.move_space(offset + from, offset + to));
     });
     let list = (List::Spaces, Axis::Horizontal, true);
     Reorder::rows(list, marks, shell.mark_hand.clone(), px(0.), on_drop)

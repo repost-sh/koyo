@@ -8,12 +8,7 @@ import type {
   Run, RunStatus, Stop, SubagentUsage, Thread, Usage,
 } from "../protocol/model";
 import type {
-  ItemBody,
-  Outcome,
-  SessionChange,
-  SubagentChange,
-  SubagentStart,
-  TurnInput,
+  ItemBody, Outcome, SessionChange, SubagentChange, SubagentStart, TurnInput,
 } from "../providers/provider";
 import { canMove, isCompact, isOpen } from "./rules";
 
@@ -51,6 +46,7 @@ export function newThread(
     ...params,
     additionalDirectories: [...(params.additionalDirectories ?? [])],
     agent: params.agent ?? null,
+    contextWindow: params.contextWindow ?? null,
     provider,
     title: "",
     titleSource: "seed",
@@ -103,6 +99,7 @@ export function subagentThread(
     artifacts: [],
     additionalDirectories: [],
     agent: null,
+    contextWindow: null,
     orchestrator: null,
     createdAt: at,
     updatedAt: at,
@@ -429,15 +426,17 @@ export function answeredByNextMessage(request: Request): boolean {
 
 /** `thread` with what `change` names changed; a title given is the person's. */
 export function updatedThread(thread: Thread, change: ThreadChange, at: string): Thread {
+  const { model, effort, permission, contextWindow } = change;
   const updated: Thread = {
     ...thread,
     title: change.title ?? thread.title,
     titleSource: change.title === undefined ? thread.titleSource : "user",
-    model: change.model === undefined ? thread.model : change.model,
-    effort: change.effort === undefined ? thread.effort : change.effort,
+    model: model === undefined ? thread.model : model,
+    effort: effort === undefined ? thread.effort : effort,
     fast: change.fast ?? thread.fast,
-    permission: change.permission === undefined ? thread.permission : change.permission,
+    permission: permission === undefined ? thread.permission : permission,
     plan: change.plan ?? thread.plan,
+    contextWindow: contextWindow === undefined ? thread.contextWindow : contextWindow,
   };
   return Bun.deepEquals(updated, thread) ? thread : { ...updated, updatedAt: at };
 }
@@ -452,12 +451,14 @@ export function settingsChanged(
   defaultMode: Mode | null,
 ): SessionChange {
   const permission = after.permission ?? defaultMode;
+  const cw = after.contextWindow;
   return {
     ...(after.model === before.model ? {} : { model: after.model }),
     ...(after.effort === before.effort ? {} : { effort: after.effort }),
     ...(after.fast === before.fast ? {} : { fast: after.fast }),
     ...(after.permission === before.permission ? {} : { permission }),
     ...(after.plan === before.plan ? {} : { plan: after.plan }),
+    ...(cw === before.contextWindow ? {} : { contextWindow: cw }),
   };
 }
 

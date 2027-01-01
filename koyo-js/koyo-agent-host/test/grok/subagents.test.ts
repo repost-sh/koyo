@@ -131,6 +131,15 @@ describe("GrokObserver and subagent streams", () => {
     observer.onNotification("_x.ai/session_notification", {
       sessionId: "parent-session",
       update: {
+        sessionUpdate: "model_changed",
+        model_id: "grok-4.7",
+        context_window_selection: 500_000,
+      },
+    });
+
+    observer.onNotification("_x.ai/session_notification", {
+      sessionId: "parent-session",
+      update: {
         sessionUpdate: "turn_completed",
         usage: {
           inputTokens: 90_000,
@@ -146,6 +155,7 @@ describe("GrokObserver and subagent streams", () => {
       outputTokens: 2_500,
       cacheReadTokens: 50_000,
       costUsd: 0.10696,
+      contextWindow: 500_000,
     });
 
     observer.onTool({

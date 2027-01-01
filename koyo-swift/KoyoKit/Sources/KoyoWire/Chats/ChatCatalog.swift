@@ -53,6 +53,55 @@ package struct ChatModel: Decodable, Hashable, Sendable {
     package let fast: Bool
     /// Whether it can run in Auto.
     package let auto: Bool
+    /// Selectable context window sizes in tokens, ascending; empty when fixed.
+    package let contextWindows: [Int]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, label, runs, efforts, fast, auto, contextWindows
+    }
+
+    package init(
+        id: String,
+        name: String,
+        label: String,
+        runs: String? = nil,
+        efforts: [Effort],
+        fast: Bool,
+        auto: Bool,
+        contextWindows: [Int] = []
+    ) {
+        self.id = id
+        self.name = name
+        self.label = label
+        self.runs = runs
+        self.efforts = efforts
+        self.fast = fast
+        self.auto = auto
+        self.contextWindows = contextWindows
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        label = try container.decode(String.self, forKey: .label)
+        runs = try container.decodeIfPresent(String.self, forKey: .runs)
+        efforts = try container.decode([Effort].self, forKey: .efforts)
+        fast = try container.decode(Bool.self, forKey: .fast)
+        auto = try container.decode(Bool.self, forKey: .auto)
+        contextWindows =
+            try container.decodeIfPresent([Int].self, forKey: .contextWindows) ?? []
+    }
+
+    /// Context windows offered when this model supports choosing between multiple sizes.
+    package var selectableContextWindows: [Int] {
+        contextWindows.count > 1 ? contextWindows : []
+    }
+
+    /// The default context window when this model advertises multiple sizes.
+    package var defaultContextWindow: Int? {
+        selectableContextWindows.first
+    }
 
     /// What it's called on the composer's chip, as the Mac says it (`model_name`): its label
     /// before any parenthesis.

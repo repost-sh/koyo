@@ -67,6 +67,7 @@ fn model(id: &str, name: &str, fast: bool) -> Model {
         efforts: vec![Effort::Low, Effort::Medium, Effort::High],
         fast,
         auto: false,
+        context_windows: Vec::new(),
     }
 }
 

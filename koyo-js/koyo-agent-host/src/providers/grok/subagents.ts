@@ -31,6 +31,7 @@ import {
 } from "./transcript";
 
 const MAX_BUFFERED_PER_CHILD = 256;
+const DEFAULT_CONTEXT_WINDOW = 256_000;
 const SUBAGENT_ID_LINE = /subagent_id:\s*([0-9a-f-]{8,})/iu;
 const CancelResult = z.unknown();
 
@@ -85,6 +86,7 @@ export class GrokObserver implements AcpSessionObserver {
   #sessionId: string | null = null;
   #cwd: string | null = null;
   #rpc: AcpRpc | null = null;
+  #contextWindow = DEFAULT_CONTEXT_WINDOW;
   #turnUsage: Usage | null = null;
   #disposed = false;
 
@@ -97,6 +99,12 @@ export class GrokObserver implements AcpSessionObserver {
     this.#grokHome = grokHomeDir(env);
     this.#rpc = wire?.rpc ?? null;
     this.#cwd = wire?.cwd ?? null;
+  }
+
+  onModel(_model: string | null, contextWindow?: number | null): void {
+    if (contextWindow !== undefined) {
+      this.#contextWindow = contextWindow ?? DEFAULT_CONTEXT_WINDOW;
+    }
   }
 
   onTool(call: ToolCallPayload, status: Item["status"]): boolean {
@@ -245,6 +253,12 @@ export class GrokObserver implements AcpSessionObserver {
         this.#onTurnCompleted(update.usage);
         return;
       }
+      case "model_changed": {
+        if (update.context_window_selection !== undefined) {
+          this.#contextWindow = update.context_window_selection;
+        }
+        return;
+      }
       case "task_backgrounded":
       case "task_completed":
       case "scheduled_task_created":
@@ -343,7 +357,7 @@ export class GrokObserver implements AcpSessionObserver {
   }
 
   #onTurnCompleted(rawUsage: unknown): void {
-    const usage = parseGrokUsage(rawUsage);
+    const usage = parseGrokUsage(rawUsage, this.#contextWindow);
     if (usage === null) {
       return;
     }

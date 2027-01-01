@@ -9,17 +9,20 @@ package struct ChatSettings: Hashable, Sendable {
     package var effort: Effort?
     package var fast = false
     package var permission: PermissionMode?
+    package var contextWindow: Int?
 
     package init(
         model: String? = nil,
         effort: Effort? = nil,
         fast: Bool = false,
-        permission: PermissionMode? = nil
+        permission: PermissionMode? = nil,
+        contextWindow: Int? = nil
     ) {
         self.model = model
         self.effort = effort
         self.fast = fast
         self.permission = permission
+        self.contextWindow = contextWindow
     }
 
     /// What `thread` is set to.
@@ -28,8 +31,24 @@ package struct ChatSettings: Hashable, Sendable {
             model: thread.model,
             effort: thread.effort,
             fast: thread.fast,
-            permission: thread.permission
+            permission: thread.permission,
+            contextWindow: thread.contextWindow
         )
+    }
+
+    /// The selectable context windows for its model when more than one is offered.
+    package func contextWindows(in catalog: ChatCatalog) -> [Int] {
+        catalog.model(model)?.selectableContextWindows ?? []
+    }
+
+    /// The active context window on its model: the chosen size if supported, else its default.
+    package func contextWindowShown(in catalog: ChatCatalog) -> Int? {
+        guard let listed = catalog.model(model) else { return nil }
+        let offered = listed.selectableContextWindows
+        if let chosen = contextWindow, offered.contains(chosen) {
+            return chosen
+        }
+        return listed.defaultContextWindow
     }
 
     /// The efforts its model thinks at, which the effort chip offers.
@@ -53,6 +72,9 @@ package struct ChatSettings: Hashable, Sendable {
         on.model = chosen.id
         on.effort = effort.flatMap(chosen.fitted)
         on.fast = fast && chosen.fast
+        on.contextWindow = contextWindow.flatMap {
+            chosen.contextWindows.contains($0) ? $0 : nil
+        }
         if (permission ?? catalog.defaultMode) == .auto, !chosen.auto {
             on.permission = .ask
         }
@@ -67,6 +89,9 @@ package struct ChatSettings: Hashable, Sendable {
         if effort != other.effort { change.effort = .some(other.effort) }
         if fast != other.fast { change.fast = other.fast }
         if permission != other.permission { change.permission = .some(other.permission) }
+        if contextWindow != other.contextWindow {
+            change.contextWindow = .some(other.contextWindow)
+        }
         return change
     }
 

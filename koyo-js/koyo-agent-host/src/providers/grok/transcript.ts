@@ -60,6 +60,11 @@ const TurnCompletedUpdate = z.object({
   usage: GrokRawUsage.optional(),
 }).loose();
 
+const ModelChangedUpdate = z.object({
+  sessionUpdate: z.literal("model_changed"),
+  context_window_selection: z.number().int().positive().optional(),
+}).loose();
+
 const BackgroundTaskEvent = z.object({
   sessionUpdate: z.enum([
     "task_backgrounded",
@@ -75,6 +80,7 @@ export const XaiUpdate = z.union([
   SubagentProgressUpdate,
   SubagentFinishedUpdate,
   TurnCompletedUpdate,
+  ModelChangedUpdate,
   BackgroundTaskEvent,
 ]);
 export type XaiUpdate = z.infer<typeof XaiUpdate>;
@@ -115,7 +121,7 @@ export function usageFromFinished(update: SubagentFinished): SubagentUsage | nul
 }
 
 /** Converts Grok's `turn_completed.usage` payload into Koyo's `Usage`. */
-export function parseGrokUsage(raw: unknown): Usage | null {
+export function parseGrokUsage(raw: unknown, contextWindow: number | null = null): Usage | null {
   const parsed = GrokRawUsage.safeParse(raw);
   if (!parsed.success) {
     return null;
@@ -137,7 +143,7 @@ export function parseGrokUsage(raw: unknown): Usage | null {
     cacheCreationTokens,
     costUsd,
     contextTokens: inputTokens > 0 ? inputTokens : null,
-    contextWindow: null,
+    contextWindow,
   };
 }
 

@@ -10,8 +10,12 @@ mod google;
 mod google_cli;
 mod google_ops;
 mod google_statusline;
+mod grok;
+mod grok_billing;
+mod grok_cli;
 mod mark;
 mod model;
+mod quota;
 pub(crate) use google::{GoogleAccount, login_command as google_login_command};
 pub use google_statusline::{ANTIGRAVITY_STATUSLINE, cli_main as antigravity_statusline_main};
 pub(crate) use model::{Provider, Row, View};
@@ -56,6 +60,8 @@ pub struct Accounts {
     trigger: Trigger,
     /// Manual Google Antigravity profiles and passive quota readings.
     google: google::GoogleState,
+    /// Grok (`SpaceXSI`) local account and cached usage readings.
+    grok: grok::GrokState,
     /// The pool's Claude accounts, as the gateway gives them; `None` with no data folder.
     pool: Option<pool::Pool>,
 }
@@ -81,10 +87,12 @@ pub fn init(cx: &mut App) {
             view: View::default(),
             trigger: Trigger::new("accounts-panel"),
             google: google::GoogleState::default(),
+            grok: grok::GrokState::default(),
             pool,
         };
         if let Some(data_dir) = data_dir {
             state.start_google(google::GooglePaths::from_data_dir(&data_dir), cx);
+            state.start_grok(&data_dir, cx);
         }
         state
     });
@@ -162,7 +170,10 @@ pub fn active_antigravity_profile(cx: &App) -> Option<AntigravityProfileConfig> 
 /// Updates account metadata from the host's `ListProviders` response.
 pub fn providers_status_heard(statuses: &[ProviderStatus], cx: &mut App) {
     if let Some(entity) = try_accounts(cx) {
-        entity.update(cx, |accounts, cx| accounts.providers_status_google(statuses, cx));
+        entity.update(cx, |accounts, cx| {
+            accounts.providers_status_google(statuses, cx);
+            accounts.providers_status_grok(statuses, cx);
+        });
     }
 }
 
@@ -187,20 +198,25 @@ pub(crate) fn google_said(cx: &App) -> Option<&str> {
 }
 
 /// The person looks at the accounts, a window of Koyo's come to the front or their phone
-/// following them: Google's quota is read if its reading is old.
+/// following them: Google's and Grok's quotas are read if their readings are old.
 pub fn looked_at(cx: &mut App) {
     if let Some(entity) = try_accounts(cx) {
-        entity.update(cx, |accounts, cx| {
-            accounts.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
-        });
+        entity.update(cx, Accounts::refresh_local_quotas);
     }
 }
 
-/// An Antigravity chat turn ended: refreshes Google quota through `agy --print /usage` if spaced.
-pub fn antigravity_turn_ended(cx: &mut App) {
-    if let Some(entity) = try_accounts(cx) {
+/// A chat turn ended for `provider`: refreshes its quota if spaced.
+pub fn turn_ended(provider: &str, cx: &mut App) {
+    let Some(entity) = try_accounts(cx) else {
+        return;
+    };
+    if provider == crate::providers::ANTIGRAVITY {
         entity.update(cx, |accounts, cx| {
-            accounts.refresh_google_if_due(google_cli::GOOGLE_TURN_REFRESH_MIN_S, cx);
+            accounts.refresh_google_if_due(quota::TURN_REFRESH_MIN_S, cx);
+        });
+    } else if provider == crate::providers::GROK {
+        entity.update(cx, |accounts, cx| {
+            accounts.refresh_grok_if_due(quota::TURN_REFRESH_MIN_S, cx);
         });
     }
 }
@@ -245,11 +261,13 @@ impl Accounts {
         if let Some(email) = &row.key {
             return Box::pin(self.choose(email));
         }
-        self.switch_google(&row.number, cx);
+        if row.provider == Provider::Google {
+            self.switch_google(&row.number, cx);
+        }
         Box::pin(std::future::ready(Ok(())))
     }
 
-    /// Opens the panel over the button, or closes it; open, Google's quota is read if due.
+    /// Opens the panel over the button, or closes it; open, quotas are read if due.
     fn toggle_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (me, view, over) = (cx.entity(), self.view.clone(), window.window_handle());
         self.trigger.toggle_panel(
@@ -258,8 +276,13 @@ impl Accounts {
             cx,
         );
         if self.trigger.is_open(cx) {
-            self.refresh_google_if_due(google_cli::GOOGLE_REFRESH_TTL_S, cx);
+            self.refresh_local_quotas(cx);
         }
+    }
+
+    fn refresh_local_quotas(&mut self, cx: &mut Context<Self>) {
+        self.refresh_google_if_due(quota::REFRESH_TTL_S, cx);
+        self.refresh_grok_if_due(quota::REFRESH_TTL_S, cx);
     }
 }
 

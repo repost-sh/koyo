@@ -246,8 +246,10 @@ fn track_google_quota_auto_enables_statusline_and_multi_provider_button_shows_bo
     let window = cx.add_window(|_, _| AccountsButton::new(accounts.clone()));
     let visual = &mut VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
-    assert!(visual.debug_bounds("accounts-gauge-Anthropic").is_some());
-    assert!(visual.debug_bounds("accounts-gauge-Google").is_some());
+    assert!(visual.debug_bounds("accounts-usage-button").is_some());
+    let tip = cx.read(crate::accounts::button_tip);
+    assert!(tip.contains("Claude"), "tooltip names Claude: {tip}");
+    assert!(tip.contains("Google"), "tooltip names Google: {tip}");
 
     visual.update(|_, cx| {
         settings::update(cx, |s| s.accounts.track_google_quota = false);

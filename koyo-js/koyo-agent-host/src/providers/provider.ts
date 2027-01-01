@@ -114,11 +114,13 @@ export interface SessionSpec {
   readonly additionalDirectories?: readonly string[];
   /** Custom agent profile name (`--agent`). */
   readonly agent?: string | null;
+  /** Context window size in tokens; `null` leaves it to the model's default. */
+  readonly contextWindow?: number | null;
 }
 
 /** A change to a live session's settings. */
 export type SessionChange = Partial<
-  Pick<SessionSpec, "model" | "effort" | "fast" | "permission" | "plan">
+  Pick<SessionSpec, "model" | "effort" | "fast" | "permission" | "plan" | "contextWindow">
 >;
 
 /** A prompt as a session takes it: its id is fresh for every send (T3 adapter pitfall 7). */

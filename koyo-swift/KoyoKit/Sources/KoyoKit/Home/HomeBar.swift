@@ -3,14 +3,11 @@ import KoyoWire
 import SwiftUI
 
 /// The home's bar, floating at the bottom as the foot of the Mac's sidebar does
-/// (`shell/sidebar/foot.rs`), all of it on one line: Settings on a round glass button on the left;
-/// on the right the accounts' usage, which opens the accounts to switch between them
-/// (`AccountsButton`), while a Mac of the pool has any; and on the list paged by the Mac's spaces,
-/// the spaces' marks in the middle of the screen, on a capsule of glass, which a finger drags
-/// along to go between them (`SpaceMarks`), or over the line once there are too many to fit it.
-/// While this phone calls a host again a glass pill says so, as Mail's bar says it's updating
-/// (`ConnectionPill`): between the buttons, or, where the marks are there, over them, the list
-/// under it staying where it is.
+/// (`shell/sidebar/foot.rs`), always on one line: Settings on a round glass button on the left;
+/// on the right the fixed-size usage icon button (`AccountsButton`) while a Mac of the pool has
+/// any accounts; and in the middle the spaces sliding dot carousel (`SpaceMarks`) when there are
+/// two or more pages. While this phone calls a host again a glass pill says so (`ConnectionPill`),
+/// floating cleanly above the carousel or centered between the buttons when there is one space.
 struct HomeBar: View {
     /// The marks of the spaces the list swipes between; none with one page.
     var marks: SpaceMarks?
@@ -21,38 +18,31 @@ struct HomeBar: View {
 
     var body: some View {
         let mac = phone.accountsMac(near: navigator.host)
-        let accounts = mac.flatMap { phone.accounts[$0] } ?? []
-        let along = marks?.along(wide, beside: AccountsButton.width(of: accounts))
+        let carousel = marks?.carousel(in: wide)
         GlassEffectContainer(spacing: Metrics.Home.barGap) {
-            VStack(spacing: Metrics.Home.overLine) {
-                if let marks, along == nil {
-                    marks
-                        .accessibilityIdentifier("spaces")
-                }
-                line(along, accountsOf: mac)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.primary)
-            .padding(.horizontal, Metrics.Home.barSide)
-            .padding(.bottom, -Metrics.Home.barSink)
+            line(carousel, accountsOf: mac)
+                .buttonStyle(.plain)
+                .foregroundStyle(.primary)
+                .padding(.horizontal, Metrics.Home.barSide)
+                .padding(.bottom, -Metrics.Home.barSink)
         }
     }
 
-    /// The buttons at the line's sides, the accounts those of `mac`, and in its middle the marks
-    /// that fit it, `along`.
-    private func line(_ along: SpaceMarks?, accountsOf mac: DeviceKey?) -> some View {
+    /// The buttons at the line's sides, the usage button for `mac`, and the spaces carousel in
+    /// the middle.
+    private func line(_ carousel: SpaceMarks?, accountsOf mac: DeviceKey?) -> some View {
         HStack(spacing: Metrics.Home.barGap) {
             settings
             Spacer(minLength: 0)
-            if along == nil {
+            if carousel == nil {
                 reconnecting
                 Spacer(minLength: 0)
             }
             if let mac { AccountsButton(mac: mac) }
         }
-        .overlay { along?.accessibilityIdentifier("spaces") }
+        .overlay { carousel?.accessibilityIdentifier("spaces") }
         .overlay(alignment: .top) {
-            if along != nil {
+            if carousel != nil {
                 reconnecting
                     .frame(height: 0, alignment: .bottom)
                     .offset(y: -Metrics.Home.overLine)

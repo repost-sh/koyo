@@ -4,10 +4,7 @@ import { HostError } from "../../protocol/errors";
 import type { Catalog, Command, ProviderStatus } from "../../protocol/methods";
 import type { Mode, ProviderId } from "../../protocol/model";
 import {
-  type CliChat,
   cliEnv,
-  type CliReport,
-  type Koyo,
   type ProviderCli,
   refused,
 } from "../cli";
@@ -28,6 +25,7 @@ import { type Env, loginEnvironment, output } from "../shared/environment";
 import type { Harness } from "../shared/harnesses";
 import { type ByWhose, whose } from "../shared/whose";
 import { runAcpFork } from "./handshake";
+import type { AcpCli, CliBin } from "./hooks";
 import { catalogFromAcp } from "./mapping";
 import { koyoMcpServers } from "./mcp";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
@@ -35,6 +33,7 @@ import type { AcpRpc, AcpTransport } from "./rpc";
 import type { AcpMcpServer, InitializeResult, Meta } from "./schema";
 import { type AcpLaunch, AcpSession, type AcpSessionHooks } from "./session";
 
+export type { AcpCli, CliBin } from "./hooks";
 export { koyoMcpServers } from "./mcp";
 
 const EMPTY_CATALOG: Catalog = { models: [], commands: [], defaultMode: null, defaultModel: null };
@@ -65,44 +64,6 @@ export interface AcpProviderDeps {
   readonly stopMs?: number;
 }
 
-/** A provider's own CLI where it was found: `run` runs it with `args` and gives what it prints. */
-export interface CliBin {
-  readonly executable: string;
-  readonly env: Env;
-  readonly run: (args: readonly string[]) => Promise<string>;
-}
-
-/**
- * How a provider that also has a CLI of its own runs a chat in it. The CLI takes Koyo's tools
- * and instructions from what's installed in it, which is its setup.
- */
-export interface AcpCli {
-  /** Why it can't under Koyo's settings, if it can't. */
-  readonly refusal: (config: Config) => string | null;
-  /** The arguments that have it go on in `conversation`. */
-  readonly resume: (conversation: string) => string[];
-  /** The arguments that have it start with `text` as the person's first message. */
-  readonly ask: (text: string) => string[];
-  /** Koyo's own arguments, naming the files in the folder `files`. */
-  readonly adds: (files: string) => string[];
-  /** What the person's settings come to as its arguments, after Koyo's. */
-  readonly own: (config: Config) => string[];
-  /** Writes the files `adds` names, and brings its setup, if it's done, up to the chat's Koyo. */
-  readonly prepare: (chat: CliChat, bin: CliBin) => Promise<void>;
-  readonly report: (
-    event: string,
-    payload: unknown,
-    config: Config,
-    mode: Mode | null,
-  ) => CliReport;
-  /** Whether Koyo is set up in the CLI. */
-  readonly isSetUp: (bin: CliBin) => Promise<boolean>;
-  /** Sets Koyo up in it as `koyo` has it, from the folder `files`, or takes it out. */
-  readonly setUp: (on: boolean, koyo: Koyo, files: string, bin: CliBin) => Promise<void>;
-  /** What Koyo adds to its instructions once it's set up. */
-  readonly instructions: (config: Config) => string | null;
-}
-
 /** Vendor-specific hooks and metadata defining an ACP-backed `Provider`. */
 export interface AcpProviderSpec {
   readonly id: ProviderId;
@@ -125,6 +86,7 @@ export interface AcpProviderSpec {
   readonly prepare?: (env: Env) => Promise<void>;
   readonly onMeta?: (meta: Meta) => void;
   readonly account?: () => ProviderStatus["account"];
+  readonly defaultMode?: (env: Env) => Promise<Mode | null>;
   readonly readyMessage?: (version: string | null) => string | null;
   readonly forkSession?: ((
     rpc: AcpRpc,
@@ -162,6 +124,7 @@ export class AcpProvider implements Provider, ChatView {
   readonly #commandsProbed = new Set<string>();
   #env: Promise<Env> | undefined;
   #config: Config = DEFAULT_CONFIG;
+  #defaultMode: Mode | null | undefined;
   /** Where its CLI was last found, whose probes, catalogs and commands are kept. */
   #executable: string | undefined;
 
@@ -197,6 +160,7 @@ export class AcpProvider implements Provider, ChatView {
     this.#catalogs.clear();
     this.#commands.clear();
     this.#commandsProbed.clear();
+    this.#defaultMode = undefined;
   }
 
   async status(refresh: boolean): Promise<ProviderReport> {
@@ -244,10 +208,12 @@ export class AcpProvider implements Provider, ChatView {
     if (outcome.kind === "signed_out") {
       return EMPTY_CATALOG;
     }
+    this.#defaultMode ??= (await this.#spec.defaultMode?.(found.env)) ?? null;
     const { commands: _ignored, ...body } = catalogFromAcp({
       configOptions: outcome.session.configOptions,
       legacyModels: outcome.session.models,
       availableModes: outcome.session.modes?.availableModes?.map((mode) => mode.id),
+      defaultMode: this.#defaultMode,
     }, this.#spec.sessionHooks?.mapCatalog);
     this.#catalogs.set(cwd, body);
     return { ...body, commands: this.#commands.get(cwd) ?? [] };
@@ -267,7 +233,9 @@ export class AcpProvider implements Provider, ChatView {
       ...this.#spec.sessionHooks,
       onCatalog: (cwd, catalog) => {
         const { commands: _ignored, ...body } = catalog;
-        this.#catalogs.set(cwd, body);
+        const defaultMode = body.defaultMode ?? this.#catalogs.get(cwd)?.defaultMode
+          ?? this.#defaultMode ?? null;
+        this.#catalogs.set(cwd, { ...body, defaultMode });
       },
       onCommands: (cwd, commands) => {
         this.#commands.set(cwd, commands);

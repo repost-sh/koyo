@@ -93,6 +93,7 @@ pub fn create(shared: &Arc<Shared>, host: DeviceId, cwd: String) -> Result<Threa
         fast: false,
         permission: None,
         plan: false,
+        context_window: None,
         brief: None,
         additional_directories: Vec::new(),
         agent: None,

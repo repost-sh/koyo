@@ -106,5 +106,6 @@ export function summary(
     updatedAt: thread.updatedAt,
     brief: thread.brief,
     said,
+    contextWindow: thread.contextWindow,
   };
 }

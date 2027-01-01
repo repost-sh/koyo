@@ -21,7 +21,7 @@ import {
   THREAD_STATUS,
 } from "./enums";
 import { wireBeside } from "./thread";
-import { orNone, orNull } from "./values";
+import { countOrNone, orNone, orNull } from "./values";
 
 /** A chat as lists show it, as the wire has it. */
 export function wireSummary(summary: ThreadSummary): pb.ThreadSummary {
@@ -44,6 +44,7 @@ export function wireSummary(summary: ThreadSummary): pb.ThreadSummary {
     updatedAt: summary.updatedAt,
     brief: BRIEF.wireOrNone(summary.brief),
     said: orNone(summary.said),
+    contextWindow: countOrNone(summary.contextWindow),
   });
 }
 
@@ -161,6 +162,7 @@ export function wireCatalog(catalog: Catalog): chat.Catalog {
       efforts: model.efforts.map((effort) => EFFORT.wire(effort)),
       fast: model.fast,
       auto: model.auto,
+      contextWindows: (model.contextWindows ?? []).map((tokens) => BigInt(tokens)),
     })),
     commands: catalog.commands.map((command) => ({
       name: command.name,

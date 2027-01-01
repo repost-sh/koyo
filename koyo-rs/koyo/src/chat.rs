@@ -423,11 +423,10 @@ impl Chats {
                 Event::ThreadSummary(summary) => {
                     self.tell_of(&summary, cx);
                     let was = self.summaries.get(&summary.id);
-                    if summary.provider == crate::providers::ANTIGRAVITY
-                        && was.is_some_and(|was| was.status == Status::Working)
+                    if was.is_some_and(|was| was.status == Status::Working)
                         && summary.status != Status::Working
                     {
-                        crate::accounts::antigravity_turn_ended(cx);
+                        crate::accounts::turn_ended(&summary.provider, cx);
                     }
                     shown |= was.is_none_or(|was| Shown::of(was) != Shown::of(&summary));
                     self.summaries.insert(summary.id.clone(), summary);

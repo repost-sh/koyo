@@ -158,7 +158,8 @@ export class AcpSession implements ProviderSession {
       return "reopen";
     }
     const changed = change.model !== undefined || change.effort !== undefined
-      || change.fast !== undefined || change.permission !== undefined || change.plan !== undefined;
+      || change.fast !== undefined || change.permission !== undefined || change.plan !== undefined
+      || change.contextWindow !== undefined;
     if (changed) {
       this.#then(async () => {
         await this.#applyChange(change);
@@ -273,6 +274,9 @@ export class AcpSession implements ProviderSession {
       await this.#applyChange({
         ...(this.#spec.model === null ? {} : { model: this.#spec.model }),
         ...(this.#spec.effort === null ? {} : { effort: this.#spec.effort }),
+        ...(this.#spec.contextWindow === undefined || this.#spec.contextWindow === null
+          ? {}
+          : { contextWindow: this.#spec.contextWindow }),
         fast: this.#spec.fast,
         permission: this.#spec.permission,
         plan: this.#spec.plan,
@@ -290,7 +294,7 @@ export class AcpSession implements ProviderSession {
       ?? findModelOption(this.#configOptions)?.currentValue
       ?? this.#legacyModels?.currentModelId
       ?? null;
-    this.#observer?.onModel?.(model);
+    this.#observer?.onModel?.(model, this.#spec.contextWindow ?? null);
     this.#sink.event({
       type: "session.ready",
       mode: this.#spec.permission ?? "ask",
@@ -371,8 +375,11 @@ export class AcpSession implements ProviderSession {
       availableModes: this.#availableModes,
       currentModeId: this.#currentModeId,
       nativeAuto: this.#nativeAuto,
+      model: this.#spec.model,
+      contextWindow: this.#spec.contextWindow ?? null,
       permission: this.#spec.permission,
       plan: this.#spec.plan,
+      setModel: this.#deps.setModel,
       syncMode: this.#deps.syncMode,
     }, change);
     this.#currentModeId = applied.currentModeId;
@@ -380,8 +387,8 @@ export class AcpSession implements ProviderSession {
     if (applied.optionsChanged) {
       this.#updateOptions(applied.configOptions);
     }
-    if (change.model !== undefined) {
-      this.#observer?.onModel?.(change.model);
+    if (change.model !== undefined || change.contextWindow !== undefined) {
+      this.#observer?.onModel?.(this.#spec.model, this.#spec.contextWindow ?? null);
     }
   }
 

@@ -9,6 +9,7 @@ package struct ThreadChange: Encodable, Hashable, Sendable {
     package var effort: Effort??
     package var fast: Bool?
     package var permission: PermissionMode??
+    package var contextWindow: Int??
 
     /// What asks nothing of the chat `thread`, for what's to change to go over.
     package init(thread: String) {

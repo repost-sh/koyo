@@ -14,7 +14,8 @@ use serde::{Deserialize, Serialize};
 
 use super::google_cli::{row_for, windows_from_live};
 use super::google_statusline::{STATUSLINE_CHAIN_FILE, agy_settings_path, shell_quote};
-use super::model::{Row, WEEKLY_PERIOD_S};
+use super::model::Row;
+use super::quota::{QuotaRefreshGate, QuotaWindow, SAME_READING_FRESH_S};
 
 /// File name under Koyo's data directory holding non-secret Google profile metadata.
 pub const GOOGLE_ACCOUNTS_FILE: &str = "google-accounts.json";
@@ -24,14 +25,8 @@ pub const GOOGLE_USAGE_FILE: &str = "google-usage.json";
 pub const SYSTEM_PROFILE_ID: &str = "system";
 /// Fallback cache key when `statusLine` JSON omits `email`.
 pub const DEFAULT_EMAIL_KEY: &str = "default";
-/// Freshness window (seconds) within which an identical quota reading skips rewriting disk.
-pub const SAME_READING_FRESH_S: f64 = 60.0;
 const SYSTEM_LABEL: &str = "Default (~/.gemini)";
 const PROFILES_SUBDIR: [&str; 3] = ["agents", "antigravity", "profiles"];
-
-fn default_period_s() -> f64 {
-    WEEKLY_PERIOD_S
-}
 
 /// Cached passive quota readings for Google accounts, keyed by lowercase email or `"default"`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -47,7 +42,7 @@ pub struct GoogleUsageReading {
     pub plan_tier: Option<String>,
     pub measured_at: f64,
     #[serde(default)]
-    pub windows: Vec<GoogleQuotaWindow>,
+    pub windows: Vec<QuotaWindow>,
 }
 
 impl GoogleUsageReading {
@@ -57,16 +52,6 @@ impl GoogleUsageReading {
             && self.plan_tier == other.plan_tier
             && self.windows == other.windows
     }
-}
-
-/// One quota window inside a [`GoogleUsageReading`].
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct GoogleQuotaWindow {
-    pub label: String,
-    pub used_percent: f64,
-    pub resets_at: Option<f64>,
-    #[serde(default = "default_period_s")]
-    pub period_s: f64,
 }
 
 /// Normalizes an optional email into the cache key used in [`GoogleUsageCache`].
@@ -157,8 +142,7 @@ pub struct GoogleState {
     pub paths: Option<GooglePaths>,
     pub loaded: bool,
     pub executable: Option<PathBuf>,
-    pub refreshing: bool,
-    pub last_attempt_at: Option<f64>,
+    pub(super) gate: QuotaRefreshGate,
     pub store: GoogleStore,
     pub usage: GoogleUsageCache,
     pub statusline_enabled: bool,
@@ -240,7 +224,7 @@ impl GoogleState {
 
     /// Records quota windows for the active Google account (from `agy --print /usage` or ACP),
     /// preserving any existing email/plan metadata on its cache entry.
-    pub fn record_windows(&mut self, windows: Vec<GoogleQuotaWindow>, now_s: f64) -> bool {
+    pub fn record_windows(&mut self, windows: Vec<QuotaWindow>, now_s: f64) -> bool {
         if windows.is_empty() {
             return false;
         }

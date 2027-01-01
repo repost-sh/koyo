@@ -278,6 +278,8 @@ message Model {
   bool fast = 6;
   // Whether it's the provider's choice of model, made as it runs.
   bool auto = 7;
+  // The context window sizes the model can run at, in tokens; empty when fixed.
+  repeated uint64 context_windows = 8;
 }
 
 // A command a provider offers.
@@ -378,6 +380,8 @@ message CreateThreadRequest {
   repeated string additional_directories = 9;
   // Custom agent profile name selected for the chat, if any.
   optional string agent = 10;
+  // Context window size in tokens; none leaves it to the model's default.
+  optional uint64 context_window = 11;
 }
 
 // The chat made.
@@ -485,6 +489,14 @@ message UpdateThreadRequest {
   ModeChoice permission = 6;
   // Whether its agent plans before it acts.
   optional bool plan = 7;
+  // Its context window size in tokens.
+  ContextWindowChoice context_window = 8;
+}
+
+// A chat's context window size, chosen.
+message ContextWindowChoice {
+  // The context window size in tokens; none leaves it to the model's default.
+  optional uint64 context_window = 1;
 }
 
 // A chat's model, chosen.

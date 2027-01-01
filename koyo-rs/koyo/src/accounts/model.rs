@@ -55,6 +55,51 @@ pub enum Provider {
     Anthropic,
     /// Google Antigravity's: manually switched profiles with passive quota readings.
     Google,
+    /// Grok (`SpaceXSI`): local CLI login with plan credit usage readings.
+    Grok,
+}
+
+impl Provider {
+    /// Account providers in display order.
+    pub const ALL: [Self; 3] = [Self::Anthropic, Self::Google, Self::Grok];
+
+    /// Percent threshold above which this provider's gauge turns red.
+    pub fn warning_line(self) -> f64 {
+        match self {
+            Self::Anthropic | Self::Grok => LINE,
+            Self::Google => GOOGLE_LINE,
+        }
+    }
+
+    /// Human-readable provider name for tooltips and fallbacks.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Anthropic => "Claude",
+            Self::Google => "Google",
+            Self::Grok => crate::providers::display_name(crate::providers::GROK),
+        }
+    }
+}
+
+/// How near its warning threshold a usage window stands, ordered by urgency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum UsageLevel {
+    Unknown,
+    Calm,
+    Near,
+    Over,
+}
+
+impl UsageLevel {
+    /// Classifies `used` percent against `line`.
+    pub fn of(used: Option<f64>, line: f64) -> Self {
+        match used {
+            None => Self::Unknown,
+            Some(pct) if pct >= line => Self::Over,
+            Some(pct) if pct >= line - NEAR_LINE => Self::Near,
+            Some(_) => Self::Calm,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +143,10 @@ pub const WEEKLY_PERIOD_S: f64 = 7. * 86_400.;
 
 /// What a window is coloured against: red at it, amber nearing it.
 pub const LINE: f64 = 90.;
+/// Usage above which a Google quota gauge turns red.
+pub const GOOGLE_LINE: f64 = 95.;
+/// How far under its line a window turns amber.
+pub const NEAR_LINE: f64 = 15.;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {

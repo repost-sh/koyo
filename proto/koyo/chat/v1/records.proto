@@ -68,6 +68,8 @@ message Thread {
   optional string agent = 28;
   // Orchestrator planner and executor state, when the chat runs an Orchestrator model.
   Orchestrator orchestrator = 29;
+  // Context window size in tokens; none leaves it to the model's default.
+  optional uint64 context_window = 30;
 }
 
 // Where a chat's title came from.
@@ -879,6 +881,8 @@ message ThreadSummary {
   Brief brief = 17;
   // The start of what was said last in it, on one line, as a tab's row shows it.
   optional string said = 18;
+  // Context window size in tokens; none leaves it to the model's default.
+  optional uint64 context_window = 19;
 }
 
 // What a chat is doing.

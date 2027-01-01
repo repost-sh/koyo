@@ -324,6 +324,8 @@ enum AccountProvider {
   ACCOUNT_PROVIDER_CLAUDE = 1;
   // Google Antigravity.
   ACCOUNT_PROVIDER_ANTIGRAVITY = 2;
+  // SpaceXSI (Grok).
+  ACCOUNT_PROVIDER_GROK = 3;
 }
 
 // An account Koyo shows.

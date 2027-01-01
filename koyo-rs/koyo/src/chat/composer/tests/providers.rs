@@ -170,3 +170,33 @@ fn unsupported_capabilities_gate_plan_compact_and_rewind(cx: &mut TestAppContext
     let error = composer.read_with(cx, |composer, _| composer.error.clone());
     assert!(error.is_none(), "compact ignored when unsupported");
 }
+
+#[test]
+fn grouped_model_menu_shows_context_window_options_for_active_model() {
+    let mut grok_model = model("grok-4.7", &[Effort::High, Effort::Xhigh], false, true);
+    grok_model.context_windows = vec![256_000, 500_000];
+    let grok = Catalog {
+        models: vec![grok_model],
+        commands: Vec::new(),
+        default_mode: Some(koyo_agent::model::Mode::Auto),
+        default_model: Some("grok-4.7".into()),
+    };
+    let groups = [("grok", &grok)];
+    let mut current = Settings {
+        provider: "grok".to_owned(),
+        model: Some("grok-4.7".to_owned()),
+        ..Settings::default()
+    };
+    let (items, _) = grouped_rows(&groups, &current, false);
+    assert_eq!(items.len(), 3, "1 model + 2 context window options");
+    assert_eq!(items[1].label.as_ref(), "256K context");
+    assert!(items[1].apart);
+    assert!(items[1].checked, "defaults to first context window");
+    assert_eq!(items[2].label.as_ref(), "500K context");
+    assert!(!items[2].checked);
+
+    current.context_window = Some(500_000);
+    let (items, _) = grouped_rows(&groups, &current, false);
+    assert!(!items[1].checked);
+    assert!(items[2].checked, "reflects selected 500K context window");
+}

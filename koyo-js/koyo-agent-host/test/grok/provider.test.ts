@@ -60,6 +60,7 @@ const SAMPLE_MODELS = {
       modelId: "grok-4.7",
       name: "Grok 4.7",
       _meta: {
+        contextWindows: [256_000, 500_000],
         reasoningEfforts: [
           { value: "xhigh" },
           { value: "high" },
@@ -72,6 +73,7 @@ const SAMPLE_MODELS = {
       modelId: "grok-4.5",
       name: "Grok 4.5",
       _meta: {
+        contextWindows: [256_000],
         reasoningEfforts: [{ value: "high" }, { value: "medium" }, { value: "low" }],
       },
     },
@@ -248,8 +250,18 @@ describe("GrokProvider", () => {
     const catalog = await provider.catalog("/work/demo");
     expect(catalog.defaultModel).toBe("grok-4.7");
     expect(catalog.models).toMatchObject([
-      { id: "grok-4.7", efforts: ["low", "medium", "high", "xhigh"] },
-      { id: "grok-4.5", efforts: ["low", "medium", "high"] },
+      {
+        id: "grok-4.7",
+        efforts: ["low", "medium", "high", "xhigh"],
+        auto: true,
+        contextWindows: [256_000, 500_000],
+      },
+      {
+        id: "grok-4.5",
+        efforts: ["low", "medium", "high"],
+        auto: true,
+        contextWindows: [],
+      },
     ]);
     expect(catalog.commands).toEqual([
       { name: "compact", description: "Compact history", argumentHint: null },
@@ -293,17 +305,21 @@ describe("GrokProvider", () => {
     async () => {
       const packets: RpcPacket[] = [];
       let finishPrompt: (() => void) | undefined;
-      const provider = makeProvider(() => makePeer({
-        cachedToken: true,
-        onPacket: (packet) => {
-          packets.push(packet);
-        },
-        onPrompt: (packet, peer) => {
-          finishPrompt = () => {
-            peer.reply(packet.id, { stopReason: "end_turn" });
-          };
-        },
-      }));
+      const launches: AcpLaunch[] = [];
+      const provider = makeProvider((launch) => {
+        launches.push(launch);
+        return makePeer({
+          cachedToken: true,
+          onPacket: (packet) => {
+            packets.push(packet);
+          },
+          onPrompt: (packet, peer) => {
+            finishPrompt = () => {
+              peer.reply(packet.id, { stopReason: "end_turn" });
+            };
+          },
+        });
+      });
       expect(GROK_CAPABILITIES).toMatchObject({
         steer: true,
         resume: true,
@@ -333,6 +349,7 @@ describe("GrokProvider", () => {
         fast: false,
         permission: "full_access",
         plan: true,
+        contextWindow: 500_000,
         progress: false,
         instructions: true,
         koyoTools: null,
@@ -349,6 +366,14 @@ describe("GrokProvider", () => {
       const planParams = JSON.stringify({ sessionId: "grok-session", modeId: "plan" });
       expect(packets.some((p) => p.method === "session/set_mode"
         && JSON.stringify(p.params) === planParams)).toBe(true);
+      expect(launches.at(-1)?.args).toContain("--always-approve");
+      const setModelParams = JSON.stringify({
+        sessionId: "grok-session",
+        modelId: "grok-4.7",
+        _meta: { contextWindow: 500_000 },
+      });
+      expect(packets.some((p) => p.method === "session/set_model"
+        && JSON.stringify(p.params) === setModelParams)).toBe(true);
       expect(session.steer({
         promptId: p2,
         text: "Focus on tests",
@@ -366,6 +391,16 @@ describe("GrokProvider", () => {
       await Bun.sleep(20);
       expect(events.some((e) => e.type === "turn.finished" && e.outcome === "completed"))
         .toBe(true);
+      expect(session.configure({ contextWindow: 256_000 })).toBe("applied");
+      await Bun.sleep(20);
+      const shrinkParams = JSON.stringify({
+        sessionId: "grok-session",
+        modelId: "grok-4.7",
+        _meta: { contextWindow: 256_000 },
+      });
+      expect(packets.some((p) => p.method === "session/set_model"
+        && JSON.stringify(p.params) === shrinkParams)).toBe(true);
+      expect(session.configure({ permission: "ask" })).toBe("reopen");
       await session.close();
     });
 

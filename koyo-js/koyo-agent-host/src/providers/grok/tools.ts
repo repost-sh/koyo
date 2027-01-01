@@ -124,6 +124,7 @@ export function mapGrokTool(
       },
     },
     status: mapped.status,
+    command: mapped.command ?? commandOf(fields),
   };
 }
 

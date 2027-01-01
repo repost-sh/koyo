@@ -37,6 +37,7 @@ fn a_thread_made_with_a_brief_keeps_it_and_one_from_before_briefs_has_none() {
         fast: false,
         permission: None,
         plan: false,
+        context_window: None,
         brief,
         additional_directories: Vec::new(),
         agent: None,

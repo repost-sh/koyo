@@ -45,6 +45,7 @@ export function specFor(
     brief: thread.brief,
     additionalDirectories: thread.additionalDirectories,
     agent: thread.agent,
+    contextWindow: thread.contextWindow,
   };
 }
 

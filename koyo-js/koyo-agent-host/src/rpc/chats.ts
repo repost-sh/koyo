@@ -19,7 +19,7 @@ import {
   wireThreadsEvent,
 } from "./convert/lists";
 import { wireAttachment, wireBeside, wireRows, wireThread } from "./convert/thread";
-import { id, orNull } from "./convert/values";
+import { countOrNull, id, orNull } from "./convert/values";
 import { ended, Feed } from "./feed";
 import { caller, session } from "./served";
 import { turnCalls } from "./turns";
@@ -126,6 +126,7 @@ export function chatService(served: Served): ServiceImpl<typeof pb.ChatService> 
         brief: BRIEF.readOrNone(request.brief, "A brief"),
         additionalDirectories: request.additionalDirectories,
         agent: orNull(request.agent),
+        contextWindow: countOrNull(request.contextWindow),
       });
       return { thread: wireThread(thread), told: told(context) };
     },

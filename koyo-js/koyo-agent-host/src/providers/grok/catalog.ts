@@ -27,6 +27,7 @@ const GrokModelOption = z.object({
 }).loose();
 
 const GrokModelMeta = z.object({
+  contextWindows: z.array(z.number().int().positive()).optional(),
   reasoningEfforts: z.array(GrokEffortOption).optional(),
   modelOptions: z.array(GrokModelOption).optional(),
 }).loose();
@@ -34,8 +35,8 @@ type GrokModelMeta = z.infer<typeof GrokModelMeta>;
 
 /**
  * Applies Grok-specific catalog normalization on top of the vendor-neutral ACP catalog:
- * maps per-model `reasoningEfforts` from `models.availableModels[*]._meta` and detects
- * per-model `fast` support from `_meta.modelOptions` or a session `fast` config option.
+ * maps per-model `reasoningEfforts`, `contextWindows`, `fast` support, and exposes Grok's
+ * native `auto` permission mode on every model.
  */
 export function grokCatalog(catalog: Catalog, input: AcpCatalogInput): Catalog {
   const { byId, anyModelOptions } = parseModelMeta(input.legacyModels);
@@ -49,6 +50,8 @@ export function grokCatalog(catalog: Catalog, input: AcpCatalogInput): Catalog {
       ...model,
       efforts: grokModelEfforts(meta, model.efforts),
       fast,
+      auto: true,
+      contextWindows: grokContextWindows(meta),
     };
   });
   return { ...catalog, models };
@@ -99,4 +102,13 @@ function grokModelEfforts(
     }
   }
   return found.size === 0 ? [] : Effort.options.filter((level) => found.has(level));
+}
+
+function grokContextWindows(meta: GrokModelMeta | undefined): number[] {
+  const listed = meta?.contextWindows;
+  if (listed === undefined || listed.length === 0) {
+    return [];
+  }
+  const unique = [...new Set(listed)].sort((a, b) => a - b);
+  return unique.length > 1 ? unique : [];
 }

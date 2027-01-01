@@ -6,7 +6,7 @@ import { HOST_VERSION } from "../../protocol/build";
 import type { Mode } from "../../protocol/model";
 import type { SessionChange } from "../provider";
 import type { Env } from "../shared/environment";
-import type { SyncedMode } from "./hooks";
+import type { AcpSessionHooks } from "./hooks";
 import {
   acpValueForEffort,
   findEffortOption,
@@ -205,13 +205,12 @@ export async function applyAcpChange(
     readonly availableModes: readonly string[];
     readonly currentModeId: string | null;
     readonly nativeAuto: boolean;
+    readonly model: string | null;
+    readonly contextWindow: number | null;
     readonly permission: Mode | null;
     readonly plan: boolean;
-    readonly syncMode?: ((
-      rpc: AcpRpc,
-      sessionId: string,
-      desired: { readonly permission: Mode | null; readonly plan: boolean },
-    ) => Promise<SyncedMode>) | undefined;
+    readonly setModel?: AcpSessionHooks["setModel"];
+    readonly syncMode?: AcpSessionHooks["syncMode"];
   },
   change: SessionChange,
 ): Promise<{
@@ -232,8 +231,22 @@ export async function applyAcpChange(
     options = await setAcpConfigOption(rpc, state.sessionId, options, { option, value });
     optionsChanged = true;
   };
-  if (change.model !== undefined && change.model !== null) {
-    await applyOption(findModelOption(options), change.model);
+  const modelChanged = change.model !== undefined || change.contextWindow !== undefined;
+  if (modelChanged) {
+    const modelOpt = findModelOption(options);
+    const modelId = change.model ?? state.model ?? modelOpt?.currentValue ?? null;
+    const contextWindow = change.contextWindow === undefined
+      ? state.contextWindow
+      : change.contextWindow;
+    if (state.setModel !== undefined && modelId !== null) {
+      await state.setModel(rpc, state.sessionId, { modelId, contextWindow });
+      if (modelOpt !== undefined && modelOpt.currentValue !== modelId) {
+        options = withOptionValue(options, modelOpt.id, modelId);
+        optionsChanged = true;
+      }
+    } else if (change.model !== undefined && change.model !== null) {
+      await applyOption(modelOpt, change.model);
+    }
   }
   if (change.effort !== undefined && change.effort !== null) {
     const effortOpt = findEffortOption(options);

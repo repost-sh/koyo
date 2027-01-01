@@ -58,6 +58,7 @@ fn replica(progress: Option<Plan>, items: Vec<Item>, beside: Beside) -> Replica 
             fast: false,
             permission: None,
             plan: false,
+            context_window: None,
             session_id: None,
             resume_at: None,
             files_settled_at: None,

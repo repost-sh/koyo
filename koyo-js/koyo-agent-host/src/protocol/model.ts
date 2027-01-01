@@ -137,6 +137,8 @@ export const Thread = z.object({
   agent: z.string().nullable().default(null),
   /** Live planner/executor state when the chat runs an Orchestrator model. */
   orchestrator: Orchestrator.nullable().default(null),
+  /** Context window size in tokens; `null` leaves it to the model's default. */
+  contextWindow: Count.nullable().default(null),
   createdAt: Time,
   updatedAt: Time,
   readAt: Time.nullable(),
@@ -482,5 +484,6 @@ export const ThreadSummary = z.object({
    * line (`opening`), as a tab's row shows it; null before anything was.
    */
   said: z.string().nullable(),
+  contextWindow: Count.nullable().default(null),
 });
 export type ThreadSummary = z.infer<typeof ThreadSummary>;

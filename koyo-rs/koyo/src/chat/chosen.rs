@@ -17,6 +17,7 @@ pub(crate) struct Settings {
     pub(crate) fast: bool,
     pub(crate) permission: Option<Mode>,
     pub(crate) plan: bool,
+    pub(crate) context_window: Option<u64>,
 }
 
 impl Default for Settings {
@@ -28,6 +29,7 @@ impl Default for Settings {
             fast: false,
             permission: None,
             plan: false,
+            context_window: None,
         }
     }
 }
@@ -48,6 +50,7 @@ impl Settings {
             fast: thread.fast,
             permission: thread.permission,
             plan: thread.plan,
+            context_window: thread.context_window,
         }
     }
 
@@ -59,6 +62,7 @@ impl Settings {
             fast: summary.fast,
             permission: summary.permission,
             plan: summary.plan,
+            context_window: summary.context_window,
         }
     }
 
@@ -78,6 +82,7 @@ impl Settings {
             fast: self.fast,
             permission: self.permission,
             plan: self.plan,
+            context_window: self.context_window,
             brief: None,
             additional_directories: Vec::new(),
             agent: None,
@@ -92,20 +97,34 @@ impl Settings {
             fast: (self.fast != to.fast).then_some(to.fast),
             permission: (self.permission != to.permission).then_some(to.permission),
             plan: (self.plan != to.plan).then_some(to.plan),
+            context_window: (self.context_window != to.context_window)
+                .then_some(to.context_window),
             ..UpdateParams::of(id)
         }
     }
 
     /// On `model`, keeping only what it can do: the effort it was on or the nearest below, else
-    /// the least it has; Fast if it can; and a mode it can't run in, even if only the person's
-    /// settings chose it, has it ask.
+    /// the least it has; Fast if it can; its context window if it offers that size; and a mode
+    /// it can't run in, even if only the person's settings chose it, has it ask.
     pub(crate) fn with_model(&mut self, model: &Model, default_mode: Option<Mode>) {
         self.model = Some(model.id.clone());
         self.effort = self.effort.and_then(|effort| model.fitted(effort));
         self.fast &= model.fast;
+        self.context_window = self
+            .context_window
+            .filter(|window| model.context_windows.contains(window));
         if self.permission.or(default_mode) == Some(Mode::Auto) && !model.auto {
             self.permission = Some(Mode::Ask);
         }
+    }
+
+    /// The context window active on `model`: the chosen size if supported, else its default.
+    pub(crate) fn context_window_on(&self, model: &Model) -> Option<u64> {
+        let offered = model.selectable_context_windows();
+        let chosen = self
+            .context_window
+            .filter(|window| offered.contains(window));
+        chosen.or_else(|| model.default_context_window())
     }
 
     /// The effort that shows on `model`, and that the chat takes with its next message: what it

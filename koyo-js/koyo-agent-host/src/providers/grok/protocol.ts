@@ -55,6 +55,24 @@ const FolderTrustParams = z.object({
   path: z.string().optional(),
 }).loose();
 
+/** Selects model and optional context window on a live Grok ACP session via `session/set_model`. */
+export async function setGrokModel(
+  rpc: AcpRpc,
+  sessionId: string,
+  model: { readonly modelId: string; readonly contextWindow: number | null },
+): Promise<void> {
+  await rpc.request(
+    "session/set_model",
+    {
+      sessionId,
+      modelId: model.modelId,
+      ...(model.contextWindow === null ? {} : { _meta: { contextWindow: model.contextWindow } }),
+    },
+    EmptyResult,
+    HANDSHAKE_MS,
+  );
+}
+
 /**
  * Synchronizes Koyo's permission mode and plan mode onto a live Grok ACP session:
  * `_x.ai/yolo_mode_changed` overrides `~/.grok/config.toml`'s permission mode, and

@@ -23,7 +23,7 @@ use gpui_kit::{
 use koyo_accounts::oauth::format_countdown;
 
 use super::mark::mark;
-use super::model::{Bar, LINE as USED_LINE, Provider, Row, View};
+use super::model::{Bar, LINE as USED_LINE, Provider, Row, UsageLevel, View};
 use super::{Accounts, words};
 use crate::cut::Cut;
 use crate::menu::{self, MenuBody};
@@ -63,8 +63,6 @@ const WINDOWS_GAP: f32 = 4.;
 /// Over an account's status.
 const STATUS_GAP: f32 = 2.;
 const RULE: f32 = 1.;
-/// How far under its line a window turns amber.
-const NEAR_LINE: f64 = 15.;
 
 /// A part of the panel and how tall it's drawn.
 type Part = (AnyElement, f32);
@@ -198,13 +196,13 @@ fn names_width(view: &View, window: &Window) -> f32 {
 }
 
 /// The colour of a window used `percent`, against `line`: `calm` well under it,
-/// amber within [`NEAR_LINE`] of it, red at it; muted when unknown.
+/// amber within [`super::model::NEAR_LINE`] of it, red at it; muted when unknown.
 pub(super) fn level(percent: Option<f64>, line: f64, calm: Hsla, p: Palette) -> Hsla {
-    match percent {
-        None => p.muted,
-        Some(used) if used >= line => p.danger,
-        Some(used) if used >= line - NEAR_LINE => p.working,
-        Some(_) => calm,
+    match UsageLevel::of(percent, line) {
+        UsageLevel::Unknown => p.muted,
+        UsageLevel::Calm => calm,
+        UsageLevel::Near => p.working,
+        UsageLevel::Over => p.danger,
     }
 }
 

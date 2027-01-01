@@ -9,7 +9,7 @@ use gpui_kit::{
     Window, actions,
 };
 use koyo_agent::methods::{Catalog, Model};
-use koyo_agent::words::row_name;
+use koyo_agent::words::{context_window_label, row_name};
 
 use super::footer::COMPOSER;
 use super::{ChatComposer, ComposerEvent};
@@ -26,6 +26,11 @@ pub(super) struct SetModel {
     pub(super) provider: String,
     pub(super) model: String,
 }
+
+/// The chat's context window is now `0` tokens.
+#[derive(Clone, Debug, PartialEq, Action)]
+#[action(namespace = chat, no_json)]
+pub(super) struct SetContextWindow(pub(super) u64);
 
 pub(super) fn bind_keys(cx: &mut App) {
     let always = format!("{COMPOSER} > Input");
@@ -83,6 +88,19 @@ pub(in crate::chat) fn grouped_rows(
                 .switch(settings.fast)
                 .apart(true),
         );
+    }
+    if let Some(model) =
+        active_model.filter(|model| !model.selectable_context_windows().is_empty())
+    {
+        let active_window = settings.context_window_on(model);
+        for (index, &tokens) in model.selectable_context_windows().iter().enumerate() {
+            let label: SharedString = format!("{} context", context_window_label(tokens)).into();
+            items.push(
+                MenuItem::new(None, label, Box::new(SetContextWindow(tokens)))
+                    .checked(active_window == Some(tokens))
+                    .apart(index == 0),
+            );
+        }
     }
     (items, active_index)
 }
@@ -195,6 +213,13 @@ impl ChatComposer {
         }
     }
 
+    fn set_context_window(&mut self, tokens: u64, cx: &mut Context<Self>) {
+        let model = self.settings.model_in(self.catalog.read(cx));
+        if model.is_some_and(|model| model.context_windows.contains(&tokens)) {
+            self.change_settings(|settings| settings.context_window = Some(tokens), cx);
+        }
+    }
+
     /// `column`, which hears what the menu and its key say.
     pub(super) fn hears_model_menu(column: Div, cx: &mut Context<Self>) -> Div {
         column
@@ -205,5 +230,8 @@ impl ChatComposer {
                 this.set_model(&set.provider, &set.model, window, cx);
             }))
             .on_action(cx.listener(|this, _: &ToggleFast, _, cx| this.toggle_fast(cx)))
+            .on_action(cx.listener(|this, set: &SetContextWindow, _, cx| {
+                this.set_context_window(set.0, cx);
+            }))
     }
 }
