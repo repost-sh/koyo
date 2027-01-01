@@ -78,7 +78,7 @@ pub fn tab_row(
     cx: &Context<Shell>,
     shown: impl FnOnce(Stateful<Div>, &[Face], &Context<Shell>) -> Stateful<Div>,
 ) -> (u64, AnyElement) {
-    let faces = Face::all(tab, link);
+    let faces = Face::all(tab, link, crate::providers::dark(cx));
     let row = shown(row, &faces, cx);
     let key = tab.first().id;
     let row = tab_drag(row, (at, key), (axis, hand), faces, p, cx);

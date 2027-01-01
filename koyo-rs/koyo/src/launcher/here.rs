@@ -69,7 +69,7 @@ fn open_tabs(pane: &Pane, shown: &[u64], cx: &App) -> Vec<OpenTab> {
         title: pane.title.clone(),
         url: pane.address().unwrap_or_default().to_owned(),
         device,
-        favicon: pane.favicon(),
+        favicon: pane.favicon_on(crate::providers::dark(cx)),
         terminal: None,
     }]
 }

@@ -43,8 +43,8 @@ fn initial(address: &str) -> Option<SharedString> {
 /// the top rail: its site's icon, its corners a little rounded; with none, its host's
 /// initial; a globe for a page with no host, as a new tab's start page. Its icon is in grey
 /// while its page isn't open, closed or not opened since the window came back.
-pub fn pinned_picture(page: &Pane, size: f32, p: Palette) -> AnyElement {
-    if let Some(image) = page.favicon() {
+pub fn pinned_picture(page: &Pane, size: f32, p: Palette, dark: bool) -> AnyElement {
+    if let Some(image) = page.favicon_on(dark) {
         favicon(image, size, page.view().is_none()).into_any_element()
     } else {
         let muted = div().text_color(p.muted);

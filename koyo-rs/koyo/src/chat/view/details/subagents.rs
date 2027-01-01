@@ -92,7 +92,7 @@ fn subagent(
         .min_h(px(36.))
         .px(px(8.))
         .rounded(px(8.))
-        .child(avatar(provider, item.status, p))
+        .child(avatar(provider, item.status, p, crate::providers::dark(cx)))
         .child(
             div()
                 .flex_1()

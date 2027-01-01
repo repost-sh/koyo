@@ -324,7 +324,8 @@ fn away(
     let row = Shell::tab_press(rail_tab(("rail-tab", at.2), active, p), at, cx);
     (
         first,
-        away_tab(row, &Face::all(tab, None), restore, cx).into_any_element(),
+        away_tab(row, &Face::all(tab, None, crate::providers::dark(cx)), restore, cx)
+            .into_any_element(),
     )
 }
 

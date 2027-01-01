@@ -394,7 +394,7 @@ mod tests {
                     .expect("the page's tab")
                     .first();
                 (
-                    Face::of(pane, None).favicon.is_some(),
+                    Face::of(pane, None, false).favicon.is_some(),
                     pane.address().map(str::to_owned),
                 )
             })

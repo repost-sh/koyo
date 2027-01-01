@@ -52,7 +52,7 @@ pub struct Face {
 impl Face {
     /// `pane` as it shows in a tab, saying `link` after its title: how its worktree's host's
     /// link stands (`Hosts::on_row`), none for a page, which is no worktree's.
-    pub fn of(pane: &Pane, link: Option<&Line>) -> Self {
+    pub fn of(pane: &Pane, link: Option<&Line>, dark: bool) -> Self {
         Face {
             id: pane.id,
             kind: pane.kind(),
@@ -68,7 +68,7 @@ impl Face {
                 | Content::Device(_)
                 | Content::Launcher => pane.kind().icon(),
             },
-            favicon: pane.favicon(),
+            favicon: pane.favicon_on(dark),
             title: pane.title.clone(),
             asleep: matches!(pane.content, Content::Browser(_)) && pane.view().is_none(),
             link: link.cloned(),
@@ -91,9 +91,9 @@ impl Face {
     }
 
     /// Each pane of `tab`, left to right, saying `link` (`of`).
-    pub fn all(tab: &Tab, link: Option<&Line>) -> Vec<Self> {
+    pub fn all(tab: &Tab, link: Option<&Line>, dark: bool) -> Vec<Self> {
         (tab.panes().into_iter())
-            .map(|pane| Face::of(pane, link))
+            .map(|pane| Face::of(pane, link, dark))
             .collect()
     }
 
@@ -141,7 +141,7 @@ mod tests {
     /// whether the file is open yet or waits for the tab to be shown.
     #[test]
     fn a_tab_shows_the_icon_of_what_its_pane_shows() {
-        let icon = |pane: Pane| Face::of(&pane, None).icon;
+        let icon = |pane: Pane| Face::of(&pane, None, false).icon;
         let picture = Pane::of_unopened_viewer("/src/app/shot.png".into());
         assert_eq!(icon(picture), IconName::FileImage);
         let editor = Pane::of(Content::Editor(None));

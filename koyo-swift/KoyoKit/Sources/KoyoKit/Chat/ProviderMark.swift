@@ -79,9 +79,7 @@ private struct SpaceXSIMark: View {
 
     var body: some View {
         SpaceXSIGlyph()
-            .fill(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(monochrome ? Color.clear : Color.black)
+            .fill(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.black))
     }
 }
 
@@ -94,47 +92,47 @@ private struct SpaceXSIGlyph: Shape {
             CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
         }
         var path = Path()
-        path.move(to: pt(226.000, 85.125))
-        path.addLine(to: pt(226.000, 85.197))
+        path.move(to: pt(238.495, 87.120))
+        path.addLine(to: pt(238.495, 87.178))
         path.addCurve(
-            to: pt(45.806, 162.883),
-            control1: pt(202.461, 87.112),
-            control2: pt(109.958, 98.556)
+            to: pt(93.627, 149.634),
+            control1: pt(219.571, 88.717),
+            control2: pt(145.203, 97.918)
         )
-        path.addLine(to: pt(22.000, 162.883))
-        path.addLine(to: pt(24.661, 160.239))
+        path.addLine(to: pt(74.488, 149.634))
+        path.addLine(to: pt(76.627, 147.508))
         path.addCurve(
-            to: pt(225.991, 85.116),
-            control1: pt(38.087, 147.301),
-            control2: pt(97.473, 92.463)
+            to: pt(238.488, 87.113),
+            control1: pt(87.421, 137.106),
+            control2: pt(135.165, 93.019)
         )
-        path.addLine(to: pt(226.000, 85.125))
+        path.addLine(to: pt(238.495, 87.120))
         path.closeSubpath()
-        path.move(to: pt(113.650, 162.875))
-        path.addLine(to: pt(90.080, 162.875))
-        path.addLine(to: pt(69.145, 147.655))
-        path.addLine(to: pt(69.153, 147.655))
+        path.move(to: pt(148.171, 149.628))
+        path.addLine(to: pt(129.222, 149.628))
+        path.addLine(to: pt(112.390, 137.391))
+        path.addLine(to: pt(112.397, 137.391))
         path.addCurve(
-            to: pt(81.051, 138.918),
-            control1: pt(73.010, 144.645),
-            control2: pt(77.098, 141.625)
+            to: pt(121.963, 130.367),
+            control1: pt(115.498, 134.971),
+            control2: pt(118.785, 132.544)
         )
-        path.addLine(to: pt(113.650, 162.875))
+        path.addLine(to: pt(148.171, 149.628))
         path.closeSubpath()
-        path.move(to: pt(64.047, 125.760))
+        path.move(to: pt(108.292, 119.789))
         path.addCurve(
-            to: pt(51.169, 133.834),
-            control1: pt(59.793, 128.270),
-            control2: pt(55.157, 131.164)
+            to: pt(97.939, 126.279),
+            control1: pt(104.872, 121.806),
+            control2: pt(101.145, 124.133)
         )
-        path.addLine(to: pt(23.533, 113.656))
-        path.addLine(to: pt(47.072, 113.656))
-        path.addLine(to: pt(64.047, 125.760))
+        path.addLine(to: pt(75.721, 110.058))
+        path.addLine(to: pt(94.645, 110.058))
+        path.addLine(to: pt(108.292, 119.789))
         path.closeSubpath()
-        path.move(to: pt(64.060, 125.769))
-        path.addLine(to: pt(64.047, 125.760))
-        path.addLine(to: pt(64.060, 125.756))
-        path.addLine(to: pt(64.060, 125.769))
+        path.move(to: pt(108.302, 119.796))
+        path.addLine(to: pt(108.292, 119.789))
+        path.addLine(to: pt(108.302, 119.785))
+        path.addLine(to: pt(108.302, 119.796))
         path.closeSubpath()
         return path
     }

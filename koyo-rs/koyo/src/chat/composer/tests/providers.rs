@@ -42,7 +42,7 @@ fn grouped_model_menu_puts_provider_icons_dividers_and_trailing_check() {
         model: Some("gemini-4-pro".to_owned()),
         ..Settings::default()
     };
-    let (items, active) = grouped_rows(&groups, &current);
+    let (items, active) = grouped_rows(&groups, &current, false);
     assert_eq!(items.len(), 5, "3 Claude models + 2 Antigravity models");
     assert_eq!(active, 3, "opens on gemini-4-pro");
     assert!(items.iter().all(|item| item.image.is_some()));

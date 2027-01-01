@@ -27,7 +27,7 @@ pub(in crate::shell) fn open_elsewhere<A: Copy + 'static>(
     (p, front): (Palette, bool),
     cx: &Context<Shell>,
 ) -> AnyElement {
-    let faces = Face::all(tab, None);
+    let faces = Face::all(tab, None, crate::providers::dark(cx));
     let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
     let card = Card {
         icon: faces.first().map(|face| face.icon(22.)),

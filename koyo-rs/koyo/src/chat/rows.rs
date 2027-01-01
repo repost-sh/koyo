@@ -99,6 +99,8 @@ pub(super) struct Drawing {
     /// The room under the last row.
     pub(super) inset: Pixels,
     pub(super) p: Palette,
+    /// Whether the appearance on screen is dark, for a monochrome provider mark.
+    pub(super) dark: bool,
 }
 
 impl Drawing {

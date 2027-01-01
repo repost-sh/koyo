@@ -257,10 +257,15 @@ impl Pane {
     /// one kept for its address while it has no view; a chat's, its provider's icon; the
     /// Editor's, the mark of the open-source VS Code it is.
     pub fn favicon(&self) -> Option<Arc<Image>> {
+        self.favicon_on(false)
+    }
+
+    /// The same icon as [`Self::favicon`], with SpaceXSI's mark in the fill `dark` asks for.
+    pub fn favicon_on(&self, dark: bool) -> Option<Arc<Image>> {
         match &self.content {
             Content::Browser(browser) => browser.favicon(),
-            Content::Chat(chat) => Some(providers::favicon(&chat.provider)),
-            Content::CliChat(pane) => Some(providers::favicon(&pane.chat.provider)),
+            Content::Chat(chat) => Some(providers::favicon(&chat.provider, dark)),
+            Content::CliChat(pane) => Some(providers::favicon(&pane.chat.provider, dark)),
             Content::Editor(_) => Some(crate::browser::editor::mark()),
             Content::Terminal(_)
             | Content::TerminalGroup(_)

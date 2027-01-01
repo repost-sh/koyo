@@ -79,7 +79,7 @@ impl Card {
         (workspace, by): (&Workspace, Win),
         cx: &App,
     ) -> Option<Card> {
-        let faces = Face::all(visited.tab, None);
+        let faces = Face::all(visited.tab, None, crate::providers::dark(cx));
         let titles: Vec<&str> = faces.iter().map(|face| face.title.as_ref()).collect();
         let title = titles.join("  ·  ").into();
         let project = match visited.spot {

@@ -46,6 +46,7 @@ fn row_label(model: &Model) -> SharedString {
 pub(in crate::chat) fn grouped_rows(
     groups: &[(&str, &Catalog)],
     settings: &Settings,
+    dark: bool,
 ) -> (Vec<MenuItem>, usize) {
     let total: usize = groups.iter().map(|(_, catalog)| catalog.models.len()).sum();
     let mut items = Vec::with_capacity(total + 1);
@@ -55,7 +56,7 @@ pub(in crate::chat) fn grouped_rows(
         .find(|(provider, _)| *provider == settings.provider)
         .and_then(|(_, catalog)| settings.model_in(catalog));
     for (group_index, (provider, catalog)) in groups.iter().enumerate() {
-        let icon = providers::favicon(provider);
+        let icon = providers::favicon(provider, dark);
         for (model_index, model) in catalog.models.iter().enumerate() {
             let chosen = *provider == settings.provider
                 && active_model.is_some_and(|current| current.id == model.id);
@@ -141,7 +142,7 @@ impl ChatComposer {
             if groups.is_empty() {
                 return;
             }
-            grouped_rows(&groups, &self.settings)
+            grouped_rows(&groups, &self.settings, providers::dark(cx))
         };
         self.suggest = None;
         let target = self.focus_handle(cx);

@@ -211,8 +211,8 @@ fn google_accounts_render_under_google_mark_switch_manually_and_receive_native_l
 fn google_models_use_gemini_icon_and_quota_tracking_defaults_on() {
     assert!(AccountSettings::default().track_google_quota);
     assert!(std::sync::Arc::ptr_eq(
-        &providers::favicon(providers::ANTIGRAVITY),
-        &providers::favicon(providers::GEMINI),
+        &providers::favicon(providers::ANTIGRAVITY, false),
+        &providers::favicon(providers::GEMINI, false),
     ));
 }
 

@@ -181,7 +181,7 @@ impl ChatComposer {
                     .flex()
                     .items_center()
                     .gap_1p5()
-                    .child(providers::icon(&self.settings.provider, 13.))
+                    .child(providers::icon(&self.settings.provider, 13., cx))
                     .when_some(label, gpui_kit::ParentElement::child),
             )
         }

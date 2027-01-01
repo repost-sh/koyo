@@ -173,11 +173,11 @@ fn tile(
     let lifted = hand.holding() == Some(key);
     let held = DraggedPin {
         key,
-        face: Face::of(page, None),
+        face: Face::of(page, None, crate::providers::dark(cx)),
         hand: hand.clone(),
         grab: Point::default(),
     };
-    let face = pinned_picture(page, PICTURE, look.p);
+    let face = pinned_picture(page, PICTURE, look.p, crate::providers::dark(cx));
     let hovered = Hovered::Pin(key);
     let tile = div()
         .id(("sidebar-pinned-tile", key))

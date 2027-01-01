@@ -54,7 +54,7 @@ fn provider_line(provider: Provider) -> f64 {
     }
 }
 
-fn provider_gauge(provider: Provider, row: &Row, now: f64, p: Palette) -> Div {
+fn provider_gauge(provider: Provider, row: &Row, now: f64, p: Palette, cx: &App) -> Div {
     let used = row.primary_bar().and_then(|bar| bar.used(now));
     let colour = panel::level(used, provider_line(provider), p.text, p);
     div()
@@ -62,7 +62,7 @@ fn provider_gauge(provider: Provider, row: &Row, now: f64, p: Palette) -> Div {
         .flex()
         .items_center()
         .gap(px(3.))
-        .child(providers::icon(provider_icon_id(provider), 11.))
+        .child(providers::icon(provider_icon_id(provider), 11., cx))
         .child(
             ring(used.map_or(0, |used| used.round() as u8))
                 .size(px(13.))
@@ -117,7 +117,7 @@ pub(super) fn drawn(view: &View, cx: &App) -> AnyElement {
             .children(
                 active
                     .into_iter()
-                    .map(|(provider, row)| provider_gauge(provider, row, now, p)),
+                    .map(|(provider, row)| provider_gauge(provider, row, now, p, cx)),
             )
             .into_any_element();
     }
