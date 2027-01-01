@@ -1,5 +1,5 @@
 //! The harnesses on a machine: the agents' command lines Koyo starts (`docs/hosts.md` 5.2),
-//! Claude Code, Antigravity, Gemini and `OpenCode`, each found and its version read by one rule,
+//! Claude Code, Antigravity, Gemini, `SpaceXSI` and `OpenCode`, each found and its version read by one rule,
 //! here, which the gateway, as it records and installs them, and the agent host, as it starts
 //! them, both follow. The gateway calls it; the agent host runs `koyo harnesses`
 //! (`koyo_host::Command::Harnesses`), which prints what it finds and where it looked
@@ -39,6 +39,7 @@ fn program(harness: Harness) -> &'static str {
         Harness::Claude => "claude",
         Harness::Antigravity => "agy",
         Harness::Gemini => "gemini",
+        Harness::Grok => "grok",
         Harness::Opencode => "opencode",
     }
 }
@@ -49,6 +50,7 @@ fn setting(harness: Harness, machine: &Machine) -> Option<PathBuf> {
         Harness::Claude => &machine.claude_path,
         Harness::Antigravity => &machine.antigravity_path,
         Harness::Gemini => &machine.gemini_path,
+        Harness::Grok => &machine.grok_path,
         Harness::Opencode => &machine.opencode_path,
     };
     (setting.as_deref())
@@ -65,6 +67,7 @@ pub(crate) const fn places(harness: Harness) -> &'static [&'static str] {
         Harness::Claude => &[".local/bin/claude", ".claude/local/claude"],
         Harness::Antigravity => &[".local/bin/agy"],
         Harness::Gemini => &[],
+        Harness::Grok => &[".local/bin/grok"],
         Harness::Opencode => &[".opencode/bin/opencode"],
     }
 }

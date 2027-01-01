@@ -59,6 +59,8 @@ struct ProviderMark: View {
             }
         case .opencode:
             OpencodeMark(monochrome: monochrome)
+        case .grok:
+            SpaceXSIMark(monochrome: monochrome)
         case .claude, .other, nil:
             ClaudeMark()
                 .fill(
@@ -67,6 +69,19 @@ struct ProviderMark: View {
                         : AnyShapeStyle(Color(uiColor: UIColor(rgb: 0xD97757)))
                 )
         }
+    }
+}
+
+/// A letter monogram for SpaceXSI until an official mark is supplied.
+private struct SpaceXSIMark: View {
+    let monochrome: Bool
+
+    var body: some View {
+        Text("S")
+            .font(.system(size: 9, weight: .bold, design: .rounded))
+            .foregroundStyle(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.white))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(monochrome ? Color.clear : Color(white: 0.07))
     }
 }
 

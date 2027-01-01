@@ -9,7 +9,7 @@ use crate::terminal::Actor;
 /// The daemon's build, in `Welcome::daemon_version`: the app has its own daemon of another
 /// build restarted for its own; a host's daemon is the host's. Any change to what the daemon
 /// runs bumps it (`script/daemon-version`).
-pub const DAEMON_VERSION: u32 = 45;
+pub const DAEMON_VERSION: u32 = 48;
 
 /// The oldest daemon this side's calls are taken rightly by: a session with a daemon of a build
 /// before it is refused as behind (`ClientError::Behind`), and the person told to update its host.

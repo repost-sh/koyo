@@ -276,5 +276,7 @@ fn record(open: &OpenRequest) -> Result<TerminalRecord, tonic::Status> {
         chat: None,
         runs: line.clone(),
         process: Some(process.clone()),
+        close_after_exit: koyo_term_control::CloseAfterExit::Never,
+        version: 0,
     })
 }

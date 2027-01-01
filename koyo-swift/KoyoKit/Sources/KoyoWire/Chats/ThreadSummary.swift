@@ -5,12 +5,13 @@ package enum Provider: Hashable, Sendable, Decodable {
     case claude
     case gemini
     case antigravity
+    case grok
     case opencode
     /// One this build doesn't know by name, which a newer host may run.
     case other(String)
 
     /// The ones this build knows by name.
-    private static let known: [Provider] = [.claude, .gemini, .antigravity, .opencode]
+    private static let known: [Provider] = [.claude, .gemini, .antigravity, .grok, .opencode]
 
     package init(from decoder: any Decoder) throws {
         let name = try decoder.singleValueContainer().decode(String.self)
@@ -23,6 +24,7 @@ package enum Provider: Hashable, Sendable, Decodable {
         case .claude: "claude"
         case .gemini: "gemini"
         case .antigravity: "antigravity"
+        case .grok: "grok"
         case .opencode: "opencode"
         case .other(let name): name
         }
