@@ -79,6 +79,7 @@ pub struct Machine {
     pub antigravity_profile: Option<AntigravityProfileConfig>,
     pub antigravity_sandbox: bool,
     pub gemini_path: Option<String>,
+    pub grok_path: Option<String>,
     pub opencode_path: Option<String>,
     pub cli: BTreeMap<String, CliMachine>,
 }

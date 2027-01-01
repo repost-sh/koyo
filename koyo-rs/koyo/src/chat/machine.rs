@@ -24,6 +24,7 @@ impl Chats {
             antigravity_profile: crate::accounts::active_antigravity_profile(cx),
             antigravity_sandbox: settings.antigravity_sandbox,
             gemini_path: settings.gemini_path.clone(),
+            grok_path: settings.grok_path.clone(),
             opencode_path: settings.opencode_path.clone(),
             cli: settings.cli_machine(),
         };

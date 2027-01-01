@@ -29,6 +29,8 @@ export interface AcpLaunch {
   readonly args: readonly string[];
   readonly env: Env;
   readonly authMethodId?: string | null | undefined;
+  readonly pickAuthMethod?: ((init: InitializeResult) => string | null) | undefined;
+  readonly authenticateMeta?: Meta | undefined;
   readonly mcpServers?: readonly AcpMcpServer[] | undefined;
   /** Optional custom transport factory used by unit tests. */
   readonly transport?: (() => AcpTransport) | undefined;
@@ -72,12 +74,16 @@ export async function initializeAcp(
   }, InitializeResult, timeoutMs);
 }
 
+export function authMethodOf(launch: AcpLaunch, init: InitializeResult): string | null {
+  return launch.pickAuthMethod?.(init) ?? launch.authMethodId ?? null;
+}
+
 /** Authenticates the ACP peer with `authMethodId` when requested and offered by `init`. */
 export async function authenticateAcp(
   rpc: AcpRpc,
   authMethodId: string | null | undefined,
   init: InitializeResult,
-  timeoutMs: number = HANDSHAKE_MS,
+  how: { readonly timeoutMs?: number; readonly meta?: Meta } = {},
 ): Promise<void> {
   if (authMethodId === null || authMethodId === undefined) {
     return;
@@ -86,7 +92,10 @@ export async function authenticateAcp(
   if (offered.length > 0 && !offered.some((method) => method.id === authMethodId)) {
     return;
   }
-  await rpc.request("authenticate", { methodId: authMethodId }, EmptyResult, timeoutMs);
+  await rpc.request("authenticate", {
+    methodId: authMethodId,
+    ...(how.meta === undefined ? {} : { _meta: how.meta }),
+  }, EmptyResult, how.timeoutMs ?? HANDSHAKE_MS);
 }
 
 /** Calls ACP `session/new` with optional `additionalDirectories` and vendor `_meta`. */
@@ -248,8 +257,16 @@ function targetNativeMode(
   if (desired.permission === "auto" && availableModes.includes("auto")) {
     return "auto";
   }
-  if (desired.permission === "accept_edits" && availableModes.includes("accept-edits")) {
-    return "accept-edits";
+  if (desired.permission === "accept_edits") {
+    if (availableModes.includes("accept-edits")) {
+      return "accept-edits";
+    }
+    if (availableModes.includes("acceptEdits")) {
+      return "acceptEdits";
+    }
+  }
+  if (desired.permission === "full_access" && availableModes.includes("bypassPermissions")) {
+    return "bypassPermissions";
   }
   return availableModes.includes("default") ? "default" : null;
 }
@@ -346,7 +363,12 @@ export async function runAcpFork(
   });
   try {
     const init = await initializeAcp(rpc);
-    await authenticateAcp(rpc, launch.authMethodId, init);
+    await authenticateAcp(
+      rpc,
+      authMethodOf(launch, init),
+      init,
+      launch.authenticateMeta === undefined ? {} : { meta: launch.authenticateMeta },
+    );
     if (init.agentCapabilities?.sessionCapabilities?.fork === undefined) {
       throw new Error(`${options.label} doesn't advertise session/fork.`);
     }

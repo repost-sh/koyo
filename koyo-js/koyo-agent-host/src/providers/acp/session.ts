@@ -17,6 +17,7 @@ import {
   type AcpLaunch,
   applyAcpChange,
   authenticateAcp,
+  authMethodOf,
   closeAcpSession,
   initializeAcp,
   openOrResumeAcpSession,
@@ -288,7 +289,12 @@ export class AcpSession implements ProviderSession {
     try {
       const init = await initializeAcp(rpc);
       this.#recordCapabilities(init);
-      await authenticateAcp(rpc, launch.authMethodId, init);
+      await authenticateAcp(
+        rpc,
+        authMethodOf(launch, init),
+        init,
+        launch.authenticateMeta === undefined ? {} : { meta: launch.authenticateMeta },
+      );
       sessionId = await this.#openSession(rpc, init, launch);
       await this.#applyChange({
         ...(this.#spec.model === null ? {} : { model: this.#spec.model }),

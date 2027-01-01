@@ -88,6 +88,7 @@ impl Asked {
             Asked::Nothing => match provider {
                 crate::providers::ANTIGRAVITY => "Ask Antigravity",
                 crate::providers::GEMINI => "Ask Gemini",
+                crate::providers::GROK => "Ask SpaceXSI",
                 _ => "Ask Claude",
             },
             Asked::Approval { .. } => "Say what to do instead",

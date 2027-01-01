@@ -29,10 +29,13 @@ import type { Harness } from "../shared/harnesses";
 import { type ByWhose, whose } from "../shared/whose";
 import { runAcpFork } from "./handshake";
 import { catalogFromAcp } from "./mapping";
+import { koyoMcpServers } from "./mcp";
 import { AcpProbeCache, type AcpProbeOutcome, probeAcp } from "./probe";
 import type { AcpTransport } from "./rpc";
-import type { AcpMcpServer, Meta } from "./schema";
+import type { AcpMcpServer, InitializeResult, Meta } from "./schema";
 import { type AcpLaunch, AcpSession, type AcpSessionDeps } from "./session";
+
+export { koyoMcpServers } from "./mcp";
 
 const EMPTY_CATALOG: Catalog = { models: [], commands: [], defaultMode: null, defaultModel: null };
 const DEFAULT_STOP_MS = 10_000;
@@ -115,6 +118,8 @@ export interface AcpProviderSpec {
   readonly suspendedUrl: string | null;
   readonly args: (spec?: SessionSpec) => readonly string[];
   readonly authMethodId?: () => string | null;
+  readonly pickAuthMethod?: (init: InitializeResult) => string | null;
+  readonly authenticateMeta?: Meta;
   readonly onConfig?: (config: Config) => boolean;
   readonly cacheScope?: () => string;
   readonly prepare?: (env: Env) => Promise<void>;
@@ -134,23 +139,6 @@ export interface AcpProviderSpec {
   readonly instructions?: (config: Config) => string;
   /** Its own CLI as a chat; a provider without one runs its chats in Koyo's chat view only. */
   readonly cli?: AcpCli;
-}
-
-/**
- * Builds the stdio entry of Koyo's MCP server, as the chat's place starts it, when Koyo tools are
- * enabled for `spec`.
- */
-export function koyoMcpServers(spec: SessionSpec): AcpMcpServer[] {
-  const server = spec.koyoTools;
-  if (server === null) {
-    return [];
-  }
-  return [{
-    name: "koyo",
-    command: server.command,
-    args: [...server.args],
-    env: [{ name: "KOYO_CHAT", value: spec.threadId }],
-  }];
 }
 
 /** Shared `Provider` implementation for ACP v1 CLIs (`agy acp`, `gemini --acp`). */
@@ -455,6 +443,12 @@ export class AcpProvider implements Provider, ChatView {
       env: place.environment(found.env),
       authMethodId: this.#spec.authMethodId?.() ?? null,
       mcpServers,
+      ...(this.#spec.pickAuthMethod === undefined
+        ? {}
+        : { pickAuthMethod: this.#spec.pickAuthMethod }),
+      ...(this.#spec.authenticateMeta === undefined
+        ? {}
+        : { authenticateMeta: this.#spec.authenticateMeta }),
     };
     const factory = this.#transport;
     return factory === undefined ? base : { ...base, transport: () => factory(base, cwd) };

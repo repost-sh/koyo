@@ -17,9 +17,10 @@
 //! state, cache and repositories move only with the `XDG_*` folders every program shares, which
 //! no process is given, so they stay in the person's.
 //!
-//! The other two are never put on a host ([`NotOnHosts`]): Antigravity's
+//! The others are never put on a host ([`NotOnHosts`]): Antigravity's
 //! `curl -fsSL https://antigravity.google/cli/install.sh | bash` takes no version, it installs the
-//! latest; and Gemini CLI updates itself, as its settings alone can stop it doing, with no
+//! latest; `SpaceXSI`'s `curl -fsSL https://x.ai/cli/unified/install.sh | bash` is the same shape;
+//! and Gemini CLI updates itself, as its settings alone can stop it doing, with no
 //! variable a process can be given, so a copy of it would leave its main machine's version, and
 //! update with the person's own npm.
 
@@ -124,7 +125,7 @@ pub fn copy(harness: Harness) -> Result<&'static HostCopy, NotOnHosts> {
     match harness {
         Harness::Claude => Ok(&CLAUDE),
         Harness::Opencode => Ok(&OPENCODE),
-        Harness::Antigravity => Err(NotOnHosts::NoVersion),
+        Harness::Antigravity | Harness::Grok => Err(NotOnHosts::NoVersion),
         Harness::Gemini => Err(NotOnHosts::UpdatesItself),
     }
 }

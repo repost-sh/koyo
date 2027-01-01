@@ -12,14 +12,16 @@ pub enum Harness {
     Claude,
     Antigravity,
     Gemini,
+    Grok,
     Opencode,
 }
 
 impl Harness {
-    pub const ALL: [Harness; 4] = [
+    pub const ALL: [Harness; 5] = [
         Harness::Claude,
         Harness::Antigravity,
         Harness::Gemini,
+        Harness::Grok,
         Harness::Opencode,
     ];
 
@@ -29,6 +31,7 @@ impl Harness {
             Harness::Claude => "claude",
             Harness::Antigravity => "antigravity",
             Harness::Gemini => "gemini",
+            Harness::Grok => "grok",
             Harness::Opencode => "opencode",
         }
     }
@@ -39,6 +42,7 @@ impl Harness {
             Harness::Claude => "Claude Code",
             Harness::Antigravity => "Google Antigravity",
             Harness::Gemini => "Gemini CLI",
+            Harness::Grok => "SpaceXSI",
             Harness::Opencode => "OpenCode",
         }
     }

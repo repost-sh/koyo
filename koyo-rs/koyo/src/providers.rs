@@ -11,6 +11,7 @@ use koyo_agent::methods::{ProviderState, ProviderStatus};
 pub const CLAUDE: &str = Harness::Claude.word();
 pub const ANTIGRAVITY: &str = Harness::Antigravity.word();
 pub const GEMINI: &str = Harness::Gemini.word();
+pub const GROK: &str = Harness::Grok.word();
 
 /// Corner radius for provider/page favicons across tabs, chips, and menus.
 pub const ICON_CORNERS: f32 = 2.;
@@ -31,13 +32,14 @@ impl Shown for Harness {
         match self {
             Harness::Claude => Arc::clone(&CLAUDE_ICON),
             Harness::Antigravity | Harness::Gemini => Arc::clone(&GEMINI_ICON),
+            Harness::Grok => Arc::clone(&GROK_ICON),
             Harness::Opencode => Arc::clone(&OPENCODE_ICON),
         }
     }
 
     fn has_chat_view(self) -> bool {
         match self {
-            Harness::Claude | Harness::Antigravity | Harness::Gemini => true,
+            Harness::Claude | Harness::Antigravity | Harness::Gemini | Harness::Grok => true,
             Harness::Opencode => false,
         }
     }
@@ -55,6 +57,11 @@ static GEMINI_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
 
 static OPENCODE_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
     let svg = include_bytes!("chat/opencode.svg").to_vec();
+    Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
+});
+
+static GROK_ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let svg = include_bytes!("chat/grok.svg").to_vec();
     Arc::new(Image::from_bytes(ImageFormat::Svg, svg))
 });
 

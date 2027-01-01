@@ -10,6 +10,7 @@ import { ClaudeProvider } from "./providers/claude/provider";
 import { FakeProvider } from "./providers/fake";
 import { answer } from "./providers/fake-answer";
 import { GeminiCliProvider } from "./providers/gemini/provider";
+import { GrokProvider } from "./providers/grok/provider";
 import { OpencodeProvider } from "./providers/opencode/provider";
 import type { Provider } from "./providers/provider";
 import { type Env, loginEnvironment } from "./providers/shared/environment";
@@ -119,6 +120,12 @@ const providers: Provider[] = fake
         environment,
         onHost,
         harness: async (env) => await harnesses.find("gemini", env),
+        places,
+      }),
+      new GrokProvider({
+        environment,
+        onHost,
+        harness: async (env) => await harnesses.find("grok", env),
         places,
       }),
       new OpencodeProvider({

@@ -6,7 +6,8 @@
 //! (`OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`) its
 //! `opencode.json` and `opencode.jsonc`; Antigravity's `~/.gemini` its
 //! `antigravity-cli/settings.json` and `config/mcp_config.json`; Gemini's (`$GEMINI_CLI_HOME`,
-//! else the home, plus `.gemini`) its `settings.json`. Never transcripts, history, caches,
+//! else the home, plus `.gemini`) its `settings.json`; `SpaceXSI`'s (`$GROK_HOME`, else `~/.grok`)
+//! its `config.toml` alone, never `auth.json` or other stored logins. Never transcripts, history, caches,
 //! backups, stored logins, or the plugins, which Claude Code installs itself from what
 //! `settings.json` names. In `skills/`, the folders Claude Code's own sync of the person's
 //! claude.ai skills owns, `synced`, `.trash` and `.staging`, are its copies and are never carried;
@@ -111,6 +112,7 @@ const fn listed(harness: Harness) -> &'static [Listed] {
             Listed::File("config/mcp_config.json"),
         ],
         Harness::Gemini => &[Listed::File("settings.json")],
+        Harness::Grok => &[Listed::File("config.toml")],
     }
 }
 
@@ -210,6 +212,7 @@ impl Home {
                 Harness::Gemini => absolute("GEMINI_CLI_HOME")?
                     .unwrap_or_else(|| home.clone())
                     .join(".gemini"),
+                Harness::Grok => absolute("GROK_HOME")?.unwrap_or_else(|| home.join(".grok")),
             };
             Ok((*harness, canonical(&folder)))
         };
@@ -285,6 +288,7 @@ mod tests {
                 folder(Harness::Claude, ".claude"),
                 folder(Harness::Antigravity, ".gemini"),
                 folder(Harness::Gemini, ".gemini"),
+                folder(Harness::Grok, ".grok"),
                 folder(Harness::Opencode, ".config/opencode"),
             ],
         }
@@ -295,6 +299,7 @@ mod tests {
         for (name, harness) in [
             ("OPENCODE_CONFIG_DIR", Harness::Opencode),
             ("GEMINI_CLI_HOME", Harness::Gemini),
+            ("GROK_HOME", Harness::Grok),
         ] {
             let environment = [("HOME", "/h"), (name, "relative/folder")]
                 .map(|(key, value)| (OsString::from(key), OsString::from(value)));

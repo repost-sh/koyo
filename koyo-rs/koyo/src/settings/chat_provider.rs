@@ -45,6 +45,7 @@ pub fn provider_path(settings: &Settings, provider: Harness) -> Option<&str> {
         Harness::Claude => settings.claude_path.as_deref(),
         Harness::Antigravity => settings.antigravity_path.as_deref(),
         Harness::Gemini => settings.gemini_path.as_deref(),
+        Harness::Grok => settings.grok_path.as_deref(),
         Harness::Opencode => settings.opencode_path.as_deref(),
     }
 }
@@ -55,6 +56,7 @@ pub fn provider_path_mut(settings: &mut Settings, provider: Harness) -> &mut Opt
         Harness::Claude => &mut settings.claude_path,
         Harness::Antigravity => &mut settings.antigravity_path,
         Harness::Gemini => &mut settings.gemini_path,
+        Harness::Grok => &mut settings.grok_path,
         Harness::Opencode => &mut settings.opencode_path,
     }
 }

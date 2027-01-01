@@ -10,7 +10,7 @@ export type Time = z.infer<typeof Time>;
 
 const Count = z.int().nonnegative();
 
-/** Who runs the agent: "claude", "antigravity", "gemini", or "fake" in tests. */
+/** Who runs the agent: "claude", "antigravity", "gemini", "grok", or "fake" in tests. */
 export const ProviderId = z.string().min(1);
 export type ProviderId = z.infer<typeof ProviderId>;
 

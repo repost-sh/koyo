@@ -6,6 +6,7 @@ import { within } from "../../time";
 import {
   type AcpLaunch,
   authenticateAcp,
+  authMethodOf,
   closeAcpSession,
   createAcpSession,
   initializeAcp,
@@ -80,7 +81,12 @@ export async function probeAcp(
     const init = await initializeAcp(rpc);
     forwardMeta(options.onMeta, init._meta, init.agentCapabilities?._meta);
     try {
-      await authenticateAcp(rpc, launch.authMethodId, init);
+      await authenticateAcp(
+        rpc,
+        authMethodOf(launch, init),
+        init,
+        launch.authenticateMeta === undefined ? {} : { meta: launch.authenticateMeta },
+      );
       const session = await createAcpSession(rpc, { cwd, mcpServers: [] });
       forwardMeta(options.onMeta, session._meta);
       if (commands.length === 0) {
