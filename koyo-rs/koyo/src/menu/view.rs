@@ -238,10 +238,8 @@ impl Rows {
             }))
             .on_click(cx.listener(move |this, _, _, cx| this.pick(index, cx)))
             .child(if let Some(image) = &item.image {
-                let width = crate::providers::favicon_width(image, ICON);
                 img(Arc::clone(image))
-                    .h(px(ICON))
-                    .w(px(width))
+                    .size(px(ICON))
                     .rounded(px(crate::providers::ICON_CORNERS))
                     .flex_shrink_0()
                     .into_any_element()

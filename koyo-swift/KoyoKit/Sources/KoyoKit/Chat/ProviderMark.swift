@@ -11,19 +11,11 @@ struct ProviderMark: View {
     var monochrome = false
     var framed = true
 
-    /// How wide `provider`'s mark is when it is `height` tall. SpaceXSI's official mark is wider.
-    static func slot(provider: Provider?, height: CGFloat) -> CGSize {
-        let width = provider == .grok ? height * SpaceXSIGlyph.aspect : height
-        return CGSize(width: width, height: height)
-    }
-
     var body: some View {
         let inset: CGFloat = (!monochrome && framed) ? max(1.5, size * 0.14) : 0
-        let inner = Self.slot(provider: provider, height: size - 2 * inset)
         glyph
-            .frame(width: inner.width, height: inner.height)
             .padding(inset)
-            .frame(width: inner.width + 2 * inset, height: size)
+            .frame(width: size, height: size)
             .background {
                 if !monochrome, framed {
                     Color.white
@@ -81,68 +73,74 @@ struct ProviderMark: View {
     }
 }
 
-/// SpaceXSI's official X, traced from `koyo-rs/koyo/src/chat/grok.svg` (624.587 × 248).
+/// SpaceXSI's official X, traced from `koyo-rs/koyo/src/chat/grok.svg` (248 × 248).
 private struct SpaceXSIMark: View {
     let monochrome: Bool
 
     var body: some View {
         SpaceXSIGlyph()
             .fill(monochrome ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.black))
+            .clipShape(SpaceXSIBox())
     }
 }
 
-/// SpaceXSI's official X from the symbol pack at spacexsi.com/brand, tail included.
-private struct SpaceXSIGlyph: Shape {
-    static let aspect: CGFloat = 624.587 / 248
-
+private struct SpaceXSIBox: Shape {
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 624.587
+        let inset = rect.width * 8 / 248
+        return Path(rect.insetBy(dx: inset, dy: inset))
+    }
+}
+
+/// SpaceXSI's official X from the symbol pack at spacexsi.com/brand.
+private struct SpaceXSIGlyph: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 248
         let sy = rect.height / 248
         func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
             CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
         }
         var path = Path()
-        path.move(to: pt(616.587, 8.025))
-        path.addLine(to: pt(616.587, 8.241))
+        path.move(to: pt(633.574, -39.224))
+        path.addLine(to: pt(633.574, -39.001))
         path.addCurve(
-            to: pt(79.019, 240.000),
-            control1: pt(546.363, 13.954),
-            control2: pt(270.404, 48.095)
+            to: pt(77.468, 200.750),
+            control1: pt(560.929, -33.092),
+            control2: pt(275.452, 2.227)
         )
-        path.addLine(to: pt(8.000, 240.000))
-        path.addLine(to: pt(15.938, 232.111))
+        path.addLine(to: pt(4.000, 200.750))
+        path.addLine(to: pt(12.212, 192.589))
         path.addCurve(
-            to: pt(616.561, 8.000),
-            control1: pt(55.992, 193.512),
-            control2: pt(233.155, 29.917)
+            to: pt(633.547, -39.250),
+            control1: pt(53.647, 152.659),
+            control2: pt(236.920, -16.578)
         )
-        path.addLine(to: pt(616.587, 8.025))
+        path.addLine(to: pt(633.574, -39.224))
         path.closeSubpath()
-        path.move(to: pt(281.417, 239.975))
-        path.addLine(to: pt(211.102, 239.975))
-        path.addLine(to: pt(148.645, 194.569))
-        path.addLine(to: pt(148.671, 194.569))
+        path.move(to: pt(286.846, 200.724))
+        path.addLine(to: pt(214.106, 200.724))
+        path.addLine(to: pt(149.495, 153.753))
+        path.addLine(to: pt(149.522, 153.753))
         path.addCurve(
-            to: pt(184.166, 168.506),
-            control1: pt(160.178, 185.590),
-            control2: pt(172.373, 176.582)
+            to: pt(186.241, 126.791),
+            control1: pt(161.426, 144.464),
+            control2: pt(174.042, 135.145)
         )
-        path.addLine(to: pt(281.417, 239.975))
+        path.addLine(to: pt(286.846, 200.724))
         path.closeSubpath()
-        path.move(to: pt(133.437, 129.251))
+        path.move(to: pt(133.762, 86.182))
         path.addCurve(
-            to: pt(95.019, 153.337),
-            control1: pt(120.748, 136.738),
-            control2: pt(106.916, 145.373)
+            to: pt(94.020, 111.098),
+            control1: pt(120.636, 93.927),
+            control2: pt(106.327, 102.859)
         )
-        path.addLine(to: pt(12.574, 93.142))
-        path.addLine(to: pt(82.798, 93.142))
-        path.addLine(to: pt(133.437, 129.251))
+        path.addLine(to: pt(8.732, 48.828))
+        path.addLine(to: pt(81.377, 48.828))
+        path.addLine(to: pt(133.762, 86.182))
         path.closeSubpath()
-        path.move(to: pt(133.476, 129.277))
-        path.addLine(to: pt(133.437, 129.251))
-        path.addLine(to: pt(133.476, 129.238))
-        path.addLine(to: pt(133.476, 129.277))
+        path.move(to: pt(133.802, 86.208))
+        path.addLine(to: pt(133.762, 86.182))
+        path.addLine(to: pt(133.802, 86.169))
+        path.addLine(to: pt(133.802, 86.208))
         path.closeSubpath()
         return path
     }

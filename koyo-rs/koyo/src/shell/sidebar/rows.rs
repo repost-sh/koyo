@@ -137,9 +137,7 @@ pub(super) fn branch_tabs(
             };
             let row = div().relative().child(row);
             let lined = place > 0 && picked != Some(place) && picked != Some(place - 1);
-            let badge_width = Face::of(tab.first(), link.as_ref(), crate::providers::dark(cx));
-            let badge_width = badge::width_of(&badge_width);
-            let row = row.when(lined, |row| row.child(between(look, badge_width)));
+            let row = row.when(lined, |row| row.child(between(look)));
             (key, row.into_any_element())
         })
         .collect();
@@ -176,11 +174,11 @@ fn card(rows: impl IntoElement, look: Look) -> Div {
 /// The hairline over a card's row that has another over it, from where its title starts to a
 /// row's end in from the card's end; none beside the row lit, as an iOS list has none by the row
 /// picked in it.
-fn between(look: Look, badge_width: f32) -> Div {
+fn between(look: Look) -> Div {
     div()
         .absolute()
         .top_0()
-        .left(px(INSET + badge_width + BADGE_GAP))
+        .left(px(INSET + badge::WIDTH + BADGE_GAP))
         .right(px(BETWEEN_END))
         .h(px(BETWEEN))
         .bg(look.p.hairline)

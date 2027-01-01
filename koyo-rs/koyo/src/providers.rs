@@ -17,9 +17,6 @@ pub const GROK: &str = Harness::Grok.word();
 /// Corner radius for provider/page favicons across tabs, chips, and menus.
 pub const ICON_CORNERS: f32 = 2.;
 
-/// SpaceXSI's official mark, viewBox width over height (`chat/grok.svg`).
-const SPACEXSI_ASPECT: f32 = 624.587 / 248.;
-
 /// What the app shows of a harness, and how it runs its chats.
 pub trait Shown {
     /// Its brand icon.
@@ -90,32 +87,15 @@ pub fn favicon(provider: &str, dark: bool) -> Arc<Image> {
     shown(provider).favicon(dark)
 }
 
-/// How wide `provider`'s mark is when it is `size` tall. SpaceXSI's is the wide official mark.
-pub fn icon_width(provider: &str, size: f32) -> f32 {
-    favicon_width(&favicon(provider, false), size)
-}
-
-/// How wide `image` is when it is `size` tall. SpaceXSI's favicon is the wide official mark.
-pub fn favicon_width(image: &Arc<Image>, size: f32) -> f32 {
-    if Arc::ptr_eq(image, &GROK_ICON) || Arc::ptr_eq(image, &GROK_ICON_DARK) {
-        size * SPACEXSI_ASPECT
-    } else {
-        size
-    }
-}
-
-/// Brand icon image sized to `size` px tall with standard favicon corner rounding.
+/// Brand icon image sized to `size` px with standard favicon corner rounding.
 pub fn icon(provider: &str, size: f32, cx: &App) -> Img {
     icon_on(provider, size, dark(cx))
 }
 
 /// The same icon as [`icon`], in the fill `dark` asks for.
 pub fn icon_on(provider: &str, size: f32, dark: bool) -> Img {
-    let image = favicon(provider, dark);
-    let width = favicon_width(&image, size);
-    img(image)
-        .h(px(size))
-        .w(px(width))
+    img(favicon(provider, dark))
+        .size(px(size))
         .rounded(px(ICON_CORNERS))
         .flex_shrink_0()
 }

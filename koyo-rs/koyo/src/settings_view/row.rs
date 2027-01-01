@@ -191,7 +191,7 @@ impl RenderOnce for SettingRow {
             .items_center()
             .gap(px(MARK_GAP))
             .children(self.mark.map(|mark| {
-                let room = div().h(px(MARK)).min_w(px(MARK)).flex_shrink_0().flex();
+                let room = div().size(px(MARK)).flex_shrink_0().flex();
                 room.items_center().justify_center().child(mark)
             }))
             .child(text);

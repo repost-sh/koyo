@@ -46,13 +46,7 @@ struct SessionHeader: View {
                 stacked: stacked,
                 round: true
             )
-            .padding(
-                .trailing,
-                stacked
-                    ? SessionBadge.drawnSize(kind: session.badge, size: Metrics.Header.badge).width
-                        * SessionBadge.beside
-                    : 0
-            )
+            .padding(.trailing, stacked ? Metrics.Header.badge.width * SessionBadge.beside : 0)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: Metrics.Sign.lead) {
                     FittedTitle(title: session.title, place: session.place)
