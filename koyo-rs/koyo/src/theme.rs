@@ -55,6 +55,15 @@ pub struct Palette {
     pub sunken: Hsla,
     pub raised: Hsla,
     pub hairline: Hsla,
+    /// A card raised over an island, holding rows, as the phone's lists raise theirs.
+    pub rows: Hsla,
+    /// The line between two rows of such a card: iOS's own, as on the phone.
+    pub separator: Hsla,
+    /// What a bar that says how far something has come is filled over: iOS's own fill, as on the
+    /// phone.
+    pub track: Hsla,
+    /// A pull request that's merged: iOS's own purple, as on the phone.
+    pub merged: Hsla,
     /// The hairline round the pane of a split the person is in: the theme's text, thicker than
     /// in `hairline`.
     pub focus_line: Hsla,
@@ -163,6 +172,10 @@ pub fn palette_of(theme: &koyo_themes::Theme, mono: &'static str) -> Palette {
         sunken: gray(0., if dark { 0.2 } else { 0.03 }),
         raised: thin(ui.text, 0.05),
         hairline: shade(ui.hairline),
+        rows: solid(ui.card),
+        separator: gray(if dark { 1. } else { 0. }, 0.19),
+        track: thin([0x78, 0x78, 0x80], if dark { 0.36 } else { 0.2 }),
+        merged: solid(if dark { [0xDB, 0x34, 0xF2] } else { [0xCB, 0x30, 0xE0] }),
         focus_line: shade(ui.focus_line),
         away: if dark { gray(0., 0.28) } else { gray(1., 0.1) },
         bubble: solid(ui.bubble),

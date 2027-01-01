@@ -20,6 +20,9 @@ use crate::settings::{self, Fonts, SetCodeFont, SetInterfaceFont};
 pub const MONO: &str = "JetBrainsMono Nerd Font";
 /// The system's own family, which isn't among the ones that can be listed.
 pub const SYSTEM: &str = ".SystemUIFont";
+/// The system's own family with round ends, SF Pro Rounded, which the phone says its large numbers
+/// in. Like [`SYSTEM`], it isn't among the ones that can be listed.
+pub const ROUNDED: &str = ".AppleSystemUIFontRounded";
 
 /// Every style code is drawn in, so none is synthesized. `fonts/README.md` says where they're
 /// from.
@@ -221,6 +224,22 @@ mod tests {
                 "two styles drew in one face: {ids:?}"
             );
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_real_text_system_finds_the_rounded_face() {
+        use gpui_apple::AppleTextSystem;
+        use gpui_kit::{FontWeight, PlatformTextSystem as _, font};
+
+        let system = AppleTextSystem::new();
+        let face = |family, weight| {
+            let face = gpui_kit::Font { weight, ..font(family) };
+            system.font_id(&face).expect("the family is there")
+        };
+        let semibold = face(ROUNDED, FontWeight::SEMIBOLD);
+        assert_ne!(semibold, face(ROUNDED, FontWeight::NORMAL));
+        assert_ne!(semibold, face(SYSTEM, FontWeight::SEMIBOLD));
     }
 
     fn listed() -> &'static [String] {

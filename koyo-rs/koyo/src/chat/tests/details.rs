@@ -4,13 +4,14 @@
 use std::path::Path;
 use std::process::Command;
 
-use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
+use gpui_kit::{AppContext as _, Modifiers, TestAppContext, VisualTestContext, px};
 
 use super::super::view::details::{commit_files, went_old};
 use super::drawing::{card_up, settled, shell_with_chat, shown_chat, shows};
 use crate::editor::Show;
 use crate::modal;
 use crate::popup::{self, Kind};
+use crate::settings::{self, DetailsItem};
 use crate::test_support::{
     click, draw, editors_asked, git, in_front, on_screen, scratch, tabs, write,
 };
@@ -158,4 +159,48 @@ fn the_cards_changes_row_shows_the_changes_in_the_editor(cx: &mut TestAppContext
     assert_eq!(tabs(&shell, cx).last().map(String::as_str), Some("[Editor]"));
     assert!(tabs(&shell, cx).iter().any(|tab| tab == "A chat"), "the chat's tab stays alone");
     assert_eq!(editors_asked(&shell, cx), [[Show::Changes]]);
+}
+
+/// The git of the card turned off takes what commits and what publishes off it, and leaves what
+/// changed; with every part off there's no card left empty.
+#[gpui_kit::test]
+fn what_is_turned_off_leaves_the_rest_and_no_empty_card(cx: &mut TestAppContext) {
+    let (window, view, _) = shown_chat("chat-details-hidden", cx);
+    in_front(window, true, cx);
+    let folder = view.read_with(cx, |view, _| view.details_folder()).unwrap();
+    let remote = scratch("chat-details-hidden-remote");
+    git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+    git(&folder, &["remote", "add", "origin", remote.to_str().unwrap()]);
+    card_up(window, cx);
+    view.update(cx, went_old);
+    draw(window, cx);
+    assert!(shows("publish", window, cx) && shows("chat-details-changes", window, cx));
+
+    let flip = |item, cx: &mut TestAppContext| {
+        cx.update(|cx| settings::update(cx, |settings| settings.chat_details.flip(item)));
+    };
+    flip(DetailsItem::Git, cx);
+    draw(window, cx);
+    assert!(!shows("publish", window, cx), "its git is off");
+    assert!(shows("chat-details-changes", window, cx), "what changed isn't");
+
+    for item in DetailsItem::ALL.into_iter().filter(|item| *item != DetailsItem::Git) {
+        flip(item, cx);
+    }
+    draw(window, cx);
+    assert!(!shows("chat-details-section", window, cx), "no card is left empty");
+}
+
+/// As narrow as the sidebar goes, a line stays in its card.
+#[gpui_kit::test]
+fn a_line_stays_in_its_card_in_the_narrowest_sidebar(cx: &mut TestAppContext) {
+    let (window, _, _) = shown_chat("chat-details-narrow", cx);
+    card_up(window, cx);
+    cx.update(|cx| settings::update(cx, |settings| settings.chat_details.width = Some(240.)));
+    draw(window, cx);
+    let mut drawn = VisualTestContext::from_window(window, cx);
+    let card = drawn.debug_bounds("chat-details-card").expect("the card is up");
+    let line = drawn.debug_bounds("chat-details-changes").expect("the changes show");
+    assert!(line.left() >= card.left() + px(16.), "{line:?} in {card:?}");
+    assert!(line.right() <= card.right() - px(16.), "{line:?} in {card:?}");
 }

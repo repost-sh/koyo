@@ -1,4 +1,4 @@
-//! Two checks of how a chat is drawn, saved as PNGs under `.artifacts/qa/`.
+//! Checks of how a chat is drawn, saved as PNGs under `.artifacts/qa/`.
 //!
 //! `--visual-check-chat`: a chat whose agent did some work, drawn as the app draws it at each
 //! verbosity, in the light theme and the dark, and the Chat settings page with its Verbosity
@@ -20,6 +20,9 @@
 //! `--visual-check-chat-progress`: the plan a chat's agent keeps, in its details card, in
 //! `.artifacts/qa/chat-progress/` (`visual/progress.rs`).
 //!
+//! `--visual-check-chat-details`: the details card beside the phone's own pictures of the same,
+//! in `.artifacts/qa/chat-details/` (`visual/details.rs`).
+//!
 //! Each check keeps its settings in its own folder, as the theme check changes the themes:
 //! the theme check's is `.artifacts/qa/chat-theme/config`.
 //!
@@ -30,6 +33,7 @@
 //!   script/cargo run -p koyo --features visual-check -- --visual-check-chat
 //! ```
 
+mod details;
 pub mod lane;
 mod markdown;
 mod progress;
@@ -37,10 +41,13 @@ mod providers;
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::Action;
+use gpui_kit::{Action, Entity};
+use koyo_agent::ids::ThreadId;
+use koyo_agent::replica::Replica;
 use koyo_agent::verbosity::Preset;
 use koyo_themes::Theme;
 
+use super::thread::ChatThread;
 use crate::modal;
 use crate::quitting::{Quit, QuitDialog};
 use crate::settings;
@@ -93,10 +100,29 @@ pub fn check(arg: &str) -> Option<fn() -> Result<Vec<String>>> {
         "--visual-check-chat" => Some(draw),
         "--visual-check-chat-theme" => Some(draw_theme),
         "--visual-check-chat-markdown" => Some(markdown::draw),
+        "--visual-check-chat-details" => Some(details::draw),
         "--visual-check-chat-progress" => Some(progress::draw),
         "--visual-check-chat-providers" => Some(providers::draw),
         _ => None,
     }
+}
+
+/// This machine's chat `id`, once it holds its thread and `ready` of it, `patience` at the most.
+fn once(
+    drawn: &mut Drawn,
+    id: &ThreadId,
+    patience: Duration,
+    ready: impl Fn(&Replica) -> bool,
+) -> Result<Entity<ChatThread>> {
+    let shell = drawn.shell.clone();
+    let thread = drawn.cx.update(|cx| {
+        let chats = shell.read(cx).shared.read(cx).chats().clone();
+        chats.update(cx, |chats, cx| chats.thread(id, cx))
+    });
+    drawn.until(patience, |drawn| {
+        Ok(drawn.cx.read(|cx| thread.read(cx).replica().is_some_and(&ready)))
+    })?;
+    Ok(thread)
 }
 
 fn draw() -> Result<Vec<String>> {

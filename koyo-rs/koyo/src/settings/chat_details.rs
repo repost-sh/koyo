@@ -59,7 +59,7 @@ impl Default for ChatDetails {
             open: true,
             hidden: Vec::new(),
             width: None,
-            progress_open: false,
+            progress_open: true,
         }
     }
 }

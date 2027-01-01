@@ -164,7 +164,7 @@ fn files_let_go_over_the_timeline_are_attached(cx: &mut TestAppContext) {
 
     let_go(
         &chat,
-        |size| gpui_kit::point(size.width * 0.75, size.height * 0.5),
+        |size| gpui_kit::point(size.width * 0.5, size.height * 0.5),
         cx,
     );
 

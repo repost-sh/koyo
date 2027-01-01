@@ -6,24 +6,21 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::assets::IconName;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, AppContext as _, AsyncApp, ClickEvent, Context, Div, Entity, InteractiveElement as _,
-    IntoElement, ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _,
-    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    AppContext as _, AsyncApp, ClickEvent, Context, Entity, InteractiveElement as _,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, div,
 };
 use koyo_checkout::{GOOD_FOR, Known, Moved, Step};
 use koyo_git::Checkout as Git;
-use koyo_workspace_control::words::checkout::{self as words, counted, diverged};
-use koyo_workspace_control::{Next, PullRequest, PullRequestState, Standing};
+use koyo_workspace_control::words::checkout::{self as words, counted};
+use koyo_workspace_control::{Next, PullRequest, PullRequestState};
 
 use super::super::ChatView;
-use super::{clickable, commit_dialog, meta, row};
+use super::commit_dialog;
+use super::list::{self, Line, PAD, WORDS, aside, clickable, fact, fact_beside, footnote, subheadline};
 use crate::checkout::{Checkout, HeadMoved};
 use crate::modal;
 use crate::settings::{self, DetailsItem};
-use crate::shell::cut_to_fit;
 use crate::theme::Palette;
 
 /// How recent a read has to be for a window active again not to want another: a person may only
@@ -171,85 +168,63 @@ fn act(
     .detach();
 }
 
-/// The section: the pull request's line, and what can be done next.
-pub(super) fn rows(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> {
-    let place = view.details.place.as_ref()?;
-    let state = &view.details.git;
-    let files = place.checkout.read(cx).files().len();
-    let standing = state.known.standing();
-    let pull_request = standing.and_then(|standing| standing.pull_request.as_ref());
-    let next = standing.and_then(Standing::next);
-    let empty = pull_request.is_none() && files == 0 && next.is_none() && state.error.is_none();
-    let section = div()
-        .flex()
-        .flex_col()
-        .children(pull_request.map(|pull| pull_request_row(pull, p)))
-        .when(files > 0, |section| section.child(commit_row(files, p, cx)))
-        .children(next.map(|next| next_row(view, &next, p, cx)))
-        .children(state.error.clone().map(|error| {
-            div()
-                .px(px(10.))
-                .py(px(4.))
-                .text_xs()
-                .text_color(p.danger)
-                .child(error)
-        }));
-    (!empty).then_some(section)
+/// The branch's lines: its pull request, and what there is to do next with what's committed.
+pub(super) fn branch(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Vec<Line> {
+    let Some(standing) = view.details.git.known.standing() else {
+        return Vec::new();
+    };
+    let pull = standing.pull_request.as_ref().map(|pull| pull_request_line(pull, p));
+    let next = standing.next().map(|next| next_line(view, next, p, cx));
+    pull.into_iter().chain(next).collect()
 }
 
-fn next_row(view: &ChatView, next: &Next, p: Palette, cx: &Context<ChatView>) -> AnyElement {
-    let push = IconName::ArrowUp;
-    let (what, mark, says, does): (_, _, _, fn(&Git) -> koyo_git::Result<()>) = match next {
-        Next::Publish => ("publish", push, "Publish branch".to_owned(), Git::push),
-        Next::Push(ahead) => (
-            "push",
-            push,
-            format!("Push {}", counted(*ahead, "commit")),
-            Git::push,
-        ),
-        Next::Pull(behind) => (
-            "pull",
-            IconName::ArrowDown,
-            format!("Pull {}", counted(*behind, "commit")),
-            Git::pull,
-        ),
-        Next::CreatePullRequest => (
-            "create a pull request",
-            IconName::GitPullRequest,
-            "Create pull request".to_owned(),
-            Git::create_pull_request,
-        ),
-        Next::Diverged { ahead, behind } => {
-            let says = diverged(*ahead, *behind);
-            return row(IconName::GitBranch, p)
-                .child(cut_to_fit(says).flex_1())
-                .into_any_element();
+/// The lines under what changed: what commits it, and what went wrong with what was last done.
+pub(super) fn work(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Vec<Line> {
+    let Some(place) = view.details.place.as_ref() else {
+        return Vec::new();
+    };
+    let files = place.checkout.read(cx).files().len();
+    let commit = (files > 0).then(|| commit_line(files, p, cx));
+    let error = view.details.git.error.clone().map(|error| {
+        let says = footnote(div()).text_color(p.danger).child(error);
+        Line::new(list::line().child(says), PAD)
+    });
+    commit.into_iter().chain(error).collect()
+}
+
+/// How the branch stands, and at its far side what a click does about it, or a spinner while
+/// that's being done.
+fn next_line(view: &ChatView, next: Next, p: Palette, cx: &Context<ChatView>) -> Line {
+    type Does = fn(&Git) -> koyo_git::Result<()>;
+    let (what, mark, action, does): (_, _, _, Does) = match next {
+        Next::Publish => ("publish", "arrow.up", "Publish", Git::push),
+        Next::Push(_) => ("push", "arrow.up", "Push", Git::push),
+        Next::Pull(_) => ("pull", "arrow.down", "Pull", Git::pull),
+        Next::CreatePullRequest => {
+            ("create a pull request", "arrow.triangle.pull", "Create", Git::create_pull_request)
+        }
+        Next::Diverged { .. } => {
+            return Line::new(fact("arrow.up.arrow.down", words::stands(next), p), WORDS);
         }
     };
-    let busy = view.details.git.doing == Some(what);
-    let line = row(mark, p)
-        .child(cut_to_fit(says).flex_1())
-        .when(busy, |line| {
-            line.child(
-                div()
-                    .relative()
-                    .flex_shrink_0()
-                    .size(px(13.))
-                    .child(modal::spinner(p.muted)),
-            )
-        });
-    clickable(line, what, p)
+    let end = if view.details.git.doing == Some(what) {
+        list::busy(p)
+    } else {
+        subheadline(aside(action, p.accent))
+    };
+    let line = fact_beside(mark, words::stands(next), end, p);
+    let line = clickable(line, what, p)
         .debug_selector(move || what.to_owned())
-        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| act(view, what, does, cx)))
-        .into_any_element()
+        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| act(view, what, does, cx)));
+    Line::new(line, WORDS)
 }
 
-fn commit_row(files: usize, p: Palette, cx: &Context<ChatView>) -> impl IntoElement + use<> {
+fn commit_line(files: usize, p: Palette, cx: &Context<ChatView>) -> Line {
     let says = format!("Commit {}", counted(files, "file"));
-    let line = row(IconName::Check, p).child(cut_to_fit(says).flex_1());
-    clickable(line, "chat-details-commit", p).on_click(
+    let line = clickable(fact("checkmark", says, p), "chat-details-commit", p).on_click(
         cx.listener(move |view, _: &ClickEvent, window, cx| commit_files(view, files, window, cx)),
-    )
+    );
+    Line::new(line, WORDS)
 }
 
 /// Opens the dialog that commits `files`.
@@ -264,17 +239,17 @@ pub(in crate::chat) fn commit_files(
     }
 }
 
-fn pull_request_row(pull: &PullRequest, p: Palette) -> Stateful<Div> {
+fn pull_request_line(pull: &PullRequest, p: Palette) -> Line {
     let color = match pull.state {
         PullRequestState::Open => p.added,
         PullRequestState::Draft => p.muted,
-        PullRequestState::Merged => p.text,
-        PullRequestState::Closed => p.danger,
+        PullRequestState::Merged => p.merged,
+        PullRequestState::Closed => p.removed,
     };
     let url = pull.url.clone();
-    let line = row(IconName::GitPullRequest, p)
-        .child(cut_to_fit(words::pull_request(pull)).flex_1())
-        .child(meta(words::pull_request_stands(pull.state), color));
-    clickable(line, "chat-details-pull-request", p)
-        .on_click(move |_, window, cx| crate::chat::open_linked_page(&url, window, cx))
+    let stands = subheadline(aside(words::pull_request_stands(pull.state), color));
+    let line = fact_beside("arrow.triangle.pull", words::pull_request(pull), stands, p);
+    let line = clickable(line, "chat-details-pull-request", p)
+        .on_click(move |_, window, cx| crate::chat::open_linked_page(&url, window, cx));
+    Line::new(line, WORDS)
 }

@@ -68,7 +68,7 @@ fn each_phase_counts_the_same_and_an_open_one_by_its_done_sub_steps() {
     ]);
     assert_eq!(half.share(), Some(0.875));
     assert_eq!(percent(half.share().unwrap()), "88%");
-    assert_eq!(plan_count(&half, half.share()), "1 of 2 · 88%");
+    assert_eq!(plan_count(&half), "1 of 2");
 
     let skips = plan(vec![
         phase("1", Done, &[]),
@@ -80,7 +80,7 @@ fn each_phase_counts_the_same_and_an_open_one_by_its_done_sub_steps() {
         Some(0.75),
         "a skipped phase leaves the total, a skipped sub-step its phase's"
     );
-    assert_eq!(plan_count(&skips, skips.share()), "1 of 2 · 75%");
+    assert_eq!(plan_count(&skips), "1 of 2");
 
     let open = plan(vec![
         phase("1", Pending, &[]),
@@ -92,7 +92,7 @@ fn each_phase_counts_the_same_and_an_open_one_by_its_done_sub_steps() {
 
     let none = plan(vec![phase("1", Skipped, &[])]);
     assert_eq!(none.share(), None, "nothing counts");
-    assert_eq!(plan_count(&none, none.share()), "0 of 0");
+    assert_eq!(plan_count(&none), "0 of 0");
     assert!(none.is_closed());
 }
 
@@ -101,7 +101,7 @@ fn a_done_phase_is_whole_whatever_its_sub_steps_say() {
     let whole = plan(vec![phase("1", Done, &[Done, Skipped])]);
     assert_eq!(whole.share(), Some(1.));
     assert_eq!(whole.phases[0].steps_done(), (1, 1));
-    assert_eq!(plan_count(&whole, whole.share()), "1 of 1 · 100%");
+    assert_eq!(plan_count(&whole), "1 of 1");
     assert!(whole.is_closed());
 }
 

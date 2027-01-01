@@ -13,8 +13,8 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::Duration;
 
 use gpui_kit::{
-    App, AppContext as _, Bounds, Context, Div, Entity, Global, Hsla, IntoElement,
-    ParentElement as _, Pixels, Render, SharedString, Styled as _, Window, canvas, div, fill, point,
+    App, AppContext as _, Bounds, Context, Div, ElementId, Entity, Global, Hsla, IntoElement,
+    ParentElement as _, Pixels, Render, RenderOnce, SharedString, Styled as _, Window, canvas, div, fill, point,
     px, size,
 };
 
@@ -104,6 +104,35 @@ pub fn spinner(name: SharedString, (size, pace): (f32, Pace), cx: &mut App) -> D
         }
     });
     div().flex_shrink_0().child(spin)
+}
+
+/// A spinner that's its own element's, called `id` among those of what it's in, and goes once
+/// that's drawn without it: for one in a view of a chat's own, where as many come and go as its
+/// agent has things to do. In a square as wide as `size`, for work at `pace`.
+#[derive(IntoElement)]
+pub struct Spinning {
+    id: ElementId,
+    size: f32,
+    pace: Pace,
+}
+
+impl Spinning {
+    pub fn new(id: impl Into<ElementId>, (size, pace): (f32, Pace)) -> Self {
+        Spinning { id: id.into(), size, pace }
+    }
+}
+
+impl RenderOnce for Spinning {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let Spinning { id, size, pace } = self;
+        let spin = window.with_global_id(id, |id, window| {
+            window.with_element_state(id, |held: Option<Entity<Spin>>, _| {
+                let spin = held.unwrap_or_else(|| cx.new(|_| Spin { size, pace }));
+                (spin.clone(), spin)
+            })
+        });
+        div().flex_shrink_0().child(spin)
+    }
 }
 
 /// No chat works any more: the spinners go, with the places they were drawn in.

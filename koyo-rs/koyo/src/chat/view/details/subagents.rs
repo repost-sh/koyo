@@ -1,23 +1,26 @@
 //! The card's subagents: those working now, each going into its own chat on a click, and those
 //! done with behind a line that opens them.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    ClickEvent, Context, Div, InteractiveElement as _, ParentElement as _, SharedString, Stateful,
-    StatefulInteractiveElement as _, Styled as _, div, px,
+    ClickEvent, Context, Div, InteractiveElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div, px, white,
 };
-use koyo_agent::ids::ThreadId;
 use koyo_agent::model::{Item, ItemStatus, Subagent};
 use koyo_agent::replica::Replica;
 use koyo_agent::words::{subagent_line, subagent_status};
 
 use super::super::ChatView;
-use super::{clickable, row};
-use crate::chat::rows::chevron;
-use crate::chat::subagents::avatar;
-use crate::shell::cut_to_fit;
+use super::list::{
+    self, Line, MARK, PAD, Section, WORDS, clickable, folding, onward, tabular, thing,
+};
+use crate::providers;
 use crate::theme::Palette;
+
+/// What a provider's icon keeps from the edges of its white tile, and how round the tile is, as
+/// shares of its size.
+const INSET: f32 = 0.14;
+const ROUND: f32 = 0.22;
 
 /// The subagents working now, then those done with, behind a line.
 pub(super) fn section(
@@ -25,90 +28,75 @@ pub(super) fn section(
     replica: Option<&Replica>,
     p: Palette,
     cx: &Context<ChatView>,
-) -> Option<Div> {
+) -> Option<Section> {
     let replica = replica?;
     let provider = replica.thread.provider.as_str();
     let (working, done): (Vec<_>, Vec<_>) =
         (replica.subagents()).partition(|(item, _)| item.status.is_open());
-    if working.is_empty() && done.is_empty() {
-        return None;
+    let shown = |(item, agent): &(&Item, &Subagent)| subagent(provider, item, agent, p, cx);
+    let mut lines: Vec<Line> = working.iter().map(shown).collect();
+    if !done.is_empty() {
+        let open = view.details.previous;
+        let previous = previous(done.len(), open, p, cx);
+        lines.push(previous);
+        if open {
+            lines.extend(done.iter().map(shown));
+        }
     }
-    let open = view.details.previous;
-    let line = row(IconName::Bot, p)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(format!("Previous agents · {}", done.len())),
-        )
-        .child(div().text_color(p.muted).child(chevron(open)));
-    let toggle = clickable(line, "chat-details-previous", p).on_click(cx.listener(
+    Some(Section::new(lines).titled(list::title("Subagents")))
+}
+
+/// The line that opens the subagents done with, or closes them again.
+fn previous(count: usize, open: bool, p: Palette, cx: &Context<ChatView>) -> Line {
+    let says = div().flex_1().min_w_0().child(format!("Previous agents · {count}"));
+    let line = list::line().child(says).child(folding(open, p));
+    let line = clickable(line, "chat-details-previous", p).on_click(cx.listener(
         |view, _: &ClickEvent, _, cx| {
             view.details.previous ^= true;
             cx.notify();
         },
     ));
-    Some(
-        div()
-            .flex()
-            .flex_col()
-            .children(
-                working
-                    .iter()
-                    .map(|(item, agent)| subagent(provider, item, agent, p, cx)),
-            )
-            .when(!done.is_empty(), |list| list.child(toggle))
-            .when(open, |list| {
-                list.children(
-                    done.iter()
-                        .map(|(item, agent)| subagent(provider, item, agent, p, cx)),
-                )
-            }),
-    )
+    Line::new(line, PAD).joined()
 }
 
+/// A subagent: what it was asked to do, and under it how it's doing and for how long.
 fn subagent(
     provider: &str,
     item: &Item,
     agent: &Subagent,
     p: Palette,
     cx: &Context<ChatView>,
-) -> Stateful<Div> {
+) -> Line {
     let status = subagent_line(
         subagent_status(item.status),
         agent.started_at.as_ref(),
         agent.ended_at.as_ref(),
         chrono::Utc::now(),
     );
-    let color = if item.status == ItemStatus::Failed {
-        p.danger
-    } else {
-        p.muted
+    let failed = item.status == ItemStatus::Failed;
+    let how = tabular(div()).text_color(if failed { p.danger } else { p.muted }).child(status);
+    let working = item.status.is_open();
+    let id = SharedString::from(format!("chat-details-subagent-{}", item.id));
+    let line = thing(tile(provider), agent.description.clone(), Some(how))
+        .when(working, |line| line.child(list::working()));
+    let Some(thread) = agent.thread_id.clone() else {
+        return Line::new(line.id(id), WORDS);
     };
-    let line = div()
+    let line = line.when(!working, |line| line.child(onward(p)));
+    let line = clickable(line, id, p).on_click(cx.listener(
+        move |view, _: &ClickEvent, window, cx| view.open_subagent(&thread, window, cx),
+    ));
+    Line::new(line, WORDS)
+}
+
+/// The icon of `provider` on a white tile.
+fn tile(provider: &str) -> Div {
+    div()
+        .size(px(MARK))
         .flex()
         .items_center()
-        .gap(px(8.))
-        .min_h(px(36.))
-        .px(px(8.))
-        .rounded(px(8.))
-        .child(avatar(provider, item.status, p))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .child(cut_to_fit(agent.description.clone()).text_color(p.text))
-                .child(cut_to_fit(status).text_xs().text_color(color)),
-        );
-    let id = SharedString::from(format!("chat-details-subagent-{}", item.id));
-    let thread: Option<ThreadId> = agent.thread_id.clone();
-    line.id(id).when_some(thread, |line, thread| {
-        line.cursor_pointer()
-            .hover(move |line| line.bg(p.hover))
-            .on_click(cx.listener(move |view, _: &ClickEvent, window, cx| {
-                view.open_subagent(&thread, window, cx);
-            }))
-    })
+        .justify_center()
+        .rounded(px(MARK * ROUND))
+        .bg(white())
+        .child(providers::icon(provider, MARK * (1. - 2. * INSET)))
 }

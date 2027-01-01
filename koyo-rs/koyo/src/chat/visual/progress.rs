@@ -20,12 +20,12 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::{Entity, Keystroke};
-use koyo_agent::ids::ThreadId;
 use koyo_agent::progress::{Plan, StepStatus};
 
 use crate::chat::thread::ChatThread;
 use crate::model::Win;
 use crate::model::{BranchUnit, Edge, Tab};
+use super::once;
 use crate::settings::{self, ChatWidth};
 use crate::navigation::SettingsPage;
 use crate::theme::{UseDarkTheme, UseLightTheme};
@@ -37,7 +37,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// What's told to the chats: the fake provider's cues to keep a plan, all the way or partway.
 const SAID: &str = "Show your plan: the ledger test fails one run in ten.";
 /// How wide the sidebar's dragged for the picture of a wider one.
-const WIDENED: f32 = 420.;
+const WIDENED: f32 = 560.;
 const SAID_TO_STOP: &str = "Show your plan, then stop: the ledger test fails one run in ten.";
 
 /// The chat's plan and whether its agent works, as the app has them.
@@ -52,24 +52,6 @@ fn plan_of(drawn: &Drawn, thread: &Entity<ChatThread>) -> (Option<Plan>, bool) {
 /// Whether step `id` of the plan has `status`.
 fn has(plan: Option<&Plan>, id: &str, status: StepStatus) -> bool {
     (plan.into_iter().flat_map(Plan::steps)).any(|step| step.id == id && step.status == status)
-}
-
-/// Waits for chat `id` to hold its thread, and for `ready` of its plan and whether it works.
-fn waiting(
-    drawn: &mut Drawn,
-    id: &ThreadId,
-    ready: impl Fn(Option<&Plan>, bool) -> bool,
-) -> Result<Entity<ChatThread>> {
-    let shell = drawn.shell.clone();
-    let thread = drawn.cx.update(|cx| {
-        let chats = shell.read(cx).shared.read(cx).chats().clone();
-        chats.update(cx, |chats, cx| chats.thread(id, cx))
-    });
-    drawn.until(PATIENCE, |drawn| {
-        let (plan, working) = plan_of(drawn, &thread);
-        Ok(ready(plan.as_ref(), working))
-    })?;
-    Ok(thread)
 }
 
 /// Changes the settings by `change`, and draws what that changed.
@@ -152,7 +134,9 @@ pub(super) fn draw() -> Result<Vec<String>> {
     let mut saved: Vec<PathBuf> = Vec::new();
 
     let id = drawn.chat_saying(&root, SAID)?;
-    let thread = waiting(&mut drawn, &id, |plan, _| has(plan, "2.1", StepStatus::Running))?;
+    let thread = once(&mut drawn, &id, PATIENCE, |replica| {
+        has(replica.thread.progress.as_ref(), "2.1", StepStatus::Running)
+    })?;
     set(&mut drawn, |settings| settings.chat_details.open = false)?;
     saved.push(shot(&mut drawn, "progress-card-down.png")?);
     set(&mut drawn, |settings| {
@@ -188,8 +172,8 @@ pub(super) fn draw() -> Result<Vec<String>> {
     saved.push(shot(&mut drawn, "progress-done.png")?);
 
     let stopped = drawn.chat_saying(&root, SAID_TO_STOP)?;
-    waiting(&mut drawn, &stopped, |plan, working| {
-        !working && has(plan, "2.1", StepStatus::Running)
+    once(&mut drawn, &stopped, PATIENCE, |replica| {
+        !replica.work().any() && has(replica.thread.progress.as_ref(), "2.1", StepStatus::Running)
     })?;
     saved.push(shot(&mut drawn, "progress-paused.png")?);
     let moved = beside_another(&mut drawn)?;

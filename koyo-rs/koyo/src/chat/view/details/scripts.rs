@@ -2,21 +2,19 @@
 
 use std::path::Path;
 
-use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::{
-    App, AppContext as _, ClickEvent, Context, Div, Entity, Focusable as _,
-    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString, Stateful,
+    App, AppContext as _, ClickEvent, Context, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, px,
 };
 
 use super::super::{ChatView, ChatViewEvent};
-use super::{clickable, row};
+use super::list::{self, Line, Section, WORDS, clickable, fact};
 use crate::modal::{self, Button, FIELD, FOOTER, HEADING_LINE, PADDING, Tone};
 use crate::pane::close_button;
 use crate::place::Key;
 use crate::settings::{self, ProjectScript};
-use crate::shell::cut_to_fit;
 use crate::theme::{self, Palette};
 
 const WIDTH: f32 = 420.;
@@ -29,7 +27,7 @@ const HEIGHT: f32 = PADDING * 2. + HEADING_LINE + OVER + FIELD + BETWEEN + FIELD
 const LINE: &str = "chat-details-script";
 
 /// The project's scripts, and the line that adds one.
-pub(super) fn section(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Div> {
+pub(super) fn section(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Option<Section> {
     let place = view.details.place.as_ref()?;
     let project = place.project.clone();
     let scripts = settings::get(cx)
@@ -37,14 +35,14 @@ pub(super) fn section(view: &ChatView, p: Palette, cx: &Context<ChatView>) -> Op
         .of(&project)
         .iter()
         .cloned();
-    let lines: Vec<_> = scripts
+    let mut lines: Vec<Line> = scripts
         .enumerate()
         .map(|(at, script)| line(&project, &place.folder, at, script, p, cx))
         .collect();
-    let add = row(IconName::Plus, p).child(cut_to_fit("Add a script"));
-    let add = clickable(add, "chat-details-add-script", p)
+    let add = clickable(fact("plus", "Add a script", p), "chat-details-add-script", p)
         .on_click(move |_, window, cx| open_adding(project.clone(), window, cx));
-    Some(div().flex().flex_col().children(lines).child(add))
+    lines.push(Line::new(add, WORDS));
+    Some(Section::new(lines).titled(list::title("Scripts")))
 }
 
 fn line(
@@ -54,7 +52,7 @@ fn line(
     script: ProjectScript,
     p: Palette,
     cx: &Context<ChatView>,
-) -> Stateful<Div> {
+) -> Line {
     let (project, folder) = (project.clone(), folder.to_owned());
     let remove = close_button(("chat-details-remove-script", at), p)
         .opacity(0.)
@@ -63,18 +61,16 @@ fn line(
             cx.stop_propagation();
             settings::update(cx, |settings| settings.project_scripts.remove(&project, at));
         });
-    let says = row(IconName::Play, p)
-        .group(LINE)
-        .child(cut_to_fit(script.name.clone()).flex_1())
-        .child(remove);
-    clickable(says, ("chat-details-script", at), p).on_click(cx.listener(
+    let says = fact("play", script.name.clone(), p).group(LINE).child(remove);
+    let runs = clickable(says, ("chat-details-script", at), p).on_click(cx.listener(
         move |_, _: &ClickEvent, _, cx| {
             cx.emit(ChatViewEvent::RunScript {
                 script: script.clone(),
                 folder: folder.clone(),
             });
         },
-    ))
+    ));
+    Line::new(runs, WORDS)
 }
 
 fn open_adding(project: Key, window: &mut Window, cx: &mut App) {

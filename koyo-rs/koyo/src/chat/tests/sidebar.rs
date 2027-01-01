@@ -86,7 +86,7 @@ fn the_card_is_beside_the_panes_of_a_tab_with_a_chat_while_its_open(cx: &mut Tes
     let (pane, sidebar) = (bounds_of(window, "chat", cx), bounds_of(window, SIDEBAR, cx));
     assert!(shows("chat-details-card", window, cx), "the card is in it");
     assert!(near(sidebar.left(), pane.right() + px(GUTTER + 1.)), "{sidebar:?} beside {pane:?}");
-    assert!(near(sidebar.size.width, px(280.)), "it comes 280 wide: {sidebar:?}");
+    assert!(near(sidebar.size.width, px(402.)), "it comes 402 wide: {sidebar:?}");
     let column = bounds_of(window, "chat-row-0", cx);
     assert!(
         near(column.left(), pane.left()) && near(column.right(), pane.right()),
@@ -186,15 +186,15 @@ fn the_sidebars_edge_widens_it_as_it_goes_and_is_kept_once_let_go(cx: &mut TestA
     }
     draw(window, cx);
     let dragged = bounds_of(window, SIDEBAR, cx);
-    assert!(near(dragged.size.width, px(340.)), "{:?}", dragged.size);
+    assert!(near(dragged.size.width, px(462.)), "{:?}", dragged.size);
     assert!(near(dragged.right(), before.right()), "its right stays put");
     assert_eq!(kept(cx), None, "nothing's kept mid-drag");
 
     let to = at - point(px(60.), px(0.));
     VisualTestContext::from_window(window, cx).simulate_mouse_up(to, MouseButton::Left, none);
     draw(window, cx);
-    assert_eq!(kept(cx), Some(340.));
-    assert!(near(bounds_of(window, SIDEBAR, cx).size.width, px(340.)));
+    assert_eq!(kept(cx), Some(462.));
+    assert!(near(bounds_of(window, SIDEBAR, cx).size.width, px(462.)));
 }
 
 /// The sidebar is kept between 240 and 640 points wide, and to what leaves the panes beside it
@@ -216,7 +216,7 @@ fn the_sidebar_is_kept_within_its_limits_and_a_double_click_puts_it_back(
     drag(window, from, from - point(px(2000.), px(0.)), cx);
     draw(window, cx);
     let (widest, pane) = (bounds_of(window, SIDEBAR, cx), bounds_of(window, "chat", cx));
-    assert!(widest.size.width > px(340.) && widest.size.width <= px(640.), "{widest:?}");
+    assert!(widest.size.width > px(462.) && widest.size.width <= px(640.), "{widest:?}");
     assert!(
         pane.size.width + px(2.) >= px(480.),
         "the panes keep their room, the chat's inside its hairline: {pane:?}"
@@ -226,7 +226,7 @@ fn the_sidebar_is_kept_within_its_limits_and_a_double_click_puts_it_back(
     double_click(window, EDGE, cx);
     draw(window, cx);
     assert_eq!(kept(cx), None, "the width's back");
-    assert!(near(bounds_of(window, SIDEBAR, cx).size.width, px(280.)));
+    assert!(near(bounds_of(window, SIDEBAR, cx).size.width, px(402.)));
 }
 
 /// The sidebar has a header as a pane has, as wide as it is and over the card's parts, and the

@@ -1,18 +1,22 @@
 //! The details card's progress: the plan the agent keeps of a chat's task, its phases opening on a
 //! click, and what the card says while nothing runs the plan.
 
+use std::time::Duration;
+
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, VisualTestContext, px};
 use koyo_agent::ids::Time;
 use koyo_agent::methods::ThreadSnapshot;
+use koyo_agent::model::RunStatus;
 use koyo_agent::progress::{Plan, PlanPhase, PlanStep, StepStatus};
 use koyo_agent::requests::RequestStatus;
 
 use super::super::view::ChatView;
-use super::AT;
+use super::{AT, run};
 use super::asks::request;
 use super::drawing::{card_open, card_up, settled, shell_with_chat, shows};
+use crate::budget::built_for;
 use crate::settings::{self, DetailsItem};
-use crate::test_support::{click, draw};
+use crate::test_support::{click, draw, in_front};
 
 fn step(id: &str, status: StepStatus, detail: Option<&str>) -> PlanStep {
     PlanStep {
@@ -63,20 +67,8 @@ fn plan() -> Plan {
     }
 }
 
-/// A window showing a settled chat with `shown`'s plan, its card up and its progress open.
-fn card_with(
-    name: &str,
-    change: impl FnOnce(&mut ThreadSnapshot),
-    cx: &mut TestAppContext,
-) -> (AnyWindowHandle, Entity<ChatView>) {
-    let (window, view) = closed_card_with(name, change, cx);
-    cx.update(|cx| settings::update(cx, |settings| settings.chat_details.progress_open = true));
-    draw(window, cx);
-    (window, view)
-}
-
 /// A window showing a settled chat with `shown`'s plan, its card up as it comes.
-fn closed_card_with(
+fn card_with(
     name: &str,
     change: impl FnOnce(&mut ThreadSnapshot),
     cx: &mut TestAppContext,
@@ -117,43 +109,106 @@ fn the_card_shows_a_chats_plan_and_nothing_of_one_it_has_none_of(cx: &mut TestAp
     );
 }
 
-/// Progress is the card's last part, which says how far the plan has come and opens on a click to
-/// its phases, once a person wants them: a card full of a plan's lines pushes the rest out of sight.
+/// Progress comes under what's changed, open to its phases as on the phone; a click on its head, or
+/// on its title, folds it to that head, and settings keep it so.
 #[gpui_kit::test]
-fn progress_comes_last_and_closed_and_opens_on_a_click_which_is_kept(cx: &mut TestAppContext) {
-    assert_eq!(DetailsItem::ALL.last(), Some(&DetailsItem::Progress), "and so in its menu");
-    let (window, _) = closed_card_with("chat-progress-closed", has_plan, cx);
+fn progress_comes_open_and_folds_on_a_click_which_is_kept(cx: &mut TestAppContext) {
+    assert_eq!(DetailsItem::ALL.last(), Some(&DetailsItem::Progress), "last in its menu");
+    let (window, _) = card_with("chat-progress-folds", has_plan, cx);
     let bounds = |what: &'static str, cx: &mut TestAppContext| {
         VisualTestContext::from_window(window, cx).debug_bounds(what)
     };
     let head = bounds("chat-details-progress", cx).expect("the plan's head shows");
     let changes = bounds("chat-details-changes", cx).expect("the changes show");
-    let card = bounds("chat-details-card", cx).expect("the card is up");
     assert!(changes.bottom() < head.top(), "{changes:?} over {head:?}");
-    assert!(card.bottom() - head.bottom() < px(10.), "nothing under it: {head:?} in {card:?}");
-    for closed in [
+    let phases = [
         "chat-details-progress-1",
         "chat-details-progress-2.1",
         "chat-details-progress-paused",
-    ] {
-        assert!(!shows(closed, window, cx), "{closed} waits for a click");
+    ];
+    for phase in phases {
+        assert!(shows(phase, window, cx), "{phase} shows as the card comes");
     }
 
     click(window, "chat-details-progress", cx);
-    assert!(shows("chat-details-progress-1", window, cx));
-    assert!(shows("chat-details-progress-2.1", window, cx), "the running phase is open");
-    assert!(shows("chat-details-progress-paused", window, cx));
-    let kept = cx.update(|cx| settings::get(cx).chat_details.progress_open);
-    assert!(kept, "settings keep it open");
-    cx.simulate_keystrokes(window, "cmd-shift-b");
-    draw(window, cx);
-    cx.simulate_keystrokes(window, "cmd-shift-b");
-    draw(window, cx);
-    assert!(shows("chat-details-progress-1", window, cx), "open as the card comes up again");
-
-    click(window, "chat-details-progress", cx);
-    assert!(!shows("chat-details-progress-1", window, cx), "closed again");
+    for phase in phases {
+        assert!(!shows(phase, window, cx), "{phase} is folded away");
+    }
     assert!(shows("chat-details-progress", window, cx), "to its head");
+    let kept = cx.update(|cx| settings::get(cx).chat_details.progress_open);
+    assert!(!kept, "settings keep it folded");
+    cx.simulate_keystrokes(window, "cmd-shift-b");
+    draw(window, cx);
+    cx.simulate_keystrokes(window, "cmd-shift-b");
+    draw(window, cx);
+    assert!(!shows("chat-details-progress-1", window, cx), "folded as the card comes up again");
+
+    click(window, "chat-details-progress-title", cx);
+    assert!(shows("chat-details-progress-1", window, cx), "its title opens it again");
+}
+
+/// What goes beside a title that wraps is level with its first line, not its last.
+#[gpui_kit::test]
+fn a_phases_count_is_level_with_the_first_line_of_its_title(cx: &mut TestAppContext) {
+    let (window, _) = card_with(
+        "chat-progress-level",
+        |shown| {
+            has_plan(shown);
+            let plan = shown.thread.progress.as_mut().expect("the plan");
+            let title = "Reproduce the flaky ledger test with the seed it failed on";
+            plan.phases[1].step.title = title.into();
+        },
+        cx,
+    );
+    let mut drawn = VisualTestContext::from_window(window, cx);
+    let line = drawn.debug_bounds("chat-details-progress-2").expect("the phase shows");
+    let took = drawn.debug_bounds("chat-details-progress-2-took").expect("its count shows");
+    assert!(line.size.height > px(60.), "its title wraps: {line:?}");
+    assert!(took.bottom() < line.center().y, "{took:?} in {line:?}");
+}
+
+/// The spinner of a step at work turns in a view of its own: a beat builds that view more than it
+/// does with the plan folded away, and not the card round it.
+#[gpui_kit::test]
+fn a_step_at_work_builds_its_spinner_alone_at_each_beat(cx: &mut TestAppContext) {
+    let second = Duration::from_secs(1);
+    let (window, _) = card_with(
+        "chat-progress-beat",
+        |shown| {
+            has_plan(shown);
+            let plan = shown.thread.progress.as_mut().expect("the plan");
+            plan.phases.truncate(2);
+            plan.phases[1].steps.clear();
+            shown.runs.push(run("r2", RunStatus::Running, "Go on.", 4));
+        },
+        cx,
+    );
+    in_front(window, true, cx);
+    let built = |open, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            settings::update(cx, |settings| settings.chat_details.progress_open = open);
+        });
+        built_for(window, cx, second);
+        built_for(window, cx, second)
+    };
+    let (folded, open) = (built(false, cx), built(true, cx));
+    assert_eq!((open.shell, open.frames), (folded.shell, folded.frames));
+    assert_eq!(open.views - folded.views, 30, "a view at each beat: {open:?}, folded {folded:?}");
+}
+
+/// A plan whose every phase is skipped has no share to say: its head says its count alone.
+#[gpui_kit::test]
+fn a_plan_with_no_phase_that_counts_still_has_its_head(cx: &mut TestAppContext) {
+    let (window, _) = card_with(
+        "chat-progress-skipped",
+        |shown| {
+            let skipped = vec![phase("1", StepStatus::Skipped, Vec::new())];
+            shown.thread.progress = Some(Plan { phases: skipped, ..plan() });
+        },
+        cx,
+    );
+    assert!(shows("chat-details-progress", window, cx));
+    assert!(shows("chat-details-progress-1", window, cx));
 }
 
 #[gpui_kit::test]

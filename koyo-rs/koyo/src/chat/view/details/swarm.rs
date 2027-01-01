@@ -1,38 +1,36 @@
-//! The chat details card's Swarm summary row: shows the swarm title and live worker count,
-//! opening the Swarm Board overlay on click.
+//! The card's swarm: its title, how many of it work and how much it has posted, opening the Swarm
+//! Board overlay on a click.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::{
-    ClickEvent, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
+    ClickEvent, Context, IntoElement as _, ParentElement as _, StatefulInteractiveElement as _,
+    Styled as _, div,
 };
 use koyo_agent::replica::Replica;
 use koyo_agent::swarm::SwarmMemberState;
+use koyo_agent::words::swarm_line;
 
 use super::super::ChatView;
-use super::{clickable, meta, row};
+use super::list::{self, Line, Section, THING, WORDS, working, clickable, onward, thing};
 use crate::chat::view::swarm::count_state;
-use crate::shell::cut_to_fit;
+use crate::symbol::symbol;
 use crate::theme::Palette;
 
 pub(super) fn section(
     replica: Option<&Replica>,
     p: Palette,
     cx: &Context<ChatView>,
-) -> Option<Div> {
+) -> Option<Section> {
     let swarm = replica?.thread.swarm.as_ref()?;
-    let working = count_state(swarm, SwarmMemberState::Working);
-    let waiting = count_state(swarm, SwarmMemberState::Waiting);
-    let badge = if working > 0 {
-        format!("{working} active")
+    let at_work = count_state(swarm, SwarmMemberState::Working);
+    let title = if swarm.title.is_empty() { "Swarm Board".to_owned() } else { swarm.title.clone() };
+    let mark = symbol("person.3.sequence.fill", THING).text_color(p.accent);
+    let how = div().text_color(p.muted).child(swarm_line(swarm));
+    let end = if at_work > 0 {
+        working().into_any_element()
     } else {
-        format!("{waiting} waiting")
+        onward(p).into_any_element()
     };
-    let line = row(IconName::Bot, p)
-        .child(cut_to_fit(swarm.title.clone()).flex_1().min_w_0())
-        .child(meta(badge, if working > 0 { p.added } else { p.muted }));
-    Some(div().child(clickable(line, "chat-details-swarm", p).on_click(cx.listener(
-        |view, _: &ClickEvent, window, cx| {
-            view.toggle_swarm(window, cx);
-        },
-    ))))
+    let line = clickable(thing(mark, title, Some(how)).child(end), "chat-details-swarm", p)
+        .on_click(cx.listener(|view, _: &ClickEvent, window, cx| view.toggle_swarm(window, cx)));
+    Some(Section::new(vec![Line::new(line, WORDS)]).titled(list::title("Swarm")))
 }

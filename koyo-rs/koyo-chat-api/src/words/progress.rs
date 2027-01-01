@@ -29,14 +29,10 @@ pub fn percent(share: f32) -> String {
     format!("{}%", (share.clamp(0., 1.) * 100.).round() as u8)
 }
 
-/// How far the plan has come: "2 of 5 · 40%", its phases done of those not skipped, and its
-/// share, `Plan::share`.
-pub fn plan_count(plan: &Plan, share: Option<f32>) -> String {
+/// How far the plan has come: "2 of 5", its phases done of those not skipped.
+pub fn plan_count(plan: &Plan) -> String {
     let (done, counted) = plan.phases_done();
-    match share {
-        Some(share) => format!("{done} of {counted} · {}", percent(share)),
-        None => format!("{done} of {counted}"),
-    }
+    format!("{done} of {counted}")
 }
 
 /// How far a phase has come: "1/3", its sub-steps done of those not skipped; none when it has none.

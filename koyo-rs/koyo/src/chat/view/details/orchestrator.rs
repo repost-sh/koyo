@@ -1,66 +1,52 @@
-//! The chat details card's Orchestrator section: shows the active planner/executor phase while
-//! running, the paired models while idle, and a row opening the rendered execution plan overlay.
+//! The card's orchestrator: which of its planner and its executor works, or the two models while
+//! it's at rest, and the plan they go by, which opens in the artifact overlay on a click.
 
-use gpui_kit::assets::IconName;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     ClickEvent, Context, Div, ParentElement as _, StatefulInteractiveElement as _, Styled as _, div,
-    px,
 };
 use koyo_agent::replica::Replica;
-use koyo_agent::swarm::OrchestratorPhase;
+use koyo_agent::swarm::{Orchestrator, OrchestratorPhase};
 use koyo_agent::words::{orchestrator_handoffs, orchestrator_models, orchestrator_phase};
 
 use super::super::ChatView;
-use super::{clickable, meta, row};
-use crate::shell::cut_to_fit;
+use super::list::{
+    self, Line, Section, THING, WORDS, aside, clickable, footnote, onward, thing,
+};
+use crate::symbol::symbol;
 use crate::theme::Palette;
 
 pub(super) fn section(
     replica: Option<&Replica>,
     p: Palette,
     cx: &Context<ChatView>,
-) -> Option<Div> {
+) -> Option<Section> {
     let replica = replica?;
     let orch = replica.thread.orchestrator.as_ref()?;
-    let working = replica.work().any();
-    let (label, detail, color) = if working {
-        let tint = match orch.phase {
-            OrchestratorPhase::Planning => p.waiting,
-            OrchestratorPhase::Executing => p.added,
-        };
-        let detail = orch
-            .active_model
-            .clone()
-            .unwrap_or_else(|| orchestrator_models(orch));
-        (orchestrator_phase(orch.phase), detail, tint)
-    } else {
-        ("Orchestrator", orchestrator_models(orch), p.muted)
-    };
-    let status_row = row(IconName::Bot, p).py(px(4.)).child(
-        div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_col()
-            .child(cut_to_fit(label).text_color(p.text))
-            .when(!detail.is_empty(), |col| {
-                col.child(cut_to_fit(detail).text_xs().text_color(color))
-            }),
-    );
-    let mut column = div().flex().flex_col().child(status_row);
-    if let Some(path) = orch.plan_path.as_ref() {
-        let path = path.clone();
-        let plan_row = row(IconName::FileText, p)
-            .child(div().flex_1().min_w_0().child("Execution plan"))
-            .child(meta(orchestrator_handoffs(orch.handoffs), p.muted));
-        column = column.child(
-            clickable(plan_row, "chat-details-orchestrator-plan", p).on_click(cx.listener(
-                move |view, _: &ClickEvent, window, cx| {
-                    view.open_artifact(path.clone(), window, cx);
-                },
-            )),
-        );
+    let mut lines = vec![Line::new(standing(orch, replica.work().any(), p), WORDS)];
+    if let Some(path) = orch.plan_path.clone() {
+        let mark = symbol("doc.text.fill", THING).text_color(p.muted);
+        let handoffs = footnote(aside(orchestrator_handoffs(orch.handoffs), p.muted));
+        let plan = thing(mark, "Execution Plan", None).child(handoffs).child(onward(p));
+        let plan = clickable(plan, "chat-details-orchestrator-plan", p).on_click(cx.listener(
+            move |view, _: &ClickEvent, window, cx| view.open_artifact(path.clone(), window, cx),
+        ));
+        lines.push(Line::new(plan, WORDS));
     }
-    Some(column)
+    Some(Section::new(lines).titled(list::title("Orchestrator")))
+}
+
+/// Which of the two works now and on what model, or that neither does and the models they're on.
+fn standing(orch: &Orchestrator, working: bool, p: Palette) -> Div {
+    let (says, color) = match orch.phase {
+        _ if !working => ("Orchestrator", p.muted),
+        OrchestratorPhase::Planning => (orchestrator_phase(orch.phase), p.waiting),
+        OrchestratorPhase::Executing => (orchestrator_phase(orch.phase), p.working),
+    };
+    let active = orch.active_model.clone().filter(|model| working && !model.is_empty());
+    let models = active.unwrap_or_else(|| orchestrator_models(orch));
+    let how = (!models.is_empty()).then(|| div().text_color(p.muted).child(models));
+    let mark = symbol("point.3.connected.trianglepath.dotted", THING).text_color(color);
+    thing(mark, says, how)
+        .when(working, |line| line.child(list::working()))
 }

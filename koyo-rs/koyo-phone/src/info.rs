@@ -173,7 +173,7 @@ impl Progress {
         Progress {
             share,
             percent: share.map(percent),
-            count: plan_count(plan, None),
+            count: plan_count(plan),
             closed: plan.is_closed(),
             timed: plan.timed(),
             phases: plan.phases.iter().map(Phase::of).collect(),

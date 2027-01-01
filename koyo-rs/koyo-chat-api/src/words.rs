@@ -11,7 +11,7 @@ use crate::requests::{
     Answer, Approval, Decision, PlanDecision, Question, Request, RequestPayload, RequestStatus,
     Response,
 };
-use crate::swarm::{Orchestrator, OrchestratorPhase};
+use crate::swarm::{Orchestrator, OrchestratorPhase, Swarm, SwarmMemberState};
 
 mod marks;
 mod progress;
@@ -446,6 +446,16 @@ pub fn orchestrator_models(orch: &Orchestrator) -> String {
         (Some(planner), None) => planner.clone(),
         (None, Some(executor)) => executor.clone(),
         (None, None) => String::new(),
+    }
+}
+
+/// How a swarm is doing: "1 of 3 working · 3 posts", or "3 members · 3 posts" while none works.
+pub fn swarm_line(swarm: &Swarm) -> String {
+    let (members, posts) = (swarm.members.len(), swarm.posts.len());
+    let at_work = swarm.members.iter().filter(|member| member.state == SwarmMemberState::Working);
+    match at_work.count() {
+        0 => format!("{members} members · {posts} posts"),
+        working => format!("{working} of {members} working · {posts} posts"),
     }
 }
 

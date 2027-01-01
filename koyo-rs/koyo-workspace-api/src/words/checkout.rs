@@ -22,8 +22,7 @@ pub fn changes<Count: Copy + Display + PartialEq + From<u8>>(files: Count) -> St
     }
 }
 
-/// How the branch stands where `next` is what can be done with it, for a client that says it
-/// rather than does it.
+/// How the branch stands where `next` is what can be done with it.
 pub fn stands(next: Next) -> String {
     match next {
         Next::Publish => "Not published yet".to_owned(),
@@ -35,7 +34,7 @@ pub fn stands(next: Next) -> String {
 }
 
 /// A branch and its upstream that each have what the other hasn't.
-pub fn diverged(ahead: u32, behind: u32) -> String {
+fn diverged(ahead: u32, behind: u32) -> String {
     format!("{ahead} ahead, {behind} behind its upstream")
 }
 
