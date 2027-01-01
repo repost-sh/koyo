@@ -34,6 +34,7 @@ use crate::model::{Front, Win};
 use crate::place::Key;
 use crate::projects::project_menu;
 use crate::settings;
+use crate::theme::on_mac;
 use crate::shell::update_prompt;
 use crate::symbol::{Weight, symbol};
 use crate::shell::{
@@ -43,16 +44,16 @@ use crate::shell::{
 
 /// A project's row, its name's size, how far in from its end its menu is, and the gap between
 /// its name and its chevron, and on to what it says while it's folded.
-const TITLE_ROW: f32 = 36.;
-const NAME: f32 = 15.;
-const TITLE_END: f32 = 3.5;
-const FOLD_GAP: f32 = 6.;
+const TITLE_ROW: f32 = on_mac(44.);
+const NAME: f32 = on_mac(18.);
+const TITLE_END: f32 = on_mac(4.);
+const FOLD_GAP: f32 = on_mac(7.);
 /// The glyph of a project's menu.
-const MENU: f32 = 15.;
+const MENU: f32 = on_mac(18.);
 /// Between a project's name and its worktrees, between its worktrees, and between projects.
-const UNDER_NAME: f32 = 1.5;
-const BETWEEN_WORKTREES: f32 = 5.;
-const BETWEEN_PROJECTS: f32 = 27.;
+const UNDER_NAME: f32 = on_mac(2.);
+const BETWEEN_WORKTREES: f32 = on_mac(6.);
+const BETWEEN_PROJECTS: f32 = on_mac(32.8);
 /// Where the foot floats: in from the sidebar's sides and up from its bottom, which with the
 /// sidebar's own room round what's in it (`frame.rs`) is as far in as the phone's bar is; and the
 /// room the rows leave between their end and it, scrolled to the bottom.

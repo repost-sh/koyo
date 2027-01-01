@@ -15,10 +15,11 @@ use gpui_kit::{
 use super::{Look, rows};
 use crate::settings::{self, LoosePages};
 use crate::shell::{Shell, tab_area};
+use crate::theme::on_mac;
 
 /// Between the sidebar's parts: the address bar, the pinned pages, the unpinned pages and the
 /// projects.
-pub(super) const GAP: f32 = 10.;
+pub(super) const GAP: f32 = on_mac(12.);
 
 /// The pinned pages' tiles over the rows that scroll: they stay put as the rows scroll and as the
 /// space changes (`pinned::region`).

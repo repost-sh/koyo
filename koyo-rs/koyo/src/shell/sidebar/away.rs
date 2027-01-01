@@ -15,6 +15,7 @@ use super::Look;
 use crate::shell::Shell;
 use crate::shell::end_place;
 use crate::symbol::symbol;
+use crate::theme::on_mac;
 
 /// The project at `project_index`, named `name`, that another window holds, as its row in the
 /// sidebar ([`away_row`]), its worktrees not listed.
@@ -69,7 +70,7 @@ pub(super) fn away_branch(
         this.restore_worktree((project_index, branch_index), window, cx);
     };
     let restore = ("sidebar-branch-restore", id);
-    let glyph = Some(glyph_column(Some(symbol("arrow.triangle.branch", 12.))));
+    let glyph = Some(glyph_column(Some(symbol("arrow.triangle.branch", on_mac(14.5)))));
     away_row(
         shape,
         (glyph, titled(title)),

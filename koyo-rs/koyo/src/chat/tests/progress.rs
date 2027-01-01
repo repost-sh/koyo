@@ -163,7 +163,7 @@ fn a_phases_count_is_level_with_the_first_line_of_its_title(cx: &mut TestAppCont
     let mut drawn = VisualTestContext::from_window(window, cx);
     let line = drawn.debug_bounds("chat-details-progress-2").expect("the phase shows");
     let took = drawn.debug_bounds("chat-details-progress-2-took").expect("its count shows");
-    assert!(line.size.height > px(60.), "its title wraps: {line:?}");
+    assert!(line.size.height > px(45.), "its title wraps: {line:?}");
     assert!(took.bottom() < line.center().y, "{took:?} in {line:?}");
 }
 

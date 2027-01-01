@@ -17,11 +17,11 @@ use super::{Shell, icon};
 use crate::chat::ToggleDetails;
 use crate::model::Content;
 use crate::settings;
-use crate::theme::{self, Palette, card, header};
+use crate::theme::{self, Palette, card, header, on_mac};
 
-/// How wide the sidebar comes, as wide as the phone's page of the same (`chat/view/details.rs`),
-/// and what it's kept within as its edge is dragged.
-const WIDTH: f32 = 402.;
+/// How wide the sidebar comes, as wide as the phone's page of the same for its size
+/// (`chat/view/details.rs`), and what it's kept within as its edge is dragged.
+const WIDTH: f32 = on_mac(402.);
 const NARROWEST: f32 = 240.;
 const WIDEST: f32 = 640.;
 /// What the sidebar leaves the panes beside it, at its widest.

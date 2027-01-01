@@ -46,7 +46,7 @@ use crate::place::Key;
 use crate::settings::{self, ChatDetails, DetailsItem, FlipDetailsItem};
 use crate::shell::file_name;
 use crate::symbol::symbol;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, on_mac};
 
 actions!(chat, [ToggleDetails]);
 
@@ -216,7 +216,7 @@ fn changes(place: &Workplace, p: Palette, cx: &Context<ChatView>) -> Line {
     let lines = subheadline(div())
         .flex()
         .flex_shrink_0()
-        .gap(px(8.))
+        .gap(px(on_mac(8.)))
         .when(added > 0, |lines| lines.child(aside(format!("+{added}"), p.added)))
         .when(removed > 0, |lines| lines.child(aside(format!("−{removed}"), p.removed)));
     let says = words::changes(checkout.files().len());

@@ -32,6 +32,7 @@ use crate::settings;
 use crate::shell::glass::{self, Act, Face, IN_TOP_ROW, Part};
 use crate::shell::{Shell, address_bar_menu, with_menu};
 use crate::symbol::{Weight, symbol};
+use crate::theme::on_mac;
 
 /// What the bar says while it has no address to say: with no tab open, where a click opens a
 /// page to type one in, and on a new page's start page.
@@ -367,22 +368,22 @@ impl Render for AddressBar {
             .id("sidebar-address")
             .on_hover(hover)
             .debug_selector(|| "sidebar-address".to_owned())
-            .h(px(34.))
+            .h(px(on_mac(41.)))
             .flex_shrink_0()
-            .pl(px(10.))
-            .pr(px(6.))
-            .gap(px(8.))
+            .pl(px(on_mac(12.)))
+            .pr(px(on_mac(7.)))
+            .gap(px(on_mac(10.)))
             .flex()
             .items_center()
             .rounded(px(10.))
             .bg(look.card)
-            .text_sm()
+            .text_size(px(on_mac(17.)))
             .text_color(if placeholder {
                 p.muted
             } else {
                 p.text.opacity(0.85)
             })
-            .child(symbol("magnifyingglass", 13.).text_color(p.muted))
+            .child(symbol("magnifyingglass", on_mac(16.)).text_color(p.muted))
             .map(|bar| {
                 if let Some(field) = editing {
                     bar.cursor_text().key_context("BrowserAddress").child(

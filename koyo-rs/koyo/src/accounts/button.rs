@@ -7,14 +7,14 @@
 use super::model::{Provider, Row, UsageLevel, View};
 use super::{Accounts, panel};
 use crate::ring::usage_gauge;
-use crate::theme;
+use crate::theme::{self, on_mac};
 use gpui_kit::{
     AnyElement, App, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, SharedString, Styled as _, Window, div, px,
 };
 
-/// The usage gauge icon's size inside the 32px half-capsule button.
-const GAUGE: f32 = 17.;
+/// The usage gauge icon's size inside its half of the capsule.
+const GAUGE: f32 = on_mac(20.5);
 
 pub struct AccountsButton {
     accounts: Entity<Accounts>,

@@ -33,6 +33,15 @@ pub const CARD_RADIUS: f32 = 10.;
 pub const SIDEBAR_WIDTH: f32 = 260.;
 pub const SIDEBAR_MIN_WIDTH: f32 = 200.;
 pub const SIDEBAR_MAX_WIDTH: f32 = 480.;
+/// How large the Mac draws what it has in the phone's design, both sidebars: this much of the
+/// phone's points, as a person sits further from the one than they hold the other.
+const OF_THE_PHONES: f32 = 13. / 17.;
+
+/// `points` of the phone's, at the size the Mac draws them, to the nearest half a point.
+pub const fn on_mac(points: f32) -> f32 {
+    (points * OF_THE_PHONES * 2.).round() / 2.
+}
+
 /// The Environment panel's width beside the setup's chat: its scripts' and packages'.
 pub const ENVIRONMENT_WIDTH: f32 = 340.;
 pub const ENVIRONMENT_MIN_WIDTH: f32 = 240.;

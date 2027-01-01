@@ -201,6 +201,6 @@ fn a_line_stays_in_its_card_in_the_narrowest_sidebar(cx: &mut TestAppContext) {
     let mut drawn = VisualTestContext::from_window(window, cx);
     let card = drawn.debug_bounds("chat-details-card").expect("the card is up");
     let line = drawn.debug_bounds("chat-details-changes").expect("the changes show");
-    assert!(line.left() >= card.left() + px(16.), "{line:?} in {card:?}");
-    assert!(line.right() <= card.right() - px(16.), "{line:?} in {card:?}");
+    assert!(line.left() >= card.left() + px(12.), "{line:?} in {card:?}");
+    assert!(line.right() <= card.right() - px(12.), "{line:?} in {card:?}");
 }

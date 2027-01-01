@@ -165,7 +165,7 @@ fn a_short_row_keeps_the_branch_the_link_and_the_hosts_name_before_checkout(
         drawn(window, selector, cx).unwrap_or_else(|| panic!("{selector} is drawn"))
     };
     let measured = cx.update_window(window, |_, window, cx| {
-        (Checkout::measured(window, cx), QUIET_GAP.to_pixels(window.rem_size()))
+        (Checkout::measured(window, cx), px(QUIET_GAP))
     });
     let (word, gap) = measured.expect("the window");
     let ours = bounds("sidebar-branch-checkout-0-0", cx);

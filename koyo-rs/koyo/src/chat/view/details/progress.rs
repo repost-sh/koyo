@@ -22,15 +22,15 @@ use super::list::{
 };
 use crate::settings::{self, DetailsItem};
 use crate::symbol::symbol;
-use crate::theme::Palette;
+use crate::theme::{Palette, on_mac};
 use crate::theme::fonts::ROUNDED;
 
 /// How big a sub-step's mark is; a phase's is as big as a thing's.
-const STEP_MARK: f32 = 14.;
+const STEP_MARK: f32 = on_mac(14.);
 /// How big the share done is said, how tall its line is, and how far over its bar.
-const PERCENT: f32 = 34.;
-const PERCENT_LINE: f32 = 41.;
-const HEAD_GAP: f32 = 8.;
+const PERCENT: f32 = on_mac(34.);
+const PERCENT_LINE: f32 = on_mac(41.);
+const HEAD_GAP: f32 = on_mac(8.);
 
 /// The plan the card shows: the chat's, while a person has the card show one.
 pub(super) fn shown<'a>(replica: Option<&'a Replica>, cx: &App) -> Option<&'a Plan> {
@@ -156,7 +156,7 @@ fn part_line(
     let line = div()
         .flex()
         .flex_col()
-        .gap(px(4.))
+        .gap(px(on_mac(4.)))
         .pl(px(WORDS))
         .pr(px(PAD))
         .py(px(UNDER))
@@ -175,7 +175,7 @@ fn took(step: &PlanStep, count: Option<String>, at: At, p: Palette) -> Div {
     div()
         .flex()
         .flex_shrink_0()
-        .gap(px(8.))
+        .gap(px(on_mac(8.)))
         .children(count.map(|count| aside(count, p.muted)))
         .children(step_time(step, at.now).map(|took| aside(took, p.muted)))
 }
@@ -254,5 +254,5 @@ fn foot(plan: &Plan, replica: &Replica, at: At, p: Palette) -> Option<Div> {
     let stale = (plan_stale(plan, at.now).filter(|_| at.working))
         .map(|stale| note(stale, p.working, "chat-details-progress-stale"));
     let lines: Vec<Div> = said.into_iter().chain(stale).collect();
-    (!lines.is_empty()).then(|| div().flex().flex_col().gap(px(4.)).children(lines))
+    (!lines.is_empty()).then(|| div().flex().flex_col().gap(px(on_mac(4.))).children(lines))
 }

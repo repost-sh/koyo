@@ -8,8 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     Action, App, AppContext as _, Bounds, Context, Div, ElementId, Entity, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, ParentElement as _, Pixels,
-    Render, Rems, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, div, px,
-    rems,
+    Render, SharedString, Stateful, StatefulInteractiveElement as _, Styled, Window, div, px,
 };
 
 use super::Shell;
@@ -18,7 +17,7 @@ use crate::checklist::Line;
 use crate::launcher::{NewTab, NewUnpinnedPage};
 use crate::pane::sized_close_button;
 use crate::projects::AddProject;
-use crate::theme::{self, Palette};
+use crate::theme::{self, Palette, on_mac};
 
 /// The + that opens the launcher (`docs/new-tab.md`), for a tab on the selected branch unit.
 pub fn new_tab_button(id: impl Into<ElementId>, cx: &App) -> Button {
@@ -271,9 +270,9 @@ pub fn cut_to_fit(text: impl IntoElement) -> Div {
 
 /// The size of what a row or a tab says quietly after its title: a branch's "checkout", its
 /// host's name, and how its host's link stands.
-pub(super) const QUIET: Rems = rems(0.75);
+pub(super) const QUIET: f32 = on_mac(14.5);
 /// The gap before each of those words, which goes with it as it gives way (`gap_before`).
-pub(super) const QUIET_GAP: Rems = rems(0.5);
+pub(super) const QUIET_GAP: f32 = on_mac(9.5);
 
 /// `word`, keeping its room on its line while what's beside it gives way, and cut only when it
 /// alone is wider than the line.
@@ -283,7 +282,7 @@ pub(super) fn kept(word: Div) -> Div {
 
 /// `words` as a row or a tab says them quietly after its title, cut short to fit.
 pub(super) fn quiet(words: impl IntoElement, p: Palette) -> Div {
-    cut_to_fit(words).text_size(QUIET).text_color(p.muted)
+    cut_to_fit(words).text_size(px(QUIET)).text_color(p.muted)
 }
 
 /// How a worktree's host's link stands, `said`, as a row or a tab says it quietly after its
@@ -294,7 +293,7 @@ pub(super) fn link_said(said: &Line, p: Palette) -> Div {
         return words;
     };
     let mark = div().flex_shrink_0().child(checklist::mark(mark, Scale::Small.mark(), p));
-    (div().min_w_0().flex().items_center().gap(QUIET_GAP))
+    (div().min_w_0().flex().items_center().gap(px(QUIET_GAP)))
         .child(mark)
         .child(words)
 }
@@ -302,7 +301,7 @@ pub(super) fn link_said(said: &Line, p: Palette) -> Div {
 /// `word` after the gap before it, which goes with it as it gives way.
 pub(super) fn gap_before(word: Div) -> Div {
     (div().flex().items_center().min_w_0())
-        .child(div().w(QUIET_GAP).flex_shrink_0())
+        .child(div().w(px(QUIET_GAP)).flex_shrink_0())
         .child(word)
 }
 

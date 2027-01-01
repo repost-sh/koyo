@@ -20,11 +20,11 @@ use super::Look;
 use crate::model::PaneKind;
 use crate::shell::Face;
 use crate::symbol::symbol;
-use crate::theme::{gray, solid, thin};
+use crate::theme::{gray, on_mac, solid, thin};
 
 /// The badge's size.
-pub(super) const WIDTH: f32 = 28.;
-const HEIGHT: f32 = 22.;
+pub(super) const WIDTH: f32 = on_mac(34.);
+const HEIGHT: f32 = on_mac(26.6);
 /// How round its corners are, as a share of its height.
 const ROUNDED: f32 = 0.32;
 /// How wide its dark edge is, and the light just inside it.
@@ -50,7 +50,7 @@ const PROMPT: [[(f32, f32); 2]; 3] = [
 /// A chat's agent's mark, as a share of the badge's height; the icon of what's neither a chat nor
 /// a terminal, in points.
 const MARK: f32 = 0.62;
-const ICON: f32 = 13.;
+const ICON: f32 = on_mac(16.);
 /// The card behind the badge of a tab of several panes: how large, and how far up from the
 /// badge's middle, as shares of its size and height.
 const CARD: f32 = 0.86;

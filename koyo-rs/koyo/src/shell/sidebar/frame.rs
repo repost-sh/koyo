@@ -10,11 +10,11 @@ use gpui_kit::{
 };
 
 use crate::shell::resize_handle;
-use crate::theme;
+use crate::theme::{self, on_mac};
 
 /// How far in from the sidebar's sides what's in it starts, as far as the apps' list is from the
 /// screen's sides, and from its top and bottom.
-const SIDE: f32 = 13.;
+const SIDE: f32 = on_mac(16.);
 const PADDING: f32 = 8.;
 
 /// How wide what's in a sidebar `width` wide may be.

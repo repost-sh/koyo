@@ -29,11 +29,11 @@ use crate::shell::{
     Arrange, Face, Landing, Shell, TileHand, drag_chip, hides_pinned_zone, pinned_picture,
     pinned_zone_says,
 };
-use crate::theme;
+use crate::theme::{self, on_mac};
 
 /// A tile's height, the room between tiles, and the picture in one, the size of a tab row's
 /// icon.
-const TILE: f32 = 40.;
+const TILE: f32 = on_mac(48.);
 const GAP: f32 = 2.;
 const PICTURE: f32 = TAB_ICON;
 

@@ -33,11 +33,11 @@ use crate::navigation::OpenSettings;
 use crate::pane::dot;
 use crate::projects::{AddProject, NewWorktree};
 use crate::settings;
-use crate::shell::glass::{self, Act, Face, IN_TOP_ROW, Part};
+use crate::shell::glass::{self, Act, Face, Part};
 use crate::shell::spaces::{NewSpace, space_menu};
 use crate::shell::{List, Shell};
 use crate::symbol::symbol;
-use crate::theme;
+use crate::theme::{self, on_mac};
 
 /// What the + makes, and the menu bar's File menu with it (`crate::bar`): a worktree, a
 /// project, a space, each as its command is named. A project is added from a folder on this
@@ -50,17 +50,17 @@ pub fn new_commands() -> [(&'static str, Box<dyn Action>); 3] {
     ]
 }
 
-const BUTTON: f32 = IN_TOP_ROW;
-const APART: f32 = 8.;
-const GEAR: f32 = 15.;
-const PLUS: f32 = 14.;
-const MARKS_SIDE: f32 = 5.;
-const DOT: f32 = 7.5;
-const PEEK_DOT: f32 = 5.;
-const CAPSULE: f32 = 22.;
-const HIT: f32 = 24.;
+const BUTTON: f32 = on_mac(39.);
+const APART: f32 = on_mac(10.);
+const GEAR: f32 = on_mac(18.);
+const PLUS: f32 = on_mac(17.);
+const MARKS_SIDE: f32 = on_mac(6.);
+const DOT: f32 = on_mac(9.3);
+const PEEK_DOT: f32 = on_mac(6.2);
+const CAPSULE: f32 = on_mac(26.7);
+const HIT: f32 = on_mac(29.3);
 const LOOSE: f32 = HIT - DOT;
-const TIGHT: f32 = 4.;
+const TIGHT: f32 = on_mac(5.3);
 const SHOWN: f32 = 1.;
 const POINTED: f32 = 0.75;
 const RESTING: f32 = 0.4;
@@ -69,9 +69,9 @@ const STRETCH: Spring = Spring::new(Duration::from_millis(300))
     .with_damping(0.65)
     .with_epsilon(0.01);
 const FADE: Duration = Duration::from_millis(220);
-const PILL: f32 = 5.;
-const PILL_AT: (f32, f32) = (2.5, 3.5);
-const RING: f32 = PILL * 1.5;
+const PILL: f32 = on_mac(6.7);
+const PILL_AT: (f32, f32) = (on_mac(3.), on_mac(4.2));
+const RING: f32 = on_mac(10.);
 
 /// Visible slice and spacing of the spaces carousel along a foot bar of a given width.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +83,8 @@ pub(super) struct CarouselLayout {
     pub(super) centered: bool,
 }
 
+/// How many marks `room` holds of `count`, and how far apart: by whole points, as half of that
+/// goes on each side of a mark, and less than half a point is rounded up as it's drawn.
 fn fit_slots(room: f32, count: usize) -> Option<(usize, f32)> {
     let overhead = 2. * MARKS_SIDE + CAPSULE - DOT;
     let step = DOT + TIGHT;
@@ -95,7 +97,7 @@ fn fit_slots(room: f32, count: usize) -> Option<(usize, f32)> {
     #[expect(clippy::cast_precision_loss, reason = "small visible dot count")]
     let slots_f = slots as f32;
     let drawn = 2. * MARKS_SIDE + CAPSULE + (slots_f - 1.) * DOT;
-    let apart = ((room - drawn) / slots_f).clamp(TIGHT, LOOSE);
+    let apart = ((room - drawn) / slots_f).clamp(TIGHT, LOOSE).floor();
     Some((slots, apart))
 }
 

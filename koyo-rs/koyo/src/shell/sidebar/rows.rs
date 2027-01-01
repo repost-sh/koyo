@@ -34,34 +34,34 @@ use crate::shell::{
 };
 use crate::shell::{at_end, end_place, shown_on_hover};
 use crate::symbol::{Weight, symbol};
-use crate::theme;
+use crate::theme::{self, on_mac};
 
 /// A tab's row, and an unpinned page's.
-const ROW: f32 = 43.;
+const ROW: f32 = on_mac(52.);
 /// Between a branch's tabs' rows, and between the unpinned pages'.
 pub(super) const GAP: f32 = 0.;
 /// Between a worktree's header and its tabs' rows under it.
-const UNDER_HEADER: f32 = 5.;
+const UNDER_HEADER: f32 = on_mac(5.8);
 /// Between a row's badge and its title.
-const BADGE_GAP: f32 = 7.5;
+const BADGE_GAP: f32 = on_mac(9.);
 /// A row's title, as large as the apps' titles are.
-const TITLE: f32 = 14.;
+const TITLE: f32 = on_mac(17.);
 /// The tabs' icons where they show alone: a pinned page's tile.
-pub(super) const TAB_ICON: f32 = 14.;
+pub(super) const TAB_ICON: f32 = on_mac(17.);
 /// How far in from a row's end what's there sits, in a place as wide as a row's button: a tab's ×
 /// or what it says, a branch's, a project's New worktree button (`end_place`).
-pub(super) const ROW_END: f32 = 16.5;
+pub(super) const ROW_END: f32 = on_mac(20.);
 /// The card a worktree's rows are on: how round its corners are, and how wide and how strong the
 /// hairline round it is, the Mac's size of the phone's.
-const CARD_ROUNDED: f32 = 21.;
+const CARD_ROUNDED: f32 = on_mac(26.);
 const CARD_EDGE: f32 = 0.5;
 const CARD_EDGE_STRENGTH: f32 = 0.5;
 /// The hairline between the card's rows: how thick, and how far short of the card's end it
 /// stops, as far as a row's end is in; it starts where the titles do.
 const BETWEEN: f32 = 0.5;
-const BETWEEN_END: f32 = 16.5;
+const BETWEEN_END: f32 = on_mac(20.);
 /// The chevron a row ends with while there's nothing to say of it.
-pub(super) const CHEVRON: f32 = 10.5;
+pub(super) const CHEVRON: f32 = on_mac(13.);
 
 /// A row in the sidebar: a tab's, an unpinned page's. A row's shape (`row_shape`), taller and
 /// rounder, its badge first (`badge.rs`), its title after, in the apps' size.

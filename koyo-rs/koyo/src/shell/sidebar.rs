@@ -21,7 +21,7 @@ use gpui_kit::{App, Div, ElementId, Hsla, Stateful, Styled, Window, px, radians}
 
 use crate::shell::selectable;
 use crate::symbol::{Symbol, Weight, symbol};
-use crate::theme::{self, Palette, solid, thin};
+use crate::theme::{self, Palette, solid, thin, on_mac};
 
 mod address;
 mod away;
@@ -52,13 +52,13 @@ pub use projects::sidebar;
 pub(in crate::shell) const ROUNDED: f32 = 10.;
 /// How far in from a row's start what's in it starts: a project's name, a worktree's glyph and
 /// a tab's badge, one over the other.
-const INSET: f32 = 14.5;
+const INSET: f32 = on_mac(17.5);
 /// A pill's room round what it holds, and its corners: a row's, and that room.
 const PILL_PADDING: f32 = 4.;
 const PILL_ROUNDED: f32 = ROUNDED + PILL_PADDING;
 /// The chevron that folds a project's worktrees away and a worktree's tabs, and how it turns: on
 /// a quick spring that settles with barely a give, as the apps' `snappy` does.
-const FOLD: f32 = 10.;
+const FOLD: f32 = on_mac(12.5);
 const FOLD_TURN: Spring = Spring::new(Duration::from_millis(500)).with_damping(0.85);
 
 /// The colours the sidebar is drawn in, the theme's as the phone takes them

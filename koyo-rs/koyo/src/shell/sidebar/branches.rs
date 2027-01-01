@@ -29,26 +29,26 @@ use crate::shell::{
     row_shape, with_menu,
 };
 use crate::symbol::symbol;
-use crate::theme;
+use crate::theme::{self, on_mac};
 
 /// What a main checkout's row says after its branch.
 const CHECKOUT: &str = "checkout";
 
 /// A branch's header, how far in from its end what's there is, and its title's size.
-const HEADER: f32 = 33.;
-const HEADER_END: f32 = 7.5;
-const TITLE: f32 = 13.;
+const HEADER: f32 = on_mac(40.);
+const HEADER_END: f32 = on_mac(9.);
+const TITLE: f32 = on_mac(16.);
 /// Its host's glyph, in a column as wide as a tab's badge, so its title starts where theirs do,
 /// the gap after the column, and the gap between its title and what it says after it.
-const HOST_GLYPH: f32 = 11.5;
-const GLYPH_GAP: f32 = 7.;
-const SIGN_GAP: f32 = 7.;
+const HOST_GLYPH: f32 = on_mac(14.);
+const GLYPH_GAP: f32 = on_mac(8.5);
+const SIGN_GAP: f32 = on_mac(8.5);
 /// How strong the glyph of a host that isn't online is.
 const OFFLINE: f32 = 0.5;
 /// The buttons at its end, the + and the chevron, each as wide as this and as high as it, and
 /// the +'s glyph.
-const BUTTON: f32 = 25.;
-const PLUS: f32 = 12.5;
+const BUTTON: f32 = on_mac(30.);
+const PLUS: f32 = on_mac(15.2);
 
 /// How wide "checkout" is drawn after a main checkout's branch, the gap before it included: in
 /// full, and at least, as its first letter, the last its cut leaves. With less room than that it
@@ -66,8 +66,7 @@ impl Checkout {
             font_family: theme::fonts::interface(cx).into(),
             ..TextStyle::default()
         };
-        let rem = window.rem_size();
-        let (size, gap) = (QUIET.to_pixels(rem), QUIET_GAP.to_pixels(rem));
+        let (size, gap) = (px(QUIET), px(QUIET_GAP));
         let width = |text: &'static str| {
             let run = style.to_run(text.len());
             let shaped = window.text_system().shape_line(text.into(), size, &[run], None);
@@ -352,8 +351,8 @@ fn branch_words(
     });
     let link = host.link.map(|link| {
         let place = move || format!("sidebar-branch-link-{project_index}-{branch_index}");
-        let link = (div().min_w_0().flex().items_center().gap(QUIET_GAP))
-            .text_size(QUIET)
+        let link = (div().min_w_0().flex().items_center().gap(px(QUIET_GAP)))
+            .text_size(px(QUIET))
             .text_color(p.muted)
             .children(after_name)
             .child(link_said(&link, p));

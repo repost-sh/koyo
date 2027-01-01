@@ -1,7 +1,8 @@
 //! What the card is laid out in: the phone's grouped list (`koyo-swift/KoyoKit/Sources/KoyoKit/
-//! Info`), at its sizes. Sections, each a raised card of lines under its title, a rule between
-//! two lines from where the upper one's words start; lines that open to more, their chevron
-//! turning down; and bars that say how far something has come.
+//! Info`), in its points, at the size the Mac draws them (`theme::on_mac`), as the left sidebar
+//! is. Sections, each a raised card of lines under its title, a rule between two lines from where
+//! the upper one's words start; lines that open to more, their chevron turning down; and bars that
+//! say how far something has come.
 
 use std::f32::consts::FRAC_PI_2;
 use std::sync::{Arc, LazyLock};
@@ -17,60 +18,60 @@ use koyo_agent::work::Pace;
 use crate::chat::spinner::Spinning;
 use crate::modal;
 use crate::symbol::{Symbol, Weight, symbol};
-use crate::theme::Palette;
+use crate::theme::{Palette, on_mac};
 
 /// What the cards keep from the sidebar's edges, and how round they are: the circle nearest the
 /// corner iOS draws.
-const SIDE: f32 = 16.;
-const ROUND: f32 = 28.;
+const SIDE: f32 = on_mac(16.);
+const ROUND: f32 = on_mac(28.);
 /// Over the first section, and under the last.
-const ENDS: f32 = 8.;
+const ENDS: f32 = on_mac(8.);
 /// Over what's said of a section under it.
-const OVER_FOOT: f32 = 8.;
+const OVER_FOOT: f32 = on_mac(8.);
 /// Between two sections, the lower without a title, and round a title.
-const BETWEEN: f32 = 13.;
-const OVER_TITLE: f32 = 16.;
-const UNDER_TITLE: f32 = 10.;
+const BETWEEN: f32 = on_mac(13.);
+const OVER_TITLE: f32 = on_mac(16.);
+const UNDER_TITLE: f32 = on_mac(10.);
 
 /// What a line keeps from its card's edges, and over and under it.
-pub(super) const PAD: f32 = 20.;
-pub(super) const ROW: f32 = 14.;
+pub(super) const PAD: f32 = on_mac(20.);
+pub(super) const ROW: f32 = on_mac(14.);
 /// Over and under a line that stands under another.
-pub(super) const UNDER: f32 = 6.;
+pub(super) const UNDER: f32 = on_mac(6.);
 /// The column the marks at the head of a line stand in, and the room after it.
-pub(super) const MARK: f32 = 24.;
-pub(super) const GAP: f32 = 10.;
+pub(super) const MARK: f32 = on_mac(24.);
+pub(super) const GAP: f32 = on_mac(10.);
 /// Where the words of a line with a mark start.
 pub(super) const WORDS: f32 = PAD + MARK + GAP;
 /// How big the mark of a line is: one that says a fact, and one beside two lines of words.
-const FACT: f32 = 15.;
-pub(super) const THING: f32 = 17.;
+const FACT: f32 = on_mac(15.);
+pub(super) const THING: f32 = on_mac(17.);
 
 /// The least room words keep beside what goes with them: a long word's.
-const WORD: f32 = 90.;
+const WORD: f32 = on_mac(90.);
 
 /// How thick a rule is, and a bar.
 const RULE: f32 = 0.5;
-const BAR: f32 = 4.;
+const BAR: f32 = on_mac(4.);
 /// How big a spinner is.
-const SPINNER: f32 = 13.;
+const SPINNER: f32 = on_mac(13.);
 /// How tall a line of body's words is, which a mark, a chevron and a spinner beside them sit in the
 /// middle of.
-const LINE: f32 = 22.;
+const LINE: f32 = on_mac(22.);
 /// What a gauge keeps over and under it, past what every line does.
-const GAUGE: f32 = 4.;
+const GAUGE: f32 = on_mac(4.);
 
-/// Words in iOS's text sizes, by their names there, each on lines as tall as iOS's.
+/// Words in iOS's text sizes, by their names there, at the Mac's size of them.
 pub(super) fn body(words: Div) -> Div {
-    words.text_size(px(17.)).line_height(px(LINE))
+    words.text_size(px(on_mac(17.))).line_height(px(LINE))
 }
 
 pub(super) fn subheadline(words: Div) -> Div {
-    words.text_size(px(15.)).line_height(px(20.))
+    words.text_size(px(on_mac(15.))).line_height(px(on_mac(20.)))
 }
 
 pub(super) fn footnote(words: Div) -> Div {
-    words.text_size(px(13.)).line_height(px(18.))
+    words.text_size(px(on_mac(13.))).line_height(px(on_mac(18.)))
 }
 
 /// Words whose digits are all as wide, so counts and times don't shift as they change.
@@ -242,7 +243,7 @@ pub(super) fn thing(mark: impl IntoElement, says: impl Into<SharedString>, how: 
             .flex()
             .flex_col()
             .gap(px(1.))
-            .child(div().line_height(px(20.)).child(says.into()))
+            .child(div().line_height(px(on_mac(20.))).child(says.into()))
             .children(how.map(footnote)),
     )
 }
@@ -260,13 +261,13 @@ pub(super) fn clickable(row: Div, id: impl Into<ElementId>, p: Palette) -> State
 
 /// The chevron of a line that goes somewhere.
 pub(super) fn onward(p: Palette) -> Symbol {
-    symbol("chevron.right", 11.).weight(Weight::Semibold).text_color(p.muted)
+    symbol("chevron.right", on_mac(11.)).weight(Weight::Semibold).text_color(p.muted)
 }
 
 /// The chevron of a line that opens to more, turned down while it's open.
 pub(super) fn folding(open: bool, p: Palette) -> Div {
     let turned = radians(if open { FRAC_PI_2 } else { 0. });
-    let chevron = symbol("chevron.right", 13.).weight(Weight::Semibold).rotate(turned);
+    let chevron = symbol("chevron.right", on_mac(13.)).weight(Weight::Semibold).rotate(turned);
     on_first_line(chevron.text_color(p.text.opacity(0.4)))
 }
 
